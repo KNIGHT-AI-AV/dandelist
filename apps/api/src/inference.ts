@@ -6,6 +6,11 @@ import { createNoMetaDispatcher, readNoMetaPolicy, type NoMetaPolicy } from "./i
 import { modelRouter, postgresHistory, ModelHistoryError, type Envelope, type HistoryStore, type Responder } from "./model-adapter";
 import { SpendLimitError, assertUserClaudeBudget, collectInferencePolicy, recordSpend, withHold, reservedFetch } from "./spend";
 import { stoppable } from "./sse";
+import { membershipService } from "./membership";
+import { MembershipError } from "./membership-errors";
+import { assertFreePool } from "./spend";
+import { reportInferenceMonth } from "./inference-month";
+import type { MembershipTier } from "./entitlements";
 
 export const INFERENCE_UNAVAILABLE = "The helper is unavailable right now. Your saved wishes are still here.";
 export const VOICE_UNAVAILABLE = "Voice input is unavailable. Type your wish instead.";
@@ -21,10 +26,15 @@ export interface InferenceSetup {
   /** In-process dependency injection for offline fixtures. Never accepted from configuration or HTTP. */
   transport?: { respond: Responder; quote: (body: Record<string, unknown>, policy: NoMetaPolicy) => number };
 }
-export interface InferenceDeps { db: Db; now: () => Date; modelHistory?: boolean; inference?: InferenceSetup }
-function personLimit(personUsd: number, dailyUsd: number): number {
+export interface InferenceDeps { db: Db; now: () => Date; modelHistory?: boolean; inference?: InferenceSetup; entitlementsEnabled?:boolean;judge?:{email:string} }
+function personLimit(personUsd: number, dailyUsd: number,tier?:MembershipTier|"staff"): number {
   if (!Number.isFinite(personUsd) || personUsd < 0) throw new InferenceUnavailableError();
-  return Math.min(personUsd, dailyUsd, PILOT_USER_UTC_DAY_USD);
+  return Math.min(personUsd, dailyUsd, tier==="trial"||tier==="member"?0.40:PILOT_USER_UTC_DAY_USD);
+}
+async function accountTier(deps:InferenceDeps,userId:string){
+  if(!deps.entitlementsEnabled)return undefined;
+  const a=await membershipService(deps).allowance(userId);
+  return a.source?"staff" as const:a.tier;
 }
 function policyFor(deps: InferenceDeps) {
   const setup = deps.inference;
@@ -42,8 +52,10 @@ export function inferenceAvailable(deps: InferenceDeps): boolean { try { policyF
 export async function inferenceReady(deps: InferenceDeps, userId: string, personUsd = 2): Promise<void> {
   const p = policyFor(deps);
   await assertAiConsent(deps.db, userId);
+  const tier=await accountTier(deps,userId);
+  if(tier==="free")await assertFreePool(deps.db,p.limits.dailyUsd,deps.now());
   await collectInferencePolicy(deps.db, p.limits.dailyUsd, p.limits.totalUsd, deps.now(), undefined, undefined, undefined, p.limits.monthlyUsd);
-  await assertUserClaudeBudget(deps.db, userId, personLimit(personUsd, p.limits.dailyUsd), deps.now(), 0, true);
+  await assertUserClaudeBudget(deps.db, userId, personLimit(personUsd, p.limits.dailyUsd,tier), deps.now(), 0, true,tier);
 }
 /** Bytes bound text tokens; native images have a documented 4,784-token ceiling. Include schema/tool overhead.
  * Hosted search's returned context is unknown, so its full-context bound cannot fit the approved pilot cap.
@@ -113,6 +125,7 @@ export function inferenceFor(deps: InferenceDeps, userId: string, kind: string, 
         // Once fetch is attempted, even a disconnect/abort remains uncertain and consumes the full reservation.
         const usage: Usage = { model: HAIKU_MODEL, inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, searches: 0 };
         await recordSpend(deps.db, userId, `${kind}:unconfirmed`, usage, d.maximumChargeUsd, deps.now());
+        await reportInferenceMonth(deps.db,deps.now(),p.limits.monthlyUsd);
         await opts.onCost?.(d.maximumChargeUsd);
       }
       throw error;
@@ -120,6 +133,7 @@ export function inferenceFor(deps: InferenceDeps, userId: string, kind: string, 
     const valid = result.usage.model === HAIKU_MODEL && Number.isFinite(result.costUsd) && result.costUsd >= 0;
     const cost = valid ? result.costUsd : d.maximumChargeUsd;
     await recordSpend(deps.db, userId, valid ? kind : `${kind}:unconfirmed`, valid ? result.usage : { model: HAIKU_MODEL, inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, searches: 0 }, cost, deps.now());
+    await reportInferenceMonth(deps.db,deps.now(),p.limits.monthlyUsd);
     await opts.onCost?.(cost);
     if (!valid || cost > d.maximumChargeUsd) throw new InferenceUnavailableError();
     if (result.functionCalls.length > Number(d.body.max_tool_calls)) throw new InferenceUnavailableError();
@@ -127,8 +141,10 @@ export function inferenceFor(deps: InferenceDeps, userId: string, kind: string, 
   }, async (d, run) => withHold(deps.db, async () => {
     const current = policyFor(deps);
     await assertAiConsent(deps.db, userId);
+    const tier=await accountTier(deps,userId);
+    if(tier==="free")await assertFreePool(deps.db,current.limits.dailyUsd,deps.now());
     await collectInferencePolicy(deps.db, current.limits.dailyUsd, current.limits.totalUsd, deps.now(), scope, current.limits.callUsd, 32, current.limits.monthlyUsd);
-    await assertUserClaudeBudget(deps.db, userId, personLimit(opts.personUsd ?? 2, current.limits.dailyUsd), deps.now(), 0, true);
+    await assertUserClaudeBudget(deps.db, userId, personLimit(opts.personUsd ?? 2, current.limits.dailyUsd,tier), deps.now(), 0, true,tier);
   }, run, userId, d.maximumChargeUsd, opts.signal, "claude", d.maximumChargeUsd, { scope }), () => deps.now().getTime());
   const respond: Responder = async body => {
     policyFor(deps);
@@ -140,7 +156,7 @@ export function inferenceFor(deps: InferenceDeps, userId: string, kind: string, 
     const vision = JSON.stringify(body.input ?? "").includes('"input_image"');
     const hasWeb = Array.isArray(body.tools) && body.tools.some(t => t?.type === "web_search");
     try { return await dispatch({ capability: vision ? "vision" : hasWeb ? "web-search" : "text", body, maximumChargeUsd: quote(body, p), signal: opts.signal }); }
-    catch (error) { if (error instanceof SpendLimitError || error instanceof ModelHistoryError) throw error;
+    catch (error) { if (error instanceof SpendLimitError || error instanceof ModelHistoryError || error instanceof MembershipError) throw error;
       if (error instanceof MetaApiError) throw new MetaApiError(error.status, INFERENCE_UNAVAILABLE);
       throw new InferenceUnavailableError(); }
   };

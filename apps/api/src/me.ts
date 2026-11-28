@@ -1,3 +1,4 @@
+import { MembershipError } from "./membership-errors";
 import { inferenceFor, inferenceReady, inferenceAvailable, ALLOWANCE_LIMIT_MESSAGE, INFERENCE_UNAVAILABLE, VOICE_UNAVAILABLE, type InferenceSetup } from "./inference";
 import { reservedFetch } from "./spend";
 import { MetaApiError } from "@dandelist/meta";
@@ -261,6 +262,7 @@ export function meRoutes(deps: AgentDeps) {
     try {
       await guard();
     } catch (e) {
+      if(e instanceof MembershipError)return e.getResponse();
       if (e instanceof SpendLimitError) return c.json({ error: ALLOWANCE_LIMIT_MESSAGE }, 429);
       throw e;
     }
@@ -305,6 +307,7 @@ export function meRoutes(deps: AgentDeps) {
       lines = out.facts.map(cleanFact);
       if (lines.some((l) => l.length < 4)) throw new Error("a fact came back empty");
     } catch (e) {
+      if(e instanceof MembershipError)return e.getResponse();
       if (e instanceof SpendLimitError) return c.json({ error: ALLOWANCE_LIMIT_MESSAGE }, 429);
       if (e instanceof MetaApiError && e.status === 429) return c.json({ error: "Busy for a moment. Try again in a minute." }, 429);
       console.warn("facts failed", e instanceof MetaApiError ? `${e.status} ${e.body.slice(0, 200)}` : e instanceof Error ? e.message : e);

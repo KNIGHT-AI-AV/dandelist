@@ -34,6 +34,7 @@ export interface SuggestMemory {
 }
 
 export interface SuggestDeps {
+  entitlementsEnabled?:boolean;
   modelHistory?: boolean;
   db: Db;
   inference?: InferenceSetup;

@@ -22,6 +22,8 @@ import { personaSchema, voiceLine } from "./persona";
 import { moneyPhoto, photoMedia, pricelessPhoto } from "./worth";
 import { stoppable } from "../sse";
 import { notesFor, withNotes } from "../notes";
+import { admitMembership,requireResearchLeft,validateCachedMembership } from "../membership";
+import { MembershipError } from "../membership-errors";
 
 export const RUNS_PER_USER_PER_DAY = 40;
 /** Every judge shares one account, so it gets more runs; its share of the daily spend cap still bounds it. */
@@ -36,6 +38,7 @@ export const USER_DAILY_USD = 2;
 const CACHE_MS = 24 * 60 * 60 * 1000;
 
 export interface AgentDeps extends AuthDeps {
+  entitlementsEnabled?: boolean;
   /** App-owned model history, off by default. */
   modelHistory?: boolean;
   inference?: InferenceSetup;
@@ -181,6 +184,7 @@ export function agentRoutes(deps: AgentDeps) {
   app.post("/interpret", async (c) => {
     const body = interpretBody.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Describe the wish in a few words." }, 400);
+    await requireResearchLeft(deps,c.get("userId"));
     const read = await db.query<{ n: string | number }>("select count(*) as n from spend_ledger where user_id = $1 and kind = 'interpret' and created_at > $2", [
       c.get("userId"),
       new Date(deps.now().getTime() - CACHE_MS).toISOString(),
@@ -195,6 +199,7 @@ export function agentRoutes(deps: AgentDeps) {
       const questions = unpriced(draft) ? [] : await clarify(meta, draft);
       return c.json({ draft, questions });
     } catch (e) {
+      if(e instanceof MembershipError)return e.getResponse();
       return c.json({ error: friendly(e) }, e instanceof SpendLimitError ? 429 : 502);
     }
   });
@@ -208,6 +213,7 @@ export function agentRoutes(deps: AgentDeps) {
     const used = await db.query<{ n: string | number }>("select count(*) as n from spend_ledger where user_id = $1 and kind = 'photo' and created_at > $2", [userId, new Date(deps.now().getTime() - CACHE_MS).toISOString()]);
     if (Number(used.rows[0]?.n ?? 0) >= RETAKES_PER_USER_PER_DAY * CALLS_PER_RETAKE) return c.json({ error: `That's today's ${RETAKES_PER_USER_PER_DAY} new photos.` }, 429);
     try {
+      await admitMembership(deps,c,"retake",body.data);
       await inferenceReady(deps, userId, USER_DAILY_USD);
       // A retake means the person turned the last photo down (owner, 2026-10-29: "human clicked retake so that means I
       // stupidly picked this photo for 1 of 1000 reasons like not the right watch"): every new photo is held up against
@@ -230,6 +236,7 @@ export function agentRoutes(deps: AgentDeps) {
         stop.abort();
       }
     } catch (e) {
+      if(e instanceof MembershipError)return e.getResponse();
       return c.json({ error: friendly(e) }, e instanceof SpendLimitError ? 429 : 502);
     }
   });
@@ -269,11 +276,16 @@ export function agentRoutes(deps: AgentDeps) {
       `select ${RUN_COLUMNS} from agent_runs where user_id = $1 and cache_key = $2 and status = 'done' and created_at > $3 order by created_at desc limit 1`,
       [userId, key, new Date(now.getTime() - CACHE_MS).toISOString()],
     );
-    if (cached.rows[0]) return c.json({ run: { ...toRun(cached.rows[0]), cached: true } });
+    if (cached.rows[0]) {
+      await validateCachedMembership(deps,c,"hunt",body.data);
+      return c.json({ run: { ...toRun(cached.rows[0]), cached: true } });
+    }
 
     try {
+      await admitMembership(deps,c,"hunt",body.data);
       await inferenceReady(deps, userId, USER_DAILY_USD);
     } catch (e) {
+      if(e instanceof MembershipError)return e.getResponse();
       return c.json({ error: friendly(e) }, 429);
     }
 

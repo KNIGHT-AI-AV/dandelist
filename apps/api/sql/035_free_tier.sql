@@ -2,6 +2,14 @@
 alter table entitlement_hunts add column kind text not null default 'hunt'
   check(kind in ('hunt','concierge','pick','retake'));
 create index entitlement_hunts_kind_period on entitlement_hunts(user_id,kind,period_key);
+-- Cache delivery binds an idempotency key but consumes no allowance unit.
+create table entitlement_cached_requests (
+  user_id uuid not null references users(id) on delete cascade,
+  request_id text not null,
+  kind text not null check(kind in ('hunt','concierge','pick','retake')),
+  fingerprint text not null,
+  primary key(user_id,request_id)
+);
 -- Privileged server configuration only. Team accounts continue to use users.team.
 create table entitlement_staff_sources (
   user_id uuid primary key references users(id) on delete cascade,
@@ -56,11 +64,12 @@ begin
     'trialEligible',e.trial_started_at is null and not exists(select 1 from entitlement_purchases where user_id=p_user));
 end $$;
 create function entitlement_admit(p_user uuid,p_kind text,p_request text,p_fingerprint text) returns text language plpgsql as $$
-declare a jsonb; previous entitlement_hunts%rowtype; tier text;
+declare a jsonb; previous record; tier text;
 begin
   if p_kind not in ('hunt','concierge','pick','retake') or p_kind is null then raise exception 'Invalid admission kind'; end if;
   a:=entitlement_allowance(p_user);
-  select * into previous from entitlement_hunts where user_id=p_user and request_id=p_request;
+  select kind,fingerprint into previous from entitlement_hunts where user_id=p_user and request_id=p_request
+    union all select kind,fingerprint from entitlement_cached_requests where user_id=p_user and request_id=p_request limit 1;
   if found then
     if previous.fingerprint<>p_fingerprint or previous.kind<>p_kind then return 'conflict'; end if;
     return 'duplicate';
@@ -72,4 +81,17 @@ begin
   insert into entitlement_hunts(user_id,kind,request_id,fingerprint,period_key)
     values(p_user,p_kind,p_request,p_fingerprint,entitlement_period(tier,p_kind,clock_timestamp()));
   return 'admitted';
+end $$;
+create function entitlement_cache(p_user uuid,p_kind text,p_request text,p_fingerprint text) returns text language plpgsql as $$
+declare previous record;
+begin
+  perform entitlement_refresh(p_user); -- same per-account lock as admission, no quota mutation
+  select kind,fingerprint into previous from entitlement_hunts where user_id=p_user and request_id=p_request
+    union all select kind,fingerprint from entitlement_cached_requests where user_id=p_user and request_id=p_request limit 1;
+  if found then
+    if previous.fingerprint<>p_fingerprint or previous.kind<>p_kind then return 'conflict'; end if;
+    return 'duplicate';
+  end if;
+  insert into entitlement_cached_requests(user_id,request_id,kind,fingerprint)values(p_user,p_request,p_kind,p_fingerprint);
+  return 'cached';
 end $$;

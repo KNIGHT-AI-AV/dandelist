@@ -39,6 +39,11 @@ export class EntitlementService {
     await this.staff(userId);
     return (await this.db.query<{result:AdmissionResult}>("select entitlement_admit($1,$2,$3,$4) as result",[userId,kind,requestId,requestFingerprint])).rows[0]!.result;
   }
+  async cache(userId:string,kind:AllowanceKind,requestId:string,requestFingerprint:string):Promise<"cached"|"duplicate"|"conflict"|"disabled">{
+    if(!this.opts.enabled)return "disabled";
+    if(!/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)||!/^[a-f0-9]{64}$/.test(requestFingerprint)||!Object.hasOwn(ALLOWANCE_CAPS.free,kind))throw new Error("Invalid cache key");
+    return (await this.db.query<{result:"cached"|"duplicate"|"conflict"}>("select entitlement_cache($1,$2,$3,$4) as result",[userId,kind,requestId,requestFingerprint])).rows[0]!.result;
+  }
   /** Free account/data operations never consult entitlements, including after expiry or provider failure. */
   async authorize(userId:string,action:"signin"|"read"|"export"|"delete"|"privacy"|"cancel"|"premium-update"):Promise<boolean>{
     if(action!=="premium-update"||!this.opts.enabled)return true;

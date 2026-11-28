@@ -6,6 +6,18 @@ import { createApp } from "../src/app";
 import { migrate, type Db } from "../src/db";
 import { memoryMediaStore } from "../src/media-store";
 import { reserve, settle } from "../src/spend-reservations";
+import { fixturePolicy } from "./fixture-app";
+
+it("MG0177 admin read exposes current UTC-month spend, attested ceiling and percent with membership off",async()=>{
+  const owner=await signIn(OWNER),policy=fixturePolicy(now);
+  const at=new Date((await db.query<{at:string}>("select statement_timestamp() as at")).rows[0]!.at),monthStart=new Date(Date.UTC(at.getUTCFullYear(),at.getUTCMonth(),1)).toISOString();policy.limits.monthlyUsd=25;policy.limits.dailyUsd=.8;policy.limits.callUsd=.05;
+  Object.assign(policy.funding,{paymentMethodOnFile:false,workspaceMonthlyCapUsd:25,keyExpiresAtMs:now.getTime()+3600000});
+  app=createApp({db,mailer:{sendCode:async()=>{}},jwtSecret:"test-secret-that-is-at-least-32-chars-long",codePepper:PEPPER,now:()=>now,webOrigins:[],admins:new Set([adminDigest(OWNER,PEPPER)]),entitlementsEnabled:false,inference:{policy}});
+  await db.query("insert into spend_ledger(model,kind,cost_usd,created_at)values('claude-test','fixture',20,$1),('claude-test','old',50,$2),('muse-spark','other',50,$1)",[at.toISOString(),new Date(Date.parse(monthStart)-1).toISOString()]);
+  const response=await call("/admin/inference-readiness",owner.token);expect(response.status).toBe(200);
+  expect((await response.json() as Json).claude.month).toEqual({monthStart,spendUsd:20,ceilingUsd:25,percent:80});
+  expect((await db.query("select * from inference_month_warnings")).rows).toHaveLength(0);
+});
 
 /** GET /admin/*: the owner's read-only view of use, accounts and issues (src/admin.ts); a 404 to anyone else. */
 let db: Db;
@@ -94,6 +106,7 @@ describe("the admin view", () => {
       asOf: expect.any(String), utcDayStart: `${body.asOf.slice(0, 10)}T00:00:00.000Z`, currency: "USD",
       ledgerAudit: { reservationUnlinkedTotalCalls: 0, nonPilotModelTotalCalls: 0, ownerReservationUnlinkedTodayCalls: 0, ownerNonPilotModelTodayCalls: 0 },
       claude: {
+        month:{monthStart:`${body.asOf.slice(0,7)}-01T00:00:00.000Z`,spendUsd:0,ceilingUsd:null,percent:null},
         poolTotalUsd: 0, ledgerTotalUsd: 0, ledgerTotalCalls: 0, ledgerTodayUsd: 0, ledgerTodayCalls: 0,
         ledgerTotalInputTokens: 0, ledgerTotalOutputTokens: 0, ledgerTotalSearches: 0,
         unconfirmedTotalUsd: 0, unconfirmedTotalCalls: 0, unconfirmedTodayUsd: 0, unconfirmedTodayCalls: 0,
@@ -152,6 +165,7 @@ describe("the admin view", () => {
     expect(body.utcDayStart).toBe(start);
     expect(body.ledgerAudit).toEqual({ reservationUnlinkedTotalCalls: 8, nonPilotModelTotalCalls: 5, ownerReservationUnlinkedTodayCalls: 4, ownerNonPilotModelTodayCalls: 3 });
     expect(body.claude).toEqual({
+      month:{monthStart:`${body.asOf.slice(0,7)}-01T00:00:00.000Z`,spendUsd:start.slice(8,10)==="01"?.125:.225,ceilingUsd:null,percent:null},
       poolTotalUsd: .225, ledgerTotalUsd: .225, ledgerTotalCalls: 7, ledgerTodayUsd: .125, ledgerTodayCalls: 5,
       ledgerTotalInputTokens: 143, ledgerTotalOutputTokens: 58, ledgerTotalSearches: 28,
       unconfirmedTotalUsd: .12, unconfirmedTotalCalls: 3, unconfirmedTodayUsd: .09, unconfirmedTodayCalls: 2,

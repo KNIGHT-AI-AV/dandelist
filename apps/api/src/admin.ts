@@ -5,6 +5,7 @@ import type { Db } from "./db";
 import { GUEST_DAILY_USD } from "./guest";
 import { CLAUDE_MODEL_PREFIX, META_ONLY, dailyCapUsd } from "./spend";
 import { guestShareUsd } from "./under";
+import { readNoMetaPolicy } from "./inference-policy";
 
 /**
  * GET /admin/*: the owner's own read-only view of the service (owner, 2026-11-02: "I need a admin page for viewing usage
@@ -39,6 +40,7 @@ export interface AdminDeps {
   spendCaps?: { dailyUsd: number; totalUsd: number };
   /** Claude under Meta (under.ts), for its own line beside Meta's totals. */
   claude?: { dailyUsd: number };
+  inference?: {policy?:unknown};
   /** The digest (adminDigest) of each address that may read /admin; ADMIN_DIGESTS unless a test passes its own. */
   admins?: ReadonlySet<string>;
 }
@@ -70,12 +72,17 @@ export function adminRoutes(deps: AdminDeps) {
   // A single read snapshot for the pilot's preflight. The pool includes every Claude model,
   // including legacy usage and unconfirmed maximum charges; these are not fresh/reset budgets.
   app.get("/inference-readiness", async (c) => {
+    let monthlyUsd:number|undefined;
+    try{monthlyUsd=readNoMetaPolicy(deps.inference?.policy,deps.now().getTime()).limits.monthlyUsd;}catch{/* Missing or expired attestation is unknown. */}
     const r = (await deps.db.query<Record<string, unknown>>(
       `with bounds as (
          select statement_timestamp() as at,
-           date_trunc('day', statement_timestamp() at time zone 'UTC') at time zone 'UTC' as day_start
+           date_trunc('day', statement_timestamp() at time zone 'UTC') at time zone 'UTC' as day_start,
+           date_trunc('month', statement_timestamp() at time zone 'UTC') at time zone 'UTC' as month_start,
+           (date_trunc('month', statement_timestamp() at time zone 'UTC')+interval '1 month') at time zone 'UTC' as month_end
        ), ledger as (
          select count(*)::int as total_calls, coalesce(sum(cost_usd), 0) as total_usd,
+           coalesce(sum(cost_usd) filter (where created_at >= b.month_start and created_at < b.month_end),0) as month_usd,
            coalesce(sum(input_tokens), 0) as total_input_tokens,
            coalesce(sum(output_tokens), 0) as total_output_tokens,
            coalesce(sum(searches), 0) as total_searches,
@@ -110,7 +117,7 @@ export function adminRoutes(deps: AdminDeps) {
            coalesce(sum(mine_usd) filter (where (state = 'expired' or (state = 'held' and expires_at <= b.at)) and user_id = $1::text), 0) as owner_expired_usd
          from spend_reservations cross join bounds b where pool = 'claude'
        )
-       select b.at, b.day_start, p.usd as pool_usd, l.*, a.*, h.*,
+       select b.at, b.day_start, b.month_start, p.usd as pool_usd, l.*, a.*, h.*,
          (select count(*)::int from wishes where user_id = $1 and note is not null and note <> '') as saved_notes
        from bounds b cross join ledger l cross join audit a cross join holds h left join spend_pool_totals p on p.pool = 'claude'`,
       [c.get("userId")],
@@ -125,6 +132,7 @@ export function adminRoutes(deps: AdminDeps) {
         ownerReservationUnlinkedTodayCalls: num(r.owner_unlinked_today_calls), ownerNonPilotModelTodayCalls: num(r.owner_non_pilot_today_calls),
       },
       claude: {
+        month:{monthStart:iso(r.month_start),spendUsd:num(r.month_usd),ceilingUsd:monthlyUsd??null,percent:monthlyUsd===undefined?null:num(r.month_usd)/monthlyUsd*100},
         // Missing accounting state is unknown, never a fabricated zero baseline.
         poolTotalUsd: r.pool_usd == null ? null : num(r.pool_usd),
         ledgerTotalUsd: num(r.total_usd), ledgerTotalCalls: num(r.total_calls),

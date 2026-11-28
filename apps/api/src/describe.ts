@@ -1,3 +1,4 @@
+import { MembershipError } from "./membership-errors";
 import { inferenceFor, inferenceReady, inferenceAvailable, INFERENCE_UNAVAILABLE, VOICE_UNAVAILABLE, type InferenceSetup } from "./inference";
 import { reservedFetch } from "./spend";
 import { MetaApiError } from "@dandelist/meta";
@@ -279,6 +280,7 @@ export function describeRoutes(deps: DescribeDeps) {
       if (!parsed.success) return c.json({ error: "Couldn't do that just now. Try again." }, 502);
       reply = parsed.data;
     } catch (e) {
+      if(e instanceof MembershipError)return e.getResponse();
       const f = friendly(e);
       return c.json({ error: f.error }, f.status);
     }
@@ -335,6 +337,7 @@ export function describeRoutes(deps: DescribeDeps) {
       }
       return c.json({ ids });
     } catch (e) {
+      if(e instanceof MembershipError)return e.getResponse();
       const f = friendly(e);
       return c.json({ error: f.error }, f.status);
     }

@@ -2,6 +2,8 @@ import { aiGeneration } from "./analytics";
 import type { Usage } from "@dandelist/meta";
 import type { Db } from "./db";
 import { SpendLimitError, heldInPool, heldFor, heldForScope, collectPolicy, currentReservation, settle } from "./spend-reservations";
+import { MembershipError } from "./membership-errors";
+import { reportInferenceMonth } from "./inference-month";
 export { SpendLimitError, HOLD_USD, CLAUDE_HOLD_USD, MAX_INFLIGHT_PER_USER, SLOT_WAIT_MS, HOLD_TTL_MS, hold, reserve, settle, withHold, withBudgetScope, heldInPool, heldFor, heldForScope, reservedFetch } from "./spend-reservations";
 export type { Pool, BudgetPolicy } from "./spend-reservations";
 
@@ -24,6 +26,7 @@ export async function collectInferencePolicy(db: Db, dailyUsd: number, totalUsd:
   if (Number(rows[0]?.total ?? 0) + held >= totalUsd) throw new SpendLimitError("total");
   if (Number(rows[0]?.today ?? 0) + held >= dailyUsd) throw new SpendLimitError("daily");
   if (monthlyUsd !== undefined) {
+    await reportInferenceMonth(db,now,monthlyUsd);
     const month = await db.query<{ usd: string }>("select coalesce(sum(cost_usd),0) as usd from spend_ledger where model like 'claude-%' and created_at >= $1", [monthStart(now).toISOString()]);
     if (Number(month.rows[0]?.usd ?? 0) + held >= monthlyUsd) throw new SpendLimitError("daily");
   }
@@ -87,9 +90,9 @@ export async function assertClaudeBudget(db: Db, dailyUsd: number, now: Date, ex
 }
 
 /** The selected pilot uses UTC days; the retired adapter's rolling-window fixtures keep their original boundary. */
-export async function assertUserClaudeBudget(db: Db, userId: string, capUsd: number, now: Date, extraUsd = 0, utcDay = false): Promise<void> {
+export async function assertUserClaudeBudget(db: Db, userId: string, capUsd: number, now: Date, extraUsd = 0, utcDay = false, tier?:"free"|"trial"|"member"|"staff"): Promise<void> {
   const since = utcDay ? dayStart(now) : new Date(now.getTime()-24*60*60*1000);
-  collectPolicy(db,{pool:"claude",type:"user",userId,since:since.toISOString(),cap:capUsd,exclusive:!utcDay,extra:extraUsd});
+  collectPolicy(db,{pool:"claude",type:"user",userId,since:since.toISOString(),cap:capUsd,exclusive:!utcDay,extra:extraUsd,...(tier?{tier}:{})});
   const { rows } = await db.query<{ spent: string | null }>(`select coalesce(sum(cost_usd), 0) as spent from spend_ledger where user_id = $1 and created_at ${utcDay ? ">=" : ">"} $2 and model like $3`, [
     userId,
     since.toISOString(),
@@ -97,6 +100,16 @@ export async function assertUserClaudeBudget(db: Db, userId: string, capUsd: num
   ]);
   const spent = Number(rows[0]?.spent ?? 0) + extraUsd;
   if (spent >= capUsd || spent + await heldFor(db,userId, "claude") > capUsd) throw new SpendLimitError("user");
+}
+
+/** The shared free partition sits inside the unchanged daily/month/lifetime windows. */
+export async function assertFreePool(db:Db,dailyUsd:number,now:Date):Promise<void>{
+  const since=dayStart(now).toISOString(),cap=dailyUsd*0.5;
+  collectPolicy(db,{pool:"claude",type:"free_pool",since,cap,tier:"free"});
+  const {rows}=await db.query<{spent:string;held:string}>(`select
+    (select coalesce(sum(cost_usd),0) from spend_ledger where model like 'claude-%' and coalesce(tier,'free')='free' and created_at >= $1) as spent,
+    (select coalesce(sum(usd),0) from spend_reservations where pool='claude' and coalesce(tier,'free')='free' and state='held' and expires_at>clock_timestamp()) as held`,[since]);
+  if(Number(rows[0]?.spent??0)+Number(rows[0]?.held??0)>=cap)throw new MembershipError("allowance_pool",new Date(dayStart(now).getTime()+86_400_000).toISOString());
 }
 
 export async function recordSpend(db: Db, userId: string | null, kind: string, usage: Usage, costUsd: number, now: Date): Promise<void> {

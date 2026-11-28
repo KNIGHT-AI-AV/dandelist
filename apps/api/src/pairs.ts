@@ -1,3 +1,4 @@
+import { MembershipError } from "./membership-errors";
 import { inferenceFor, inferenceReady, inferenceAvailable, INFERENCE_UNAVAILABLE, VOICE_UNAVAILABLE, type InferenceSetup } from "./inference";
 import { reservedFetch } from "./spend";
 import { MetaApiError } from "@dandelist/meta";
@@ -415,6 +416,7 @@ export async function makePairs(meta: Meta, source: PairSource, ctx: DressContex
   const places = [...new Set(pool.filter((p) => p.kind === "visit").map((p) => p.name))];
   const planned = await within(
     planPairs(meta, source, places).catch((e: unknown) => {
+      if(e instanceof MembershipError)throw e;
       if (!(e instanceof SpendLimitError)) console.warn("pairs failed", e instanceof MetaApiError ? `${e.status} ${e.body.slice(0, 200)}` : (e as Error).message);
       return [] as PlannedPair[];
     }),

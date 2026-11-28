@@ -1,4 +1,6 @@
 import { inferenceFor, inferenceReady, inferenceAvailable, INFERENCE_UNAVAILABLE, VOICE_UNAVAILABLE, type InferenceSetup } from "./inference";
+import { admitMembership } from "./membership";
+import { MembershipError } from "./membership-errors";
 import { reservedFetch } from "./spend";
 import { MetaApiError } from "@dandelist/meta";
 import { Hono } from "hono";
@@ -377,6 +379,8 @@ export function pickRoutes(deps: AgentDeps) {
     const wishes = (await db.query<{ name: string; kind: string }>("select name, kind from wishes where user_id = $1 order by created_at desc limit $2", [userId, WISHES_READ])).rows;
     if (!wishes.length) return c.json({ pick: null });
 
+    await admitMembership(deps,c,"pick",{utcDay:now.toISOString().slice(0,10)},`pick_${now.toISOString().slice(0,10)}`);
+
     const id = await claim(userId, day, now);
     if (!id) {
       const row = await rowFor(userId, day);
@@ -391,6 +395,7 @@ export function pickRoutes(deps: AgentDeps) {
     try {
       await guard();
     } catch (e) {
+      if(e instanceof MembershipError){await close("failed");return e.getResponse();}
       await close(e instanceof SpendLimitError ? "none" : "failed");
       if (e instanceof SpendLimitError) return c.json({ pick: null });
       throw e;
@@ -419,6 +424,7 @@ export function pickRoutes(deps: AgentDeps) {
       );
       return c.json(answer(rows[0]!));
     } catch (e) {
+      if(e instanceof MembershipError){await close("failed");return e.getResponse();}
       // This try gave nothing usable (or a cap or the in-flight limit stopped it part way): a later open tries again.
       if (e instanceof PickRejected) console.info(`daily pick try rejected: ${e.message}`);
       else if (!(e instanceof SpendLimitError)) console.warn("daily pick failed", e instanceof MetaApiError ? `${e.status} ${e.body.slice(0, 200)}` : e instanceof Error ? e.message : e);

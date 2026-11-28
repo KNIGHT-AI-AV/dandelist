@@ -1,5 +1,7 @@
 import { inferenceFor, inferenceReady, inferenceAvailable, ALLOWANCE_LIMIT_MESSAGE, INFERENCE_UNAVAILABLE, VOICE_UNAVAILABLE, type InferenceSetup } from "../inference";
 import { reservedFetch } from "../spend";
+import { admitMembership } from "../membership";
+import { MembershipError } from "../membership-errors";
 import type { DreamEvent } from "@dandelist/catalogue/dream";
 import { MetaApiError } from "@dandelist/meta";
 import { Hono, type Context } from "hono";
@@ -103,7 +105,7 @@ export function dreamRoutes(deps: DreamDeps) {
   const jobs = deps.jobs ?? new Jobs();
   const caps = deps.spendCaps ?? { dailyUsd: 10, totalUsd: 120 };
   const auth = requireAuth(deps);
-  const suggestions = new Suggestions({ db, modelHistory: deps.modelHistory, inference: deps.inference, caps, personUsd: USER_DAILY_USD, judge: deps.judge, now: deps.now });
+  const suggestions = new Suggestions({ db, entitlementsEnabled:deps.entitlementsEnabled, modelHistory: deps.modelHistory, inference: deps.inference, caps, personUsd: USER_DAILY_USD, judge: deps.judge, now: deps.now });
   app.use("/me/life", auth);
   app.use("/dream/*", auth);
 
@@ -175,8 +177,10 @@ export function dreamRoutes(deps: DreamDeps) {
     await admitted?.catch(() => undefined);
     const now = deps.now();
     try {
+      await admitMembership(deps,c,"concierge",body.data);
       await inferenceReady(deps, userId, USER_DAILY_USD);
     } catch (e) {
+      if(e instanceof MembershipError)return e.getResponse();
       return c.json({ error: friendly(e) }, 429);
     }
     const used = await db.query<{ n: string | number }>("select count(*) as n from spend_ledger where user_id = $1 and kind = 'dream' and created_at > $2", [

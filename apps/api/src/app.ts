@@ -22,6 +22,7 @@ import { MAX_AVATAR_BYTES, meRoutes } from "./me";
 import { pickRoutes } from "./picks";
 import { wishRoutes } from "./wishes";
 import { billingRoutes, type BillingRoutesOptions } from "./billing/routes";
+import { membershipRoutes } from "./membership";
 
 /**
  * The most any request may send: the biggest upload a route takes (a help report's screen, a voice clip, a photo).
@@ -44,7 +45,7 @@ export function createApp(deps: AppDeps) {
   deps = { ...deps, alive };
   const { db } = deps;
 
-  app.use("*", cors({ origin: deps.webOrigins, allowHeaders: ["Authorization", "Content-Type"], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE"] }));
+  app.use("*", cors({ origin: deps.webOrigins, allowHeaders: ["Authorization", "Content-Type", ...(deps.entitlementsEnabled?["Idempotency-Key"]:[])], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE"] }));
   // Before sign-in and before any route reads it: a body bigger than every upload is refused unread, so no one can fill
   // the instance's memory with one request (2026-11-06 audit: most JSON routes had no limit). Routes keep their own.
   app.use("*", bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: TOO_BIG }, 413) }));
@@ -112,6 +113,7 @@ export function createApp(deps: AppDeps) {
   app.route("/me/consent", consentRoutes(deps));
   // Separate, explicitly configured transport; absent from ordinary deployments by default.
   if (deps.billing) app.route("/me/billing", billingRoutes(deps, deps.billing));
+  if (deps.entitlementsEnabled) app.route("/me/membership",membershipRoutes(deps));
   app.route("/me", meRoutes(deps));
   // What someone saw when they asked for help, kept private for the team (help.ts).
   app.route("/help", helpRoutes(deps));

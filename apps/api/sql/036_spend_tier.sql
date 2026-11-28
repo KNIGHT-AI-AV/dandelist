@@ -28,21 +28,21 @@ begin
     if coalesce((p->>'exclusive')::boolean,false) then
       select coalesce(sum(cost_usd),0) into spent from spend_ledger where created_at > (p->>'since')::timestamptz
         and (case when p->>'pool' = 'claude' then model like 'claude-%' else model not like 'claude-%' and model not like 'apify:%' end)
-        and (p->>'type' <> 'free_pool' or tier='free')
+        and (p->>'type' <> 'free_pool' or coalesce(tier,'free')='free')
         and (p->>'type' <> 'user' or user_id::text = p->>'userId')
         and (p->>'type' <> 'scope' or (user_id is null and kind like (p->>'scope') || '%'))
         and (p->>'type' <> 'run' or reservation_id in (select id from spend_reservations where scope=p->>'scope'));
     else
       select coalesce(sum(cost_usd),0) into spent from spend_ledger where created_at >= (p->>'since')::timestamptz
         and (case when p->>'pool' = 'claude' then model like 'claude-%' else model not like 'claude-%' and model not like 'apify:%' end)
-        and (p->>'type' <> 'free_pool' or tier='free')
+        and (p->>'type' <> 'free_pool' or coalesce(tier,'free')='free')
         and (p->>'type' <> 'user' or user_id::text = p->>'userId')
         and (p->>'type' <> 'scope' or (user_id is null and kind like (p->>'scope') || '%'))
         and (p->>'type' <> 'run' or reservation_id in (select id from spend_reservations where scope=p->>'scope'));
     end if;
     select coalesce(sum(case when p->>'type' = 'user' then mine_usd else usd end),0) into pending from spend_reservations where
       state = 'held' and pool = p->>'pool' and expires_at > clock_timestamp()
-      and (p->>'type' <> 'free_pool' or tier='free')
+      and (p->>'type' <> 'free_pool' or coalesce(tier,'free')='free')
       and (p->>'type' <> 'user' or user_id = p->>'userId')
       and (p->>'type' not in ('scope','run') or scope = p->>'scope');
     extra := case when p->>'pool' <> p_pool then 0
