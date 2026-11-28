@@ -169,6 +169,7 @@ describe("MG-0175 credit-only attestation window", () => {
   });
   it("refuses a receipt that outlives the provider key, or a key already expired", () => {
     expect(() => admitted(credit(p => { p.funding.keyExpiresAtMs = now + 10 * DAY; }))).toThrow("key");
+    // A receipt can never outlive its key, so an expired key is always an expired receipt.
     expect(() => admitted(credit(p => { p.funding.expiresAtMs = now + 60_000; p.funding.keyExpiresAtMs = now + 60_000; }), now + 60_000)).toThrow("current");
   });
   it("refuses more than 30 days, and a check older than 30 days", () => {

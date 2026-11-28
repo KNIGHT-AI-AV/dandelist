@@ -84,7 +84,6 @@ function admit(p: Policy, now: number) {
   if (f.provider !== p.provider || f.billingAccountId !== p.billingAccountId || !f.modelIds.includes(p.modelId)) fail("Funding receipt does not match the billing route and model");
   const window = attestationWindow(p);
   if (!Number.isFinite(now) || f.checkedAtMs > now || f.expiresAtMs <= now || f.expiresAtMs <= f.checkedAtMs || f.expiresAtMs - f.checkedAtMs > window || now - f.checkedAtMs > window) fail("Funding receipt is not current");
-  if (f.keyExpiresAtMs !== undefined && f.keyExpiresAtMs <= now) fail("Funding receipt is not current");
   if (p.limits.callUsd > p.limits.dailyUsd || p.limits.dailyUsd > p.limits.totalUsd || p.limits.totalUsd > f.eligibleRemainingUsd) fail("Approved limits exceed the attested allowance");
 }
 

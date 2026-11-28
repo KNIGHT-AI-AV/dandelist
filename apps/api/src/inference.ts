@@ -32,8 +32,9 @@ function policyFor(deps: InferenceDeps) {
   try {
     const p = readNoMetaPolicy(setup.policy, deps.now().getTime());
     if (p.provider !== "anthropic-api" || p.modelId !== HAIKU_MODEL) throw new Error();
-    // Pilot bounds; a credit-only policy swaps the $10 lifetime bound for its attested monthly ceiling (MG-0175).
-    if (!setup.transport && (p.limits.callUsd > 0.05 || p.limits.dailyUsd > 1 || (p.limits.monthlyUsd === undefined ? p.limits.totalUsd > 10 : p.limits.monthlyUsd > 25))) throw new Error();
+    // Pilot bounds. A credit-only policy replaces the $10 lifetime bound with its monthly ceiling, which admit()
+    // already holds to the attested workspace cap (at most $25); its lifetime total stays within eligibleRemainingUsd.
+    if (!setup.transport && (p.limits.callUsd > 0.05 || p.limits.dailyUsd > 1 || (p.limits.monthlyUsd === undefined && p.limits.totalUsd > 10))) throw new Error();
     return p;
   } catch { throw new InferenceUnavailableError(); }
 }

@@ -366,8 +366,8 @@ describe("selected Haiku application boundary", () => {
 describe("MG-0175 global UTC-month ceiling", () => {
   const DAY = 86_400_000;
   const creditOnly = (monthlyUsd = 1) => {
-    Object.assign(policy.funding, { checkedAtMs: clock.getTime() - 1000, expiresAtMs: clock.getTime() + 20 * DAY, paymentMethodOnFile: false, workspaceMonthlyCapUsd: 25, keyExpiresAtMs: clock.getTime() + 30 * DAY });
-    Object.assign(policy.limits, { dailyUsd: 0.8, totalUsd: 10, monthlyUsd });
+    Object.assign(policy.funding, { checkedAtMs: clock.getTime() - 1000, expiresAtMs: clock.getTime() + 20 * DAY, paymentMethodOnFile: false, workspaceMonthlyCapUsd: 25, keyExpiresAtMs: clock.getTime() + 30 * DAY, eligibleRemainingUsd: 999.99 });
+    Object.assign(policy.limits, { dailyUsd: 0.8, totalUsd: 125, monthlyUsd });
   };
   const seed = (usd: number, at: Date) => recordSpend(db, null as never, "synthetic-prior-month", { model: HAIKU_MODEL, inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, searches: 0 }, usd, at);
   it("serves on a credit-only policy with a 20-day attestation", async () => {

@@ -1,0 +1,28 @@
+{
+  "provider": "anthropic-api",
+  "billingAccountId": "PLACEHOLDER_ANTHROPIC_ORG_ID (same as the prior approved policy)",
+  "modelId": "claude-haiku-5-5",
+  "funding": {
+    "verified": true,
+    "receiptId": "PLACEHOLDER_NEW_RECEIPT_ID (must differ from the prior receipt)",
+    "provider": "anthropic-api",
+    "billingAccountId": "PLACEHOLDER_ANTHROPIC_ORG_ID (same as above)",
+    "modelIds": ["claude-haiku-5-5"],
+    "capabilities": ["text", "vision", "app-tools"],
+    "checkedAtMs": "PLACEHOLDER_EPOCH_MS when the console was read",
+    "expiresAtMs": "PLACEHOLDER_EPOCH_MS = min(checkedAtMs + 30 days, keyExpiresAtMs)",
+    "eligibleRemainingUsd": 999.99,
+    "paymentMethodOnFile": false,
+    "workspaceMonthlyCapUsd": 25,
+    "keyExpiresAtMs": "PLACEHOLDER_EPOCH_MS of the bound key's expiry (00:00Z of the console's expiry date)"
+  },
+  "limits": {
+    "callUsd": 0.05,
+    "dailyUsd": 0.8,
+    "totalUsd": 125,
+    "monthlyUsd": 25,
+    "inputBytes": 8388608,
+    "outputTokens": 2048,
+    "toolCalls": 8
+  }
+}
