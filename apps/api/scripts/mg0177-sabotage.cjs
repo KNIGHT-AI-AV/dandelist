@@ -25,7 +25,7 @@ plant('free-month',sql,"then 'IYYY-IW' else 'YYYY-MM'","then 'IYYY-IW' else 'YYY
 plant('iso-week',sql,"then 'IYYY-IW' else 'YYYY-MM'","then 'YYYY-MM' else 'YYYY-MM'",'free-tier','ISO Monday');
 plant('member-month',sql,"else to_char(p_at at time zone 'UTC','YYYY-MM')","else 'member-lifetime'",'free-tier','UTC monthly rollover for member');
 plant('trial-period',sql,"then 'trial:' || p_kind","then 'trial:' || p_kind || to_char(p_at at time zone 'UTC','YYYY-MM')",'free-tier','trial allowances');
-plant('daily-pick',sql,"and (k<>'pick' or coalesce(tier,'free')='free' or h.admitted_at >= date_trunc('day',at at time zone 'UTC') at time zone 'UTC')",'','free-tier','picks reset daily');
+plant('daily-pick',sql,"and (k<>'pick' or tier='free' or h.admitted_at >= date_trunc('day',at at time zone 'UTC') at time zone 'UTC')",'','free-tier','picks reset daily');
 plant('legacy-trial',sql,"or (tier='trial' and k='hunt' and h.period_key='trial')",'','free-tier','trial allowances');
 plant('trial-once',sql,"and e.trial_started_at+interval '14 days'>clock_timestamp()",'','free-tier','later store trial');
 plant('fallback-free',sql,"then 'member' else 'free' end;","then 'member' else 'member' end;",'free-tier','falls back to free');
@@ -53,7 +53,7 @@ plant('interpret-wiring','src/agent/routes.ts','await requireResearchLeft(deps,c
 plant('cache-not-counted','src/agent/routes.ts','await validateCachedMembership(deps,c,"hunt",body.data);','await admitMembership(deps,c,"hunt",body.data);','inference-routes','24-hour cached');
 plant('cache-conflict','src/membership.ts','if(result==="conflict")throw new MembershipError("conflict");','','inference-routes','24-hour cached');
 plant('cache-key-binding','src/membership.ts','const result=await membershipService(deps).cache(c.get("userId"),kind,request,membershipFingerprint(kind,body));','const result="cached" as string;','inference-routes','24-hour cached');
-plant('duplicate-no-dispatch','src/membership.ts','if(result==="admitted")return;','if(result==="admitted"||result==="duplicate")return;','inference-routes','duplicate and conflicting route');
+plant('duplicate-no-dispatch','src/membership.ts','if(result==="duplicate"&&kind==="pick"){','if(result==="duplicate"){','inference-routes','duplicate and conflicting route');
 plant('pool-wiring','src/inference.ts','if(tier==="free")await assertFreePool(deps.db,','if(false)await assertFreePool(deps.db,','inference-routes','free pool refusal');
 plant('suggestion-tier','src/dream/routes.ts','entitlementsEnabled:deps.entitlementsEnabled, modelHistory:','modelHistory:','inference-routes','free pool applies to light');
 plant('month-threshold','sql/037_inference_month_warning.sql','p_ceiling * 0.8','p_ceiling * 0.9','free-tier','monthly warning fires');
@@ -67,6 +67,25 @@ plant('quota-reset-contract','src/membership-errors.ts','...(resetAt?{resetAt}:{
 plant('trial-eligibility','sql/035_free_tier.sql',"'trialEligible',e.trial_started_at is null and not exists(select 1 from entitlement_purchases where user_id=p_user)","'trialEligible',true",'free-tier','trial allowances');
 plant('admin-month','src/admin.ts','month:{monthStart:iso(r.month_start),spendUsd:num(r.month_usd),ceilingUsd:monthlyUsd??null,percent:monthlyUsd===undefined?null:num(r.month_usd)/monthlyUsd*100},','','admin','MG0177 admin');
 for(const [name,from,to] of [['price-month','monthlyUsdCents:999','monthlyUsdCents:1000'],['price-year','annualUsdCents:5999','annualUsdCents:6000'],['trial-days','trialDays:14','trialDays:15']])plant(name,'src/entitlements.ts',from,to,'storekit-config','owner-approved');
+
+// Round 2: every lifecycle boundary has a green baseline and an assertion-killed plant.
+plant('r2-release-skipped','src/membership-lifecycle.ts','if (!state.closed || state.pending || !a?.owned) return;','if (true) return;','membership-lifecycle','returns the unit on daily refusal');
+plant('r2-release-after-start',sql,'and admission_token=p_token and started_at is null;','and admission_token=p_token;','membership-lifecycle','keeps its unit when a provider attempt fails');
+plant('r2-unavailable-agent','src/agent/routes.ts','&& !inferenceAvailable(deps))','&& false)','membership-lifecycle','hunt returns the unit on unavailable|retake returns the unit on unavailable');
+plant('r2-unavailable-concierge','src/dream/routes.ts','if (!inferenceAvailable(deps)) return c.json({ error: INFERENCE_UNAVAILABLE }, 503);','','membership-lifecycle','concierge returns the unit on unavailable');
+plant('r2-unavailable-pick','src/picks.ts','if (!inferenceAvailable(deps)) return c.json({ pick: null });','','membership-lifecycle','pick returns the unit on unavailable');
+plant('r2-pick-duplicate-409','src/membership.ts','if(result==="duplicate"&&kind==="pick"){','if(false){','picks','records what the person did.*membership true|takes over a pick.*membership true');
+plant('r2-returned-key-tombstone',sql,'  delete from entitlement_hunts where user_id=p_user and request_id=p_request',
+  "  insert into entitlement_cached_requests(user_id,request_id,kind,fingerprint) select user_id,request_id,kind,fingerprint from entitlement_hunts where user_id=p_user and request_id=p_request and admission_token=p_token and started_at is null on conflict do nothing;\n  delete from entitlement_hunts where user_id=p_user and request_id=p_request",'membership-lifecycle','a returned route key');
+plant('r2-crash-expiry',sql,'and pending_until<=at','and false','membership-lifecycle','unstarted crash leases');
+plant('r2-stale-start-token','sql/036_spend_tier.sql',"and (admission_token=(admission->>'admissionToken')::uuid or admission_token is null)",'','membership-lifecycle','unstarted crash leases');
+plant('r2-start-skipped','sql/036_spend_tier.sql','set started_at=coalesce(started_at,clock_timestamp())','set started_at=started_at','membership-lifecycle','keeps its unit when a provider attempt fails');
+plant('r2-hunt-work-lifetime','src/agent/routes.ts','const settled = retainMembershipWork(Promise.race','const settled = ((p)=>p)(Promise.race','membership-lifecycle','hunt keeps its unit|hunt returns the unit on a preparation');
+plant('r2-stream-work-lifetime','src/dream/routes.ts','const work=retainMembershipWork(turn(stream));','const work=turn(stream);','membership-lifecycle','concierge keeps its unit|concierge returns the unit on a preparation');
+plant('r2-start-before-reservation','sql/036_spend_tier.sql','    perform user_id from entitlements where user_id=p_user::uuid for update;',
+  "    perform user_id from entitlements where user_id=p_user::uuid for update;\n    update entitlement_hunts set started_at=clock_timestamp() where user_id=p_user::uuid and request_id=admission->>'admissionRequest';",'membership-lifecycle','fills between readiness and atomic reservation');
+plant('r2-pick-claim-ownership','src/picks.ts','    ownMembershipAdmission();','','membership-lifecycle','stale making pick.*failure true');
+plant('r2-pick-binding-conflict','src/membership.ts','and kind=$3 and fingerprint=$4','and (kind=$3 or fingerprint<>$4)','membership-lifecycle','cannot bind a different request');
 
 const previous=process.argv[3]==='--resume'?fs.readFileSync(path.join(logs,'plants.log'),'utf8').split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line)).filter(p=>p.plant):[];
 const completed=new Set([...new Map(previous.map(p=>[p.plant,p])).values()].filter(p=>p.killed).map(p=>p.plant));
