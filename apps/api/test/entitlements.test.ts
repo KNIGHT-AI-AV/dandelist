@@ -11,6 +11,16 @@ let lite:PGlite,db:Db,a:string,b:string,service:EntitlementService,apple:AppleVe
 let google:GoogleSubscription;const token="fixture-play-purchase-"+randomUUID();
 const getSubscription=vi.fn(async()=>structuredClone(google));const push=vi.fn(async(auth:string)=>{if(auth!=="fixture-authorized-push")throw new Error("Unauthorized push");});
 const fingerprint=createHash("sha256").update("synthetic wish fixture").digest("hex");
+it("MG0177 additive admission retains paid purchases and legacy trial usage",async()=>{
+  await service.startTrial(a,"web");await service.admitHunt(a,"legacy_hunt_1",fingerprint);
+  expect((await service.allowance(a)).allowances.hunt.used).toBe(1);
+  expect(await service.admit(a,"hunt","new_hunt_1",fingerprint)).toBe("admitted");
+  expect((await service.allowance(a)).allowances.hunt.used).toBe(2);
+  expect((await db.query("select kind from entitlement_hunts where request_id='legacy_hunt_1'")).rows).toEqual([{kind:"hunt"}]);
+  expect(await service.linkGooglePurchase(a,token)).toBe(true);
+  expect(await service.allowance(a)).toMatchObject({tier:"member",trialEligible:false});
+  expect((await db.query("select * from entitlement_purchases")).rows).toHaveLength(1);
+});
 let instant:number;
 beforeAll(async()=>{
   certs=testCertificates();apple=new AppleVerifier({bundleId:"com.knightaiav.dandelist",environment:Environment.SANDBOX},[certs.root]);

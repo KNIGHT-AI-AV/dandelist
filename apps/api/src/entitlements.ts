@@ -6,11 +6,16 @@ import type { GooglePlayClient,GooglePushAuthenticator,GoogleRTDN } from "./bill
 import { googlePhaseIsTrial } from "./billing/google";
 
 export const PRODUCTS={monthly:"com.knightaiav.dandelist.premium.monthly",annual:"com.knightaiav.dandelist.premium.annual"}as const;
-export const PROVISIONAL_PRICES={monthlyUsdCents:999,annualUsdCents:7999,trialDays:14,paidHunts:20,trialHunts:10}as const;
+export const MEMBERSHIP_PRICES={monthlyUsdCents:999,annualUsdCents:5999,trialDays:14,paidHunts:20,trialHunts:10}as const;
+export const ALLOWANCE_CAPS={free:{hunt:3,concierge:10,pick:1,retake:0},trial:{hunt:10,concierge:60,pick:1,retake:5},member:{hunt:20,concierge:200,pick:1,retake:15}} as const;
+export type MembershipTier=keyof typeof ALLOWANCE_CAPS;
+export type AllowanceKind=keyof typeof ALLOWANCE_CAPS.free;
+export type AdmissionResult="admitted"|"duplicate"|"conflict"|"allowance_free"|"allowance_member"|"disabled";
+export interface MembershipAllowance {tier:MembershipTier;state:EntitlementState;source:"team"|"judge"|null;trialEligible:boolean;allowances:Record<AllowanceKind,{used:number;left:number|null;cap:number|null;resetAt:string}>}
 export type EntitlementState="none"|"trialing"|"active"|"grace"|"expired"|"revoked";
 export interface Entitlement {user_id:string;state:EntitlementState;platform:"web"|"android"|"ios"|null;product:string|null;original_transaction_id:string|null;expires_at:string|Date|null;trial_started_at:string|Date|null;trial_ends_at:string|Date|null;cancel_at_period_end:boolean}
 interface Purchase {platform:"ios"|"android";key:string;original:string;product:string;state:EntitlementState;expires:Date;eventAt:Date;cancel?:boolean;trialStart?:Date;trialEnd?:Date}
-export interface EntitlementOptions {enabled?:boolean;apple?:AppleVerifier;google?:GooglePlayClient;googlePush?:GooglePushAuthenticator;packageName?:string}
+export interface EntitlementOptions {enabled?:boolean;apple?:AppleVerifier;google?:GooglePlayClient;googlePush?:GooglePushAuthenticator;packageName?:string;judge?:{email:string}}
 const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
 export const googleAccountId=(userId:string)=>hash(userId);
 const allowedProducts=new Set<string>(Object.values(PRODUCTS));
@@ -22,6 +27,18 @@ export class EntitlementService {
   private product(product:unknown):string {if(typeof product!=="string"||!allowedProducts.has(product))throw new Error("Unknown product");return product;}
   async read(userId:string):Promise<Entitlement>{this.enabled();return (await this.db.query<Entitlement>("select * from entitlement_refresh($1)",[userId])).rows[0]!;}
   async startTrial(userId:string,platform:"web"|"android"):Promise<Entitlement>{this.enabled();return (await this.db.query<Entitlement>("select * from entitlement_start_trial($1,$2)",[userId,platform])).rows[0]!;}
+  private async staff(userId:string){
+    // Only trusted server configuration can name a judge. HTTP/body fields never enter this source.
+    if(this.opts.judge) await this.db.query("insert into entitlement_staff_sources(user_id,source) select id,'judge' from users where id=$1 and lower(email)=lower($2) on conflict do nothing",[userId,this.opts.judge.email]);
+    await this.db.query("delete from entitlement_staff_sources s using users u where s.user_id=$1 and u.id=s.user_id and ($2::text is null or lower(u.email)<>lower($2))",[userId,this.opts.judge?.email??null]);
+  }
+  async allowance(userId:string):Promise<MembershipAllowance>{this.enabled();await this.staff(userId);return (await this.db.query<{value:MembershipAllowance}>("select entitlement_allowance($1) as value",[userId])).rows[0]!.value;}
+  async admit(userId:string,kind:AllowanceKind,requestId:string,requestFingerprint:string):Promise<AdmissionResult>{
+    if(!this.opts.enabled)return "disabled";
+    if(!/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)||!/^[a-f0-9]{64}$/.test(requestFingerprint)||!Object.hasOwn(ALLOWANCE_CAPS.free,kind))throw new Error("Invalid admission key");
+    await this.staff(userId);
+    return (await this.db.query<{result:AdmissionResult}>("select entitlement_admit($1,$2,$3,$4) as result",[userId,kind,requestId,requestFingerprint])).rows[0]!.result;
+  }
   /** Free account/data operations never consult entitlements, including after expiry or provider failure. */
   async authorize(userId:string,action:"signin"|"read"|"export"|"delete"|"privacy"|"cancel"|"premium-update"):Promise<boolean>{
     if(action!=="premium-update"||!this.opts.enabled)return true;
