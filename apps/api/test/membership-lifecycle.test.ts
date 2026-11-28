@@ -134,6 +134,21 @@ describe("F1 pre-dispatch refusals", () => {
     try { await finish(await call("/picks/today", { day: "2026-11-28" })); expect(await usage("pick")).toBe(0); expect(respond).not.toHaveBeenCalled(); }
     finally { spy.mockRestore(); }
   });
+  it("retake returns the unit on free pool refusal after its trial expires during admission", async () => {
+    await service.startTrial(userId,"web");
+    await db.query("update entitlements set trial_ends_at=$2,expires_at=$2 where user_id=$1",[userId,new Date(clock.getTime()+1000).toISOString()]);
+    await charge(.5,null,clock.toISOString(),"free");
+    const spy=vi.spyOn(db,"query").mockImplementation(async<T>(q:string,p?:unknown[])=>{
+      const result=await pg.query(q,p);
+      if(q.startsWith("select entitlement_admit("))await advance(2000);
+      return result as any;
+    });
+    try{
+      const response=await call("/agent/photo",{title:"A camera",kind:"buy"});
+      expect(response.status).toBe(429); expect(await response.json()).toMatchObject({code:"allowance_pool"});
+      expect(respond).not.toHaveBeenCalled(); expect((await db.query("select * from entitlement_hunts where user_id=$1",[userId])).rows).toHaveLength(0);
+    }finally{spy.mockRestore();}
+  });
   it.each(["pool", "daily", "monthly", "total", "personal"])("returns the unit if %s fills between readiness and atomic reservation", async reason => {
     const policy = setup.policy as ReturnType<typeof fixturePolicy>;
     if (reason === "monthly") {
