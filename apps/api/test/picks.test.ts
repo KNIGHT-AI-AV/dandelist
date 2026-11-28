@@ -1,5 +1,6 @@
 import { EntitlementService } from "../src/entitlements";
 import { PGlite } from "@electric-sql/pglite";
+import { readFile } from "node:fs/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accepted } from "./consent-helper";
 
@@ -48,6 +49,7 @@ let webWaits: Promise<unknown> | null;
 /** Whose holds each model call sees while it runs, and what they were. */
 let watch: string | null;
 let held: { format: string; usd: number }[];
+let entitlementsEnabled = false;
 
 const reply = (output: unknown[]) => Response.json({ id: `resp_${calls.length}`, output, usage: { input_tokens: 4000, output_tokens: 300 } });
 const message = (text: string) => ({ type: "message", content: [{ type: "output_text", text, annotations: [] }] });
@@ -99,6 +101,11 @@ beforeEach(async () => {
   watch = null;
   held = [];
   clock = new Date("2026-10-29T12:00:00Z");
+  entitlementsEnabled = false;
+  rebuild();
+});
+
+function rebuild() {
   app = createApp({
     db,
     mailer: { sendCode: async (to, code) => void mail.push({ to, code }) },
@@ -110,8 +117,21 @@ beforeEach(async () => {
     spendCaps: { dailyUsd: 10, totalUsd: 120 },
     webFetch: fakeWeb,
     archive: null,
+    entitlementsEnabled,
   });
-});
+}
+
+async function enableMembership() {
+  await db.exec("create table test_clock(at timestamptz); create function test_now() returns timestamptz language sql as $$select at from test_clock$$");
+  await db.query("insert into test_clock values($1)", [clock.toISOString()]);
+  await db.exec("alter table entitlement_hunts alter column admitted_at set default test_now()");
+  for (const file of ["032_entitlements.sql", "035_free_tier.sql", "036_spend_tier.sql"]) {
+    const sql = await readFile(new URL(`../sql/${file}`, import.meta.url), "utf8");
+    for (const fn of sql.match(/create (?:or replace )?function[\s\S]*?\$\$;/g) ?? [])
+      await db.exec(fn.replace("create function", "create or replace function").replaceAll("clock_timestamp()", "test_now()"));
+  }
+  entitlementsEnabled = true; rebuild();
+}
 
 const call = async (method: string, path: string, token: string | null, body?: unknown) =>
   app.request(path, {
@@ -131,6 +151,7 @@ async function signIn(email = "ada@example.com") {
 /** Moves the clock and renews the person's access token, which lasts 15 minutes. */
 async function later(person: { token: string; refresh: string }, to: Date) {
   clock = to;
+  if (entitlementsEnabled) await db.query("update test_clock set at=$1", [clock.toISOString()]);
   const res = await call("POST", "/auth/refresh", null, { refreshToken: person.refresh });
   const body = (await res.json()) as { accessToken: string; refreshToken: string };
   person.token = body.accessToken;
@@ -333,7 +354,8 @@ describe("today's pick", () => {
     }
   });
 
-  it("makes one pick when two requests come at once", async () => {
+  it.each([false, true])("makes one pick when two requests come at once (membership %s)", async flag => {
+    if (flag) await enableMembership();
     const { token } = await signIn();
     await addWish(token, "Riva boat");
     const both = await Promise.all([today(token), today(token)]);
@@ -344,8 +366,10 @@ describe("today's pick", () => {
     expect((await today(token)).body.pick.title).toBe("Riva Aquariva Super");
   });
 
-  it("records what the person did with it, and the next pick learns from it", async () => {
+  it.each([false, true])("records what the person did with it, and the next pick learns from it (membership %s)", async flag => {
+    if (flag) await enableMembership();
     const ada = await signIn();
+    if (flag) await new EntitlementService(db, {enabled: true}).startTrial(ada.id, "web");
     const bo = await signIn("bo@example.com");
     await addWish(ada.token, "Riva boat");
     const { pick } = (await today(ada.token)).body;
@@ -371,6 +395,8 @@ describe("today's pick", () => {
       expect((await today(ada.token, "2026-10-30")).body).toEqual({ pick: null });
     }
     expect(pickCalls()).toHaveLength(1 + PICK_TRIES_PER_DAY);
+
+    if (flag) expect((await db.query("select request_id from entitlement_hunts where user_id=$1 and request_id='pick_2026-10-30'", [ada.id])).rows).toHaveLength(1);
     await later(ada, new Date(clock.getTime() + PICK_RETRY_MS + 1));
     expect((await today(ada.token, "2026-10-30")).body).toEqual({ pick: null });
     expect(pickCalls()).toHaveLength(1 + PICK_TRIES_PER_DAY);
@@ -417,14 +443,18 @@ describe("today's pick", () => {
     expect(calls).toEqual([]);
   });
 
-  it("takes over a pick a request left unfinished", async () => {
+  it.each([false, true])("takes over a pick a request left unfinished (membership %s)", async flag => {
+    if (flag) await enableMembership();
     const { token, id } = await signIn();
+    if (flag) await new EntitlementService(db, {enabled: true}).admit(id, "pick", "pick_2026-10-29", (await import("../src/membership")).membershipFingerprint("pick", {utcDay:"2026-10-29"}));
     await addWish(token, "Riva boat");
     await db.query("insert into daily_picks (user_id, day, status, created_at, updated_at) values ($1, '2026-10-29', 'making', $2, $2)", [id, new Date(clock.getTime() - 60_000).toISOString()]);
     expect((await today(token)).body).toEqual({ pick: null, pending: true });
     expect(calls).toEqual([]);
     clock = new Date(clock.getTime() + 2 * 60_000);
+    if (flag) await db.query("update test_clock set at=$1", [clock.toISOString()]);
     expect((await today(token)).body.pick.title).toBe("Riva Aquariva Super");
+    if (flag) expect((await new EntitlementService(db, {enabled: true}).allowance(id)).allowances.pick.used).toBe(1);
   });
 
   it("leaves a dead claim alone once the day's tries are used, so a crash can't buy a fourth try", async () => {
