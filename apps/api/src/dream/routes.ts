@@ -1,6 +1,7 @@
 import { inferenceFor, inferenceReady, inferenceAvailable, ALLOWANCE_LIMIT_MESSAGE, INFERENCE_UNAVAILABLE, VOICE_UNAVAILABLE, type InferenceSetup } from "../inference";
 import { reservedFetch } from "../spend";
 import { admitMembership } from "../membership";
+import { retainMembershipWork } from "../membership-lifecycle";
 import { MembershipError } from "../membership-errors";
 import type { DreamEvent } from "@dandelist/catalogue/dream";
 import { MetaApiError } from "@dandelist/meta";
@@ -399,7 +400,10 @@ export function dreamRoutes(deps: DreamDeps) {
       })();
 
     // The turn finishes with the phone gone: the instance stays awake until it's saved (alive.ts).
-    return streamSSE(c, (stream) => deps.alive?.keep(turn(stream)) ?? turn(stream));
+    return streamSSE(c, (stream) => {
+      const work=retainMembershipWork(turn(stream));
+      return deps.alive?.keep(work) ?? work;
+    });
   });
 
   /**

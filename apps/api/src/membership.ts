@@ -3,6 +3,7 @@ import { Hono, type Context } from "hono";
 import { requireAuth, type AuthDeps, type AuthVars } from "./auth";
 import { EntitlementService,type AllowanceKind } from "./entitlements";
 import { MembershipError } from "./membership-errors";
+import { bindMembershipAdmission } from "./membership-lifecycle";
 
 export interface MembershipDeps extends AuthDeps {entitlementsEnabled?:boolean}
 export const membershipService=(deps:{db:AuthDeps["db"];entitlementsEnabled?:boolean;judge?:{email:string}})=>new EntitlementService(deps.db,{enabled:deps.entitlementsEnabled===true,judge:deps.judge});
@@ -13,14 +14,24 @@ function canonical(value:unknown):unknown {
   return value;
 }
 export const membershipFingerprint=(kind:AllowanceKind,body:unknown)=>createHash("sha256").update(JSON.stringify([kind,canonical(body)])).digest("hex");
-/** No reads or writes with the flag off. A duplicate never dispatches another inference job. */
+/** No reads or writes with the flag off. Only a daily pick may continue on matching admission. */
 export async function admitMembership(deps:MembershipDeps,c:Context<{Variables:AuthVars}>,kind:AllowanceKind,body:unknown,defaultRequest?:string):Promise<void>{
   if(!deps.entitlementsEnabled)return;
   const request=c.req.header("Idempotency-Key")??defaultRequest??randomUUID();
   if(!/^[a-zA-Z0-9_-]{8,100}$/.test(request))throw new MembershipError("invalid");
   const service=membershipService(deps),userId=c.get("userId");
-  const result=await service.admit(userId,kind,request,membershipFingerprint(kind,body));
-  if(result==="admitted")return;
+  const token=randomUUID(),fingerprint=membershipFingerprint(kind,body);
+  const result=await service.admit(userId,kind,request,fingerprint,token);
+  if(result==="admitted"){
+    bindMembershipAdmission(deps.db,{userId,request,token,owned:true});
+    return;
+  }
+  if(result==="duplicate"&&kind==="pick"){
+    const row=(await deps.db.query<{admission_token:string|null}>("select admission_token from entitlement_hunts where user_id=$1 and request_id=$2 and kind=$3 and fingerprint=$4",[userId,request,kind,fingerprint])).rows[0];
+    if(!row)throw new Error("Admission unavailable");
+    bindMembershipAdmission(deps.db,{userId,request,token:row.admission_token??token,owned:false});
+    return;
+  }
   if(result==="allowance_free"||result==="allowance_member")throw new MembershipError(result,(await service.allowance(userId)).allowances[kind].resetAt);
   if(result==="conflict"||result==="duplicate")throw new MembershipError(result);
   throw new Error("Admission unavailable");

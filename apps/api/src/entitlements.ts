@@ -33,11 +33,11 @@ export class EntitlementService {
     await this.db.query("delete from entitlement_staff_sources s using users u where s.user_id=$1 and u.id=s.user_id and ($2::text is null or lower(u.email)<>lower($2))",[userId,this.opts.judge?.email??null]);
   }
   async allowance(userId:string):Promise<MembershipAllowance>{this.enabled();await this.staff(userId);return (await this.db.query<{value:MembershipAllowance}>("select entitlement_allowance($1) as value",[userId])).rows[0]!.value;}
-  async admit(userId:string,kind:AllowanceKind,requestId:string,requestFingerprint:string):Promise<AdmissionResult>{
+  async admit(userId:string,kind:AllowanceKind,requestId:string,requestFingerprint:string,token?:string):Promise<AdmissionResult>{
     if(!this.opts.enabled)return "disabled";
     if(!/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)||!/^[a-f0-9]{64}$/.test(requestFingerprint)||!Object.hasOwn(ALLOWANCE_CAPS.free,kind))throw new Error("Invalid admission key");
     await this.staff(userId);
-    return (await this.db.query<{result:AdmissionResult}>("select entitlement_admit($1,$2,$3,$4) as result",[userId,kind,requestId,requestFingerprint])).rows[0]!.result;
+    return (await this.db.query<{result:AdmissionResult}>("select entitlement_admit($1,$2,$3,$4,$5) as result",[userId,kind,requestId,requestFingerprint,token??null])).rows[0]!.result;
   }
   async cache(userId:string,kind:AllowanceKind,requestId:string,requestFingerprint:string):Promise<"cached"|"duplicate"|"conflict"|"disabled">{
     if(!this.opts.enabled)return "disabled";

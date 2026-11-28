@@ -2,6 +2,19 @@
 alter table entitlement_hunts add column kind text not null default 'hunt'
   check(kind in ('hunt','concierge','pick','retake'));
 create index entitlement_hunts_kind_period on entitlement_hunts(user_id,kind,period_key);
+-- Legacy admissions remain charged. New HTTP admissions are leased until the first spend reservation.
+alter table entitlement_hunts add column started_at timestamptz default clock_timestamp();
+alter table entitlement_hunts add column admission_token uuid;
+alter table entitlement_hunts add column pending_until timestamptz;
+alter table entitlement_hunts add constraint entitlement_pending_lease check
+  (started_at is not null or (admission_token is not null and pending_until is not null));
+-- Release never refreshes or rewrites entitlement/purchase/trial/ledger state.
+create function entitlement_release(p_user uuid,p_request text,p_token uuid) returns void language plpgsql as $$
+begin
+  perform user_id from entitlements where user_id=p_user for update;
+  delete from entitlement_hunts where user_id=p_user and request_id=p_request
+    and admission_token=p_token and started_at is null;
+end $$;
 -- Cache delivery binds an idempotency key but consumes no allowance unit.
 create table entitlement_cached_requests (
   user_id uuid not null references users(id) on delete cascade,
@@ -45,6 +58,8 @@ declare tier text; e entitlements%rowtype; k text; period text; used integer; ca
 begin
   tier:=entitlement_tier(p_user); -- refresh holds the account row lock for the entire statement
   at:=clock_timestamp();
+  -- A crashed request cannot strand a unit: reads/admission reclaim leases after at most ten minutes.
+  delete from entitlement_hunts where user_id=p_user and started_at is null and pending_until<=at;
   select * into e from entitlements where user_id=p_user;
   source:=entitlement_staff_source(p_user);
   foreach k in array array['hunt','concierge','pick','retake'] loop
@@ -63,7 +78,7 @@ begin
   return jsonb_build_object('tier',tier,'state',e.state,'source',source,'allowances',allowances,
     'trialEligible',e.trial_started_at is null and not exists(select 1 from entitlement_purchases where user_id=p_user));
 end $$;
-create function entitlement_admit(p_user uuid,p_kind text,p_request text,p_fingerprint text) returns text language plpgsql as $$
+create function entitlement_admit(p_user uuid,p_kind text,p_request text,p_fingerprint text,p_token uuid default null) returns text language plpgsql as $$
 declare a jsonb; previous record; tier text;
 begin
   if p_kind not in ('hunt','concierge','pick','retake') or p_kind is null then raise exception 'Invalid admission kind'; end if;
@@ -78,8 +93,10 @@ begin
   if a->>'source' is null and (a->'allowances'->p_kind->>'left')::integer<=0 then
     return case when tier='free' then 'allowance_free' else 'allowance_member' end;
   end if;
-  insert into entitlement_hunts(user_id,kind,request_id,fingerprint,period_key)
-    values(p_user,p_kind,p_request,p_fingerprint,entitlement_period(tier,p_kind,clock_timestamp()));
+  insert into entitlement_hunts(user_id,kind,request_id,fingerprint,period_key,admission_token,started_at,pending_until)
+    values(p_user,p_kind,p_request,p_fingerprint,entitlement_period(tier,p_kind,clock_timestamp()),p_token,
+      case when p_token is null then clock_timestamp() end,
+      case when p_token is not null then clock_timestamp()+interval '10 minutes' end);
   return 'admitted';
 end $$;
 create function entitlement_cache(p_user uuid,p_kind text,p_request text,p_fingerprint text) returns text language plpgsql as $$

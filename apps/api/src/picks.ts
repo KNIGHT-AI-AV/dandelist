@@ -1,5 +1,6 @@
 import { inferenceFor, inferenceReady, inferenceAvailable, INFERENCE_UNAVAILABLE, VOICE_UNAVAILABLE, type InferenceSetup } from "./inference";
 import { admitMembership } from "./membership";
+import { ownMembershipAdmission } from "./membership-lifecycle";
 import { MembershipError } from "./membership-errors";
 import { reservedFetch } from "./spend";
 import { MetaApiError } from "@dandelist/meta";
@@ -386,6 +387,7 @@ export function pickRoutes(deps: AgentDeps) {
       const row = await rowFor(userId, day);
       return c.json(row ? answer(row) : { pick: null });
     }
+    ownMembershipAdmission();
     const close = (status: "failed" | "none") => db.query("update daily_picks set status = $2, updated_at = $3 where id = $1", [id, status, deps.now().toISOString()]);
     const guard = async () => {
       await inferenceReady(deps, userId, USER_DAILY_USD);

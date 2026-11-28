@@ -23,6 +23,7 @@ import { pickRoutes } from "./picks";
 import { wishRoutes } from "./wishes";
 import { billingRoutes, type BillingRoutesOptions } from "./billing/routes";
 import { membershipRoutes } from "./membership";
+import { membershipLifecycle } from "./membership-lifecycle";
 
 /**
  * The most any request may send: the biggest upload a route takes (a help report's screen, a voice clip, a photo).
@@ -44,6 +45,7 @@ export function createApp(deps: AppDeps) {
   const alive = deps.alive ?? new Alive({ origin: deps.oauth?.apiUrl });
   deps = { ...deps, alive };
   const { db } = deps;
+  app.use("*", membershipLifecycle(deps));
 
   app.use("*", cors({ origin: deps.webOrigins, allowHeaders: ["Authorization", "Content-Type", ...(deps.entitlementsEnabled?["Idempotency-Key"]:[])], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE"] }));
   // Before sign-in and before any route reads it: a body bigger than every upload is refused unread, so no one can fill

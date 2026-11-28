@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Db } from "./db";
 import type { Usage } from "@dandelist/meta";
 import { MembershipError } from "./membership-errors";
+import { membershipReservation } from "./membership-lifecycle";
 
 export type Pool = "meta" | "claude";
 export const HOLD_USD = .1;
@@ -18,7 +19,7 @@ export class SpendLimitError extends Error {
     super(scope === "daily" ? "This AI request reached its current limit. You can still add and edit wishes manually." : scope === "user" ? "Your AI allowance can't cover this request right now. You can still add and edit wishes manually." : "AI is unavailable within the current allowance. You can still add and edit wishes manually.");
   }
 }
-export interface BudgetPolicy { pool: Pool; type: "global" | "user" | "scope" | "run" | "free_pool"; since: string; cap: number; total?: number; userId?: string; scope?: string; exclusive?: boolean; extra?: number; calls?: number; tier?:"free"|"trial"|"member"|"staff" }
+export interface BudgetPolicy { pool: Pool; type: "global" | "user" | "scope" | "run" | "free_pool"; since: string; cap: number; total?: number; userId?: string; scope?: string; exclusive?: boolean; extra?: number; calls?: number; tier?:"free"|"trial"|"member"|"staff"; admissionRequest?:string; admissionToken?:string }
 interface Capture { db: Db; policies: BudgetPolicy[] }
 interface Active { db: Db; id: string; signal: AbortSignal }
 const capture = new AsyncLocalStorage<Capture>();
@@ -38,7 +39,10 @@ export interface Reservation { id: string; release(): Promise<void> }
 export async function reserve(db: Db,opts: {userId?:string;pool?:Pool;scope?:string;usd?:number;mineUsd?:number;policies?:BudgetPolicy[];ttlMs?:number}={}): Promise<Reservation | "slots"> {
   const id=randomUUID(),ttl=opts.ttlMs??HOLD_TTL_MS;
   if(!Number.isSafeInteger(ttl)||ttl<=0||ttl>HOLD_TTL_MS)throw new Error("Invalid reservation TTL");
-  const {rows}=await db.query<{result:string}>("select spend_reserve($1,$2,$3,$4,$5,$6,$7,$8::jsonb) as result",[id,opts.pool??"meta",opts.userId??null,opts.scope??null,money(opts.usd??HOLD_USD),money(opts.mineUsd??opts.usd??HOLD_USD),ttl,JSON.stringify(opts.policies??[])]);
+  const admission=opts.pool==="claude"?membershipReservation(db,opts.userId):undefined;
+  const policies=(opts.policies??[]).map(p=>p.type==="user"&&p.userId===opts.userId?{...p,...admission}:p);
+  if(admission&&!policies.some(p=>p.admissionRequest))throw new Error("Missing admission spend policy");
+  const {rows}=await db.query<{result:string}>("select spend_reserve($1,$2,$3,$4,$5,$6,$7,$8::jsonb) as result",[id,opts.pool??"meta",opts.userId??null,opts.scope??null,money(opts.usd??HOLD_USD),money(opts.mineUsd??opts.usd??HOLD_USD),ttl,JSON.stringify(policies)]);
   const result=rows[0]?.result;
   if(result==="slots")return "slots";
   if(result==="allowance_pool"){

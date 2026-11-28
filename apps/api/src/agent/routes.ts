@@ -24,6 +24,7 @@ import { stoppable } from "../sse";
 import { notesFor, withNotes } from "../notes";
 import { admitMembership,requireResearchLeft,validateCachedMembership } from "../membership";
 import { MembershipError } from "../membership-errors";
+import { retainMembershipWork } from "../membership-lifecycle";
 
 export const RUNS_PER_USER_PER_DAY = 40;
 /** Every judge shares one account, so it gets more runs; its share of the daily spend cap still bounds it. */
@@ -338,7 +339,7 @@ export function agentRoutes(deps: AgentDeps) {
     });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), HUNT_STOP_MS)));
-    const settled = Promise.race([hunt.then((r) => ({ r }), (e: unknown) => ({ e })), late])
+    const settled = retainMembershipWork(Promise.race([hunt.then((r) => ({ r }), (e: unknown) => ({ e })), late])
       .then(async (outcome) => {
         clearTimeout(timer);
         stop.abort(); // anything still running stops spending
@@ -364,7 +365,7 @@ export function agentRoutes(deps: AgentDeps) {
         if (e) console.error("research failed", run.id, e instanceof MetaApiError ? `${e.status} ${e.body.slice(0, 200)}` : e);
         return db.query("update agent_runs set status = 'error', error = $1, updated_at = $2 where id = $3", [e ? friendly(e) : "That took too long. Try again.", touch(), run.id]);
       })
-      .catch((e) => console.error("could not record research outcome", run.id, e));
+      .catch((e) => console.error("could not record research outcome", run.id, e)));
     // The hunt goes on with the phone gone: the instance stays awake until it's recorded (alive.ts).
     void deps.alive?.keep(settled);
 

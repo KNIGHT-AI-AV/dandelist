@@ -13,8 +13,14 @@ create trigger spend_ledger_tier before insert on spend_ledger for each row exec
 
 create or replace function spend_reserve(p_id uuid, p_pool text, p_user text, p_scope text, p_usd numeric,
   p_mine numeric, p_ttl_ms integer, p_policies jsonb) returns text language plpgsql as $$
-declare p jsonb; spent numeric; total numeric; pending numeric; extra numeric; cap numeric; reservation_tier text;
+declare p jsonb; spent numeric; total numeric; pending numeric; extra numeric; cap numeric; reservation_tier text; admission jsonb;
 begin
+  select value into admission from jsonb_array_elements(p_policies) where value->>'admissionRequest' is not null limit 1;
+  -- Lock order is always account, then spend mutex. Release/admission use this same account lock.
+  if admission is not null then
+    if p_pool<>'claude' or p_user is null or admission->>'userId'<>p_user then raise exception 'Invalid admission policy'; end if;
+    perform user_id from entitlements where user_id=p_user::uuid for update;
+  end if;
   perform id from spend_mutex where id = 1 for update;
   if exists (select 1 from spend_reservations where id = p_id) then
     raise exception 'Reservation ID already used';
@@ -61,5 +67,13 @@ begin
   end loop;
   insert into spend_reservations(id,pool,user_id,scope,usd,mine_usd,expires_at,tier)
     values(p_id,p_pool,p_user,p_scope,p_usd,p_mine,clock_timestamp() + p_ttl_ms * interval '1 millisecond',reservation_tier);
+  if admission is not null then
+    update entitlement_hunts set started_at=coalesce(started_at,clock_timestamp())
+      where user_id=p_user::uuid and request_id=admission->>'admissionRequest'
+        and (admission_token=(admission->>'admissionToken')::uuid or admission_token is null)
+        and (started_at is not null or pending_until>clock_timestamp());
+    -- Raising rolls back the hold too. No provider can run under an expired/replaced/released admission.
+    if not found then raise exception 'Admission lease lost'; end if;
+  end if;
   return 'ok';
 end $$;
