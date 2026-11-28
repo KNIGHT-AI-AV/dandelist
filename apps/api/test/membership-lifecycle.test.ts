@@ -12,6 +12,7 @@ import { fixturePolicy } from "./fixture-app";
 import { accepted } from "./consent-helper";
 import type { Alive } from "../src/alive";
 import { membershipFingerprint } from "../src/membership";
+import { emptyState } from "../src/dream/types";
 
 let pg: PGlite, db: Db, app: ReturnType<typeof createApp>, service: EntitlementService;
 let clock: Date, token: string, userId: string, setup: InferenceSetup;
@@ -201,6 +202,24 @@ it("a duplicate pick cannot bind a different request that replaced its released 
     expect(respond).not.toHaveBeenCalled(); expect(await usage("pick")).toBe(0); expect(await usage("hunt")).toBe(1);
     expect((await db.query("select * from daily_picks")).rows).toHaveLength(0);
   } finally {spy.mockRestore();}
+});
+
+it.each([false,true])("a concierge job retains admission beyond its stream (preparation failure %s)",async preparationFailure=>{
+  const state=emptyState(); state.car={kind:"car",make:"Porsche",model:"911",trim:"",colour:"",condition:"any",maxPrice:null,currency:"USD",notes:""};
+  const sessionId=(await db.query<{id:string}>("insert into dream_sessions(user_id,state,transcript,created_at,updated_at)values($1,$2::jsonb,'[]',$3,$3)returning id",[userId,JSON.stringify(state),clock.toISOString()])).rows[0]!.id;
+  let unblock!:()=>void; const gate=new Promise<void>(resolve=>{unblock=resolve;}); let waiting=false;
+  if(preparationFailure) setup.transport!.quote=()=>{throw Error("Synthetic preparation error");};
+  const spy=vi.spyOn(db,"query").mockImplementation(async<T>(q:string,p?:unknown[])=>{
+    if(q.startsWith("select listings, created_at from listing_searches")){waiting=true;await gate;}
+    return pg.query(q,p) as Promise<any>;
+  });
+  try{
+    const response=await call("/dream/turn",{sessionId,follow:true,action:{type:"search_now",widgetId:"car_fixture"}});
+    expect(response.status).toBe(200); await response.text(); expect(waiting).toBe(true);
+    expect(respond).not.toHaveBeenCalled(); expect(await usage("concierge")).toBe(1);
+    unblock(); await Promise.all(background);
+    expect(respond.mock.calls.length>0).toBe(!preparationFailure); expect(await usage("concierge")).toBe(preparationFailure?0:1);
+  }finally{unblock();await Promise.all(background);spy.mockRestore();}
 });
 
 it("unstarted crash leases expire within ten minutes; a stale owner cannot release or start the replacement", async () => {

@@ -272,7 +272,7 @@ export function dreamRoutes(deps: DreamDeps) {
       };
       const jctx = { ...ctxFor(emit, new TurnBudget(Date.now() + JOB_WRAP_MS), AbortSignal.any([signal, own.signal])), life: from.life };
       jobs.publish(sessionId, { type: "step", id: `job_${id}`, state: "running", text: label }, id);
-      const run = (async () => {
+      const run = retainMembershipWork((async () => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), deps.jobStopMs ?? JOB_STOP_MS)));
         const outcome = await Promise.race([work(jctx, jt, js).then(() => null, (e: unknown) => ({ e })), late]);
@@ -297,7 +297,7 @@ export function dreamRoutes(deps: DreamDeps) {
           jobs.publish(sessionId, { type: "step", id: `job_${id}`, state: "done", text: label }, id);
           jobs.remove(sessionId, id);
           if (!jobs.list(sessionId).length) jobs.publish(sessionId, { type: "done", sessionId, seq: jobs.seq(sessionId) + 1 });
-        });
+        }));
       void deps.alive?.keep(run);
       return id;
     };
@@ -381,7 +381,7 @@ export function dreamRoutes(deps: DreamDeps) {
           if (admitted && body.data.action.type === "message") {
             // Its own hard stop (review of #147): the request is aborted at the deadline and nothing is written after it.
             const meta = ctxFor(async () => {}, new TurnBudget(), AbortSignal.timeout(MEMORY_DEADLINE_MS)).meta;
-            const remembering = updateMemory(meta, db, userId, body.data.action.text, sessionId, deps.now(), { admitted }).catch(() => undefined);
+            const remembering = retainMembershipWork(updateMemory(meta, db, userId, body.data.action.text, sessionId, deps.now(), { admitted }).catch(() => undefined));
             void (deps.alive?.keep(remembering) ?? remembering);
           }
         } catch (e) {

@@ -86,6 +86,7 @@ plant('r2-start-before-reservation','sql/036_spend_tier.sql','    perform user_i
   "    perform user_id from entitlements where user_id=p_user::uuid for update;\n    update entitlement_hunts set started_at=clock_timestamp() where user_id=p_user::uuid and request_id=admission->>'admissionRequest';",'membership-lifecycle','fills between readiness and atomic reservation');
 plant('r2-pick-claim-ownership','src/picks.ts','    ownMembershipAdmission();','','membership-lifecycle','stale making pick.*failure true');
 plant('r2-pick-binding-conflict','src/membership.ts','and kind=$3 and fingerprint=$4','and (kind=$3 or fingerprint<>$4)','membership-lifecycle','cannot bind a different request');
+plant('r2-job-work-lifetime','src/dream/routes.ts','const run = retainMembershipWork((async () => {','const run = ((p)=>p)((async () => {','membership-lifecycle','a concierge job retains');
 
 const previous=process.argv[3]==='--resume'?fs.readFileSync(path.join(logs,'plants.log'),'utf8').split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line)).filter(p=>p.plant):[];
 const completed=new Set([...new Map(previous.map(p=>[p.plant,p])).values()].filter(p=>p.killed).map(p=>p.plant));
