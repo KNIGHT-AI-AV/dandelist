@@ -148,3 +148,52 @@ describe("no-Meta candidate admission boundary (no provider invocation)", () => 
     expect(send).toHaveBeenCalledOnce();
   });
 });
+
+describe("MG-0175 credit-only attestation window", () => {
+  const DAY = 86_400_000;
+  const credit = (alter: (p: any) => void = () => {}) => {
+    const p: any = policy();
+    Object.assign(p.funding, { checkedAtMs: now - 1000, expiresAtMs: now + 29 * DAY, paymentMethodOnFile: false, workspaceMonthlyCapUsd: 25, keyExpiresAtMs: now + 40 * DAY });
+    Object.assign(p.limits, { dailyUsd: 0.8, totalUsd: 10, monthlyUsd: 25 });
+    alter(p); return p;
+  };
+  const admitted = (p: unknown, at = now) => { createNoMetaDispatcher(p, vi.fn(), reserve, () => at); };
+  it("admits up to 30 days when no payment method is on file and the cap is at most $25", () => {
+    expect(() => admitted(credit())).not.toThrow();
+    expect(() => admitted(credit(p => { p.funding.expiresAtMs = p.funding.checkedAtMs + 30 * DAY; }))).not.toThrow();
+    expect(() => admitted(credit(), now + 29 * DAY - 1)).not.toThrow();
+  });
+  it("holds a payment method on file to the original 24 hours", () => {
+    expect(() => admitted(credit(p => { p.funding.paymentMethodOnFile = true; }))).toThrow("current");
+    expect(() => admitted(credit(p => { p.funding.paymentMethodOnFile = true; p.funding.expiresAtMs = now + 60_000; }))).not.toThrow();
+  });
+  it("refuses a receipt that outlives the provider key, or a key already expired", () => {
+    expect(() => admitted(credit(p => { p.funding.keyExpiresAtMs = now + 10 * DAY; }))).toThrow("key");
+    expect(() => admitted(credit(p => { p.funding.expiresAtMs = now + 60_000; p.funding.keyExpiresAtMs = now + 60_000; }), now + 60_000)).toThrow("current");
+  });
+  it("refuses more than 30 days, and a check older than 30 days", () => {
+    expect(() => admitted(credit(p => { p.funding.expiresAtMs = p.funding.checkedAtMs + 30 * DAY + 1; }))).toThrow("current");
+    expect(() => admitted(credit(p => { p.funding.checkedAtMs = now - 30 * DAY - 1; p.funding.expiresAtMs = now + 1000; }))).toThrow("current");
+  });
+  it.each([
+    ["missing paymentMethodOnFile", (p: any) => { delete p.funding.paymentMethodOnFile; }],
+    ["missing workspace cap", (p: any) => { delete p.funding.workspaceMonthlyCapUsd; }],
+    ["missing key expiry", (p: any) => { delete p.funding.keyExpiresAtMs; }],
+    ["string paymentMethodOnFile", (p: any) => { p.funding.paymentMethodOnFile = "false"; }],
+    ["zero cap", (p: any) => { p.funding.workspaceMonthlyCapUsd = 0; }],
+    ["NaN key expiry", (p: any) => { p.funding.keyExpiresAtMs = Number.NaN; }],
+    ["missing monthly ceiling", (p: any) => { delete p.limits.monthlyUsd; }],
+    ["monthly ceiling above the cap", (p: any) => { p.funding.workspaceMonthlyCapUsd = 20; }],
+    ["daily above monthly", (p: any) => { p.limits.monthlyUsd = 0.5; }],
+    ["unknown funding field", (p: any) => { p.funding.autoReload = false; }],
+  ])("fails closed on %s", (_name, alter) => { expect(() => admitted(credit(alter))).toThrow(); });
+  it("refuses a workspace cap above $25", () => {
+    expect(() => admitted(credit(p => { p.funding.workspaceMonthlyCapUsd = 25.01; }))).toThrow("bound");
+  });
+  it("refuses a monthly ceiling without a credit-only attestation, and keeps the 24-hour rule without one", () => {
+    const p: any = policy(); p.limits.monthlyUsd = 1;
+    expect(() => admitted(p)).toThrow("monthly");
+    const q: any = policy(); q.funding.expiresAtMs = now + 2 * DAY;
+    expect(() => admitted(q)).toThrow("current");
+  });
+});

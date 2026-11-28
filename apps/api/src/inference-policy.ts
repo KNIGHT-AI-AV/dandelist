@@ -23,11 +23,17 @@ const policySchema = z.object({
     checkedAtMs: z.number().finite(),
     expiresAtMs: z.number().finite(),
     eligibleRemainingUsd: money,
+    /** MG-0175 credit-only attestation. All three are required together; any one alone fails closed. */
+    paymentMethodOnFile: z.boolean().optional(),
+    workspaceMonthlyCapUsd: money.optional(),
+    keyExpiresAtMs: z.number().finite().optional(),
   }).strict(),
   limits: z.object({
     callUsd: money,
     dailyUsd: money,
     totalUsd: money,
+    /** Global UTC-month ceiling. Required with, and only with, a credit-only attestation. */
+    monthlyUsd: money.optional(),
     inputBytes: z.number().int().min(1).max(8_388_608),
     outputTokens: z.number().int().min(1).max(2048),
     toolCalls: z.number().int().min(0).max(8),
@@ -51,12 +57,34 @@ export type NoMetaReservation = <T>(dispatch: NoMetaDispatch, run: () => Promise
 export class InferencePolicyError extends Error {}
 const fail = (message: string): never => { throw new InferencePolicyError(message); };
 const DAY_MS = 24 * 60 * 60_000;
+/** A credit-only attestation (no payment method, provider-side cap) may last up to 30 days, never past the key. */
+export const CREDIT_ONLY_MAX_MS = 30 * DAY_MS;
+/** The highest provider-side workspace monthly cap a credit-only attestation may record (owner, 2026-11-28). */
+export const CREDIT_ONLY_MAX_WORKSPACE_USD = 25;
+
+/** The longest admissible attestation window for this receipt. Inconsistent credit-only fields fail closed. */
+function attestationWindow(p: Policy): number {
+  const f = p.funding, fields = [f.paymentMethodOnFile, f.workspaceMonthlyCapUsd, f.keyExpiresAtMs];
+  const present = fields.filter(v => v !== undefined).length;
+  if (present === 0) {
+    if (p.limits.monthlyUsd !== undefined) fail("A monthly ceiling needs a credit-only funding attestation");
+    return DAY_MS;
+  }
+  if (present !== fields.length) fail("Credit-only funding attestation is incomplete");
+  if (f.workspaceMonthlyCapUsd! > CREDIT_ONLY_MAX_WORKSPACE_USD) fail("Workspace monthly cap exceeds the credit-only bound");
+  if (f.expiresAtMs > f.keyExpiresAtMs!) fail("Funding receipt outlives the provider key");
+  if (p.limits.monthlyUsd === undefined || p.limits.monthlyUsd > f.workspaceMonthlyCapUsd! || p.limits.dailyUsd > p.limits.monthlyUsd) fail("Monthly ceiling exceeds the attested workspace cap");
+  // A payment method on file could be charged cash, so it keeps the original one-day window.
+  return f.paymentMethodOnFile === false ? CREDIT_ONLY_MAX_MS : DAY_MS;
+}
 
 function admit(p: Policy, now: number) {
   if (!(models[p.provider] as readonly string[]).includes(p.modelId)) fail("Model is not on the non-Meta allowlist");
   const f = p.funding;
   if (f.provider !== p.provider || f.billingAccountId !== p.billingAccountId || !f.modelIds.includes(p.modelId)) fail("Funding receipt does not match the billing route and model");
-  if (!Number.isFinite(now) || f.checkedAtMs > now || f.expiresAtMs <= now || f.expiresAtMs <= f.checkedAtMs || f.expiresAtMs - f.checkedAtMs > DAY_MS || now - f.checkedAtMs > DAY_MS) fail("Funding receipt is not current");
+  const window = attestationWindow(p);
+  if (!Number.isFinite(now) || f.checkedAtMs > now || f.expiresAtMs <= now || f.expiresAtMs <= f.checkedAtMs || f.expiresAtMs - f.checkedAtMs > window || now - f.checkedAtMs > window) fail("Funding receipt is not current");
+  if (f.keyExpiresAtMs !== undefined && f.keyExpiresAtMs <= now) fail("Funding receipt is not current");
   if (p.limits.callUsd > p.limits.dailyUsd || p.limits.dailyUsd > p.limits.totalUsd || p.limits.totalUsd > f.eligibleRemainingUsd) fail("Approved limits exceed the attested allowance");
 }
 

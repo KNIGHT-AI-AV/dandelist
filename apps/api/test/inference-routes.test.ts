@@ -363,6 +363,40 @@ describe("selected Haiku application boundary", () => {
 });
 
 
+describe("MG-0175 global UTC-month ceiling", () => {
+  const DAY = 86_400_000;
+  const creditOnly = (monthlyUsd = 1) => {
+    Object.assign(policy.funding, { checkedAtMs: clock.getTime() - 1000, expiresAtMs: clock.getTime() + 20 * DAY, paymentMethodOnFile: false, workspaceMonthlyCapUsd: 25, keyExpiresAtMs: clock.getTime() + 30 * DAY });
+    Object.assign(policy.limits, { dailyUsd: 0.8, totalUsd: 10, monthlyUsd });
+  };
+  const seed = (usd: number, at: Date) => recordSpend(db, null as never, "synthetic-prior-month", { model: HAIKU_MODEL, inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, searches: 0 }, usd, at);
+  it("serves on a credit-only policy with a 20-day attestation", async () => {
+    creditOnly(); clock = new Date(clock.getTime() + 10 * DAY); rebuild();
+    const brain = inferenceFor({ db, now: () => clock, inference: setup }, userId, "credit-only");
+    await brain.responses({ input: "Synthetic step" }); expect(requests).toHaveLength(1);
+  });
+  it("refuses through the SQL admission once the month's global spend reaches the ceiling", async () => {
+    // 0.995 passes the readiness pre-check (spent < cap); only the atomic SQL window adds this call's hold and refuses.
+    creditOnly(1); await seed(0.995, new Date("2026-11-02T00:00:00Z"));
+    const brain = inferenceFor({ db, now: () => clock, inference: setup }, userId, "month-cap", { personUsd: 999 });
+    await expect(brain.responses({ input: "Synthetic step" })).rejects.toBeInstanceOf(SpendLimitError); expect(requests).toHaveLength(0);
+  });
+  it("counts only the current UTC month", async () => {
+    creditOnly(1); await seed(0.99, new Date("2026-10-31T23:59:59Z"));
+    const brain = inferenceFor({ db, now: () => clock, inference: setup }, userId, "month-reset", { personUsd: 999 });
+    await brain.responses({ input: "Synthetic step" }); expect(requests).toHaveLength(1);
+  });
+  it("atomically admits one of two competing month reservations", async () => {
+    const p: BudgetPolicy = { pool: "claude", type: "global", since: "2026-11-01T00:00:00Z", cap: 1 };
+    await seed(0.2, new Date("2026-11-03T00:00:00Z"));
+    const outcomes = await Promise.allSettled([1, 2].map(() => reserve(db, { userId, pool: "claude", usd: 0.5, policies: [p] })));
+    expect(outcomes.filter(o => o.status === "fulfilled")).toHaveLength(1);
+  });
+  it("still rejects a monthly ceiling above $25 before HTTP", async () => {
+    creditOnly(25.01); policy.funding.workspaceMonthlyCapUsd = 25;
+    expect((await call("POST", "/me/facts", {})).status).toBe(503); expect(requests).toHaveLength(0);
+  });
+});
 describe("MG0132 account allowance across every inference context",()=>{
   // Real Messages adapter/SQL:0.002 known cost, below the conservative worst-case hold and0.05 request cap.
   const input="Synthetic camera, house and trip. "+"x".repeat(10_000);

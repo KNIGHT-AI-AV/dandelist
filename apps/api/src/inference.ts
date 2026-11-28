@@ -32,7 +32,8 @@ function policyFor(deps: InferenceDeps) {
   try {
     const p = readNoMetaPolicy(setup.policy, deps.now().getTime());
     if (p.provider !== "anthropic-api" || p.modelId !== HAIKU_MODEL) throw new Error();
-    if (!setup.transport && (p.limits.callUsd > 0.05 || p.limits.dailyUsd > 1 || p.limits.totalUsd > 10)) throw new Error();
+    // Pilot bounds; a credit-only policy swaps the $10 lifetime bound for its attested monthly ceiling (MG-0175).
+    if (!setup.transport && (p.limits.callUsd > 0.05 || p.limits.dailyUsd > 1 || (p.limits.monthlyUsd === undefined ? p.limits.totalUsd > 10 : p.limits.monthlyUsd > 25))) throw new Error();
     return p;
   } catch { throw new InferenceUnavailableError(); }
 }
@@ -40,7 +41,7 @@ export function inferenceAvailable(deps: InferenceDeps): boolean { try { policyF
 export async function inferenceReady(deps: InferenceDeps, userId: string, personUsd = 2): Promise<void> {
   const p = policyFor(deps);
   await assertAiConsent(deps.db, userId);
-  await collectInferencePolicy(deps.db, p.limits.dailyUsd, p.limits.totalUsd, deps.now());
+  await collectInferencePolicy(deps.db, p.limits.dailyUsd, p.limits.totalUsd, deps.now(), undefined, undefined, undefined, p.limits.monthlyUsd);
   await assertUserClaudeBudget(deps.db, userId, personLimit(personUsd, p.limits.dailyUsd), deps.now(), 0, true);
 }
 /** Bytes bound text tokens; native images have a documented 4,784-token ceiling. Include schema/tool overhead.
@@ -125,7 +126,7 @@ export function inferenceFor(deps: InferenceDeps, userId: string, kind: string, 
   }, async (d, run) => withHold(deps.db, async () => {
     const current = policyFor(deps);
     await assertAiConsent(deps.db, userId);
-    await collectInferencePolicy(deps.db, current.limits.dailyUsd, current.limits.totalUsd, deps.now(), scope, current.limits.callUsd, 32);
+    await collectInferencePolicy(deps.db, current.limits.dailyUsd, current.limits.totalUsd, deps.now(), scope, current.limits.callUsd, 32, current.limits.monthlyUsd);
     await assertUserClaudeBudget(deps.db, userId, personLimit(opts.personUsd ?? 2, current.limits.dailyUsd), deps.now(), 0, true);
   }, run, userId, d.maximumChargeUsd, opts.signal, "claude", d.maximumChargeUsd, { scope }), () => deps.now().getTime());
   const respond: Responder = async body => {

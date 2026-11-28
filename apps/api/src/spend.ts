@@ -11,14 +11,22 @@ export interface SpendCaps {
   totalUsd: number;
 }
 
-/** The selected direct-Claude route: the same SQL mutex/holds, with daily/lifetime and per-run admission. */
-export async function collectInferencePolicy(db: Db, dailyUsd: number, totalUsd: number, now: Date, scope?: string, runUsd?: number, calls?: number): Promise<void> {
+/**
+ * The selected direct-Claude route: the same SQL mutex/holds, with daily/lifetime and per-run admission.
+ * MG-0175: an optional UTC-month ceiling is one more global window in the same atomic spend_reserve check.
+ */
+export async function collectInferencePolicy(db: Db, dailyUsd: number, totalUsd: number, now: Date, scope?: string, runUsd?: number, calls?: number, monthlyUsd?: number): Promise<void> {
   collectPolicy(db, { pool: "claude", type: "global", since: dayStart(now).toISOString(), cap: dailyUsd, total: totalUsd });
+  if (monthlyUsd !== undefined) collectPolicy(db, { pool: "claude", type: "global", since: monthStart(now).toISOString(), cap: monthlyUsd });
   if (scope) collectPolicy(db, { pool: "claude", type: "run", since: new Date(0).toISOString(), scope, cap: runUsd!, calls });
   const { rows } = await db.query<{ today: string; total: string }>("select coalesce(sum(cost_usd),0) as today,(select usd from spend_pool_totals where pool='claude') as total from spend_ledger where model like 'claude-%' and created_at >= $1", [dayStart(now).toISOString()]);
   const held = await heldInPool(db, "claude");
   if (Number(rows[0]?.total ?? 0) + held >= totalUsd) throw new SpendLimitError("total");
   if (Number(rows[0]?.today ?? 0) + held >= dailyUsd) throw new SpendLimitError("daily");
+  if (monthlyUsd !== undefined) {
+    const month = await db.query<{ usd: string }>("select coalesce(sum(cost_usd),0) as usd from spend_ledger where model like 'claude-%' and created_at >= $1", [monthStart(now).toISOString()]);
+    if (Number(month.rows[0]?.usd ?? 0) + held >= monthlyUsd) throw new SpendLimitError("daily");
+  }
 }
 
 /**
@@ -37,6 +45,7 @@ export const NOT_CLAUDE = `model not like '${CLAUDE_MODEL_PREFIX}%'`;
 export const META_ONLY = `model not like '${TOOL_MODEL_PREFIX}%' and ${NOT_CLAUDE}`;
 
 const dayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+const monthStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 
 /**
  * Judging week (owner, 2026-11-02: "Yes, $30 for Nov 4-8"): on these UTC days Meta's daily cap is $30, so judges
