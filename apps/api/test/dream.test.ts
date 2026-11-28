@@ -1,3 +1,4 @@
+import { EntitlementService } from "../src/entitlements";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { accepted } from "./consent-helper";
@@ -240,7 +241,7 @@ let mail: { to: string; code: string }[];
 let app: ReturnType<typeof createApp>;
 const clock = new Date("2026-10-27T12:00:00Z");
 
-function makeApp(opts: { meta?: boolean; apify?: boolean; caps?: { dailyUsd: number; totalUsd: number }; jobStopMs?: number; jobs?: Jobs } = {}) {
+function makeApp(opts: { entitlementsEnabled?:boolean; meta?: boolean; apify?: boolean; caps?: { dailyUsd: number; totalUsd: number }; jobStopMs?: number; jobs?: Jobs } = {}) {
   return createApp({
     db,
     mailer: { sendCode: async (to, code) => void mail.push({ to, code }) },
@@ -248,6 +249,7 @@ function makeApp(opts: { meta?: boolean; apify?: boolean; caps?: { dailyUsd: num
     codePepper: "test-pepper-16-chars",
     now: () => clock,
     webOrigins: [],
+    entitlementsEnabled:opts.entitlementsEnabled,
     meta: opts.meta === false ? undefined : { apiKey: "test", fetch: fakeMeta },
     spendCaps: opts.caps ?? { dailyUsd: 10, totalUsd: 120 },
     webFetch: fakeWeb,
@@ -1329,4 +1331,12 @@ describe("a turn's time", () => {
     fresh.meta();
     expect(fresh.metaCalls).toBe(1);
   });
+});
+
+it("MG0177 dream quota precedes streaming and leaves flag-off chat available",async()=>{
+  const token=await signIn("quota@example.invalid"),id=(await db.query<{id:string}>("select id from users where email='quota@example.invalid'")).rows[0]!.id;
+  const service=new EntitlementService(db,{enabled:true});for(let i=0;i<10;i++)await service.admit(id,"concierge",`dream_quota_${i}`,"a".repeat(64));
+  app=makeApp({entitlementsEnabled:true});const r=await call("POST","/dream/turn",token,{action:{type:"message",text:"Hello"}});
+  expect(r.status).toBe(429);expect(r.headers.get("content-type")).toContain("application/json");expect(await r.json()).toMatchObject({code:"allowance_free",resetAt:expect.any(String)});expect(metaCalls).toHaveLength(0);
+  app=makeApp({entitlementsEnabled:false});const legacy=await call("POST","/dream/turn",token,{action:{type:"message",text:"Hello"}});expect(legacy.status).toBe(200);await legacy.text();expect(metaCalls.length).toBeGreaterThan(0);
 });

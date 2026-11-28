@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Db } from "../src/db";
 import { HOLD_TTL_MS, SLOT_WAIT_MS, reservedFetch, withHold } from "../src/spend-reservations";
+import { collectPolicy } from "../src/spend-reservations";
+
+it("MG0177 keeps tier and free pool policies through slot retries",async()=>{
+  const calls:unknown[][]=[];let attempts=0;
+  const db:Db={exec:async()=>{},query:async(q,p)=>{if(q.includes("spend_reserve")){calls.push(p!);return {rows:[{result:++attempts===1?"slots":"ok"}]} as never;}return {rows:[]};}};
+  const policy={pool:"claude" as const,type:"free_pool" as const,since:"2026-11-28T00:00:00Z",cap:.4,tier:"free" as const};
+  const result=withHold(db,async()=>{collectPolicy(db,policy);},async()=>"done","fixture",.01,undefined,"claude");
+  await vi.advanceTimersByTimeAsync(50);expect(await result).toBe("done");expect(calls).toHaveLength(2);
+  for(const p of calls)expect(JSON.parse(p[7] as string)).toEqual([policy]);expect(vi.getTimerCount()).toBe(0);
+});
 
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(0);vi.spyOn(Math,"random").mockReturnValue(.5);});
 afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();});

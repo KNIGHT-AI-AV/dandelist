@@ -4,6 +4,20 @@ import { beforeAll, beforeEach, afterAll, describe, expect, it } from "vitest";
 import { migrate, type Db } from "../src/db";
 import { SpendLimitError, assertBudget, assertClaudeBudget, assertScopeBudget, assertUserBudget, heldFor, heldForScope, heldInPool, hold, reserve, settle, recordSpend, withBudgetScope, withHold } from "../src/spend";
 
+it("MG0177 additive spend migration preserves historical holds, ledger and legacy admission",async()=>{
+  const lite=new PGlite(),db:Db={query:(q,p)=>lite.query(q,p) as never,exec:q=>lite.exec(q)};
+  const {readdir}=await import("node:fs/promises");
+  for(const f of (await readdir(new URL("../sql/",import.meta.url))).sort().filter(f=>f.endsWith(".sql")&&f<"035"))await db.exec(await readFile(new URL(`../sql/${f}`,import.meta.url),"utf8"));
+  const r=await reserve(db,{pool:"claude",usd:.1});if(r==="slots")throw Error("slots");
+  await db.exec("insert into spend_ledger(model,kind,cost_usd)values('claude-test','historical',.1)");
+  const before=(await db.query("select model,kind,cost_usd,reservation_id from spend_ledger")).rows;
+  await db.exec(await readFile(new URL("../sql/036_spend_tier.sql",import.meta.url),"utf8"));
+  expect((await db.query("select model,kind,cost_usd,reservation_id from spend_ledger")).rows).toEqual(before);
+  expect((await db.query("select tier from spend_ledger")).rows).toEqual([{tier:null}]);
+  expect((await db.query("select tier,state from spend_reservations")).rows).toEqual([{tier:null,state:"held"}]);
+  await r.release();await expect(reserve(db,{pool:"claude",usd:.1})).resolves.toHaveProperty("id");await lite.close();
+});
+
 describe("shared atomic spend reservations",()=>{
   let lite:PGlite;let db:Db;
   const now=new Date("2026-10-27T18:00:00Z"),caps={dailyUsd:1,totalUsd:10};

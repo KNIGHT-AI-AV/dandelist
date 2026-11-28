@@ -1,3 +1,4 @@
+import { EntitlementService } from "../src/entitlements";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accepted } from "./consent-helper";
@@ -433,4 +434,15 @@ describe("today's pick", () => {
     expect((await today(token)).body).toEqual({ pick: null });
     expect(calls).toEqual([]);
   });
+});
+
+it("MG0177 weekly pick quota returns 429 and keeps the cached pick readable",async()=>{
+  const ada=await signIn(),service=new EntitlementService(db,{enabled:true});await service.admit(ada.id,"pick","pick_quota_fixture","a".repeat(64));
+  app=createApp({db,mailer:{sendCode:async()=>{}},jwtSecret:"test-secret-that-is-at-least-32-chars-long",codePepper:"test-pepper-16-chars",now:()=>clock,webOrigins:[],meta:{apiKey:"test",fetch:fakeMeta},webFetch:fakeWeb,archive:null,entitlementsEnabled:true});
+  await call("POST","/wishes",ada.token,{name:"A boat",kind:"buy",upfrontCents:100});
+  const r=await call("POST","/picks/today",ada.token,{day:"2026-10-29"});expect(r.status).toBe(429);expect(await r.json()).toMatchObject({code:"allowance_free"});expect(calls).toHaveLength(0);
+  expect((await db.query("select * from daily_picks where user_id=$1",[ada.id])).rows).toHaveLength(0);
+  expect((await call("POST","/picks/today",ada.token,{day:"2026-10-29"})).status).toBe(429);
+  await db.query("insert into daily_picks(user_id,day,status,title,kind,why)values($1,'2026-10-29','ready','A camera','buy','A fixture reason')",[ada.id]);
+  const cached=await call("POST","/picks/today",ada.token,{day:"2026-10-29"});expect(cached.status).toBe(200);expect((await cached.json() as Json).pick.title).toBe("A camera");expect(calls).toHaveLength(0);
 });

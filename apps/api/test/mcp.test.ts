@@ -1,3 +1,5 @@
+import { EntitlementService } from "../src/entitlements";
+import { fixturePolicy } from "./fixture-app";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accepted } from "./consent-helper";
@@ -197,4 +199,14 @@ describe("the MCP server", () => {
     expect(r.content[0]!.text).toMatch(/^Check the arguments/);
     expect((await rpc(key, "tools/call", { name: "drop_tables", arguments: {} })).body.error.code).toBe(-32602);
   });
+});
+
+it("MG0177 MCP hunts use the same server allowance admission",async()=>{
+  const token=await signIn("mcp-quota@example.invalid"),{key}=await makeKey(token);
+  const id=(await db.query<{id:string}>("select id from users where email='mcp-quota@example.invalid'")).rows[0]!.id;
+  const service=new EntitlementService(db,{enabled:true});for(let i=0;i<3;i++)await service.admit(id,"hunt",`mcp_quota_${i}`,"a".repeat(64));
+  const now=new Date(),send=vi.fn(async()=>{throw Error("Provider must not be called");});
+  app=createApp({db,mailer:{sendCode:async()=>{}},jwtSecret:"test-secret-that-is-at-least-32-chars-long",codePepper:PEPPER,now:()=>now,webOrigins:[],entitlementsEnabled:true,inference:{apiKey:"synthetic",keyOrganizationVerified:true,policy:fixturePolicy(now),transport:{respond:send,quote:()=>.01}}});
+  const r=await tool(key,"hunt",{text:"A camera"});expect(r.isError).toBe(true);expect(r.content[0]!.text).toContain("free allowance");expect(send).not.toHaveBeenCalled();
+  expect((await db.query("select * from agent_runs")).rows).toHaveLength(0);expect((await db.query("select * from entitlement_hunts")).rows).toHaveLength(3);
 });

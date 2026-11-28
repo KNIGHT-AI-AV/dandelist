@@ -12,6 +12,9 @@ import { accepted } from "./consent-helper";
 import { AI_CONSENT_VERSION } from "../src/consent";
 import { findPhoto, type PhotoPlan } from "../src/agent/photos";
 import { pngHeader } from "./images";
+import { EntitlementService } from "../src/entitlements";
+import { membershipFingerprint } from "../src/membership";
+import { MEMBERSHIP_COPY } from "../src/membership-copy";
 
 vi.mock("node:dns/promises", async (original) => ({ ...(await original<object>()), lookup: async () => [{ address: "93.184.215.14", family: 4 }] }));
 
@@ -20,16 +23,17 @@ let pg: PGlite, db: Db, app: ReturnType<typeof createApp>, clock: Date, setup: I
 let token: string, userId: string, wishId: string, mail: string[], responseText: string, responseStatus: number;
 let requests: { url: string; body: any }[];
 let nativeFetch: typeof fetch;
+let entitlementsEnabled=false;
 let nativeUsage: { input: number; output: number }, providerGate: Promise<void> | null;
 const call = (method: string, path: string, body?: unknown) => app.request(path, { method,
   headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 const rebuild = () => { app = createApp({ db, now: () => clock, jwtSecret: "synthetic-only-secret-32-characters-long", codePepper: "synthetic-only-pepper",
-  mailer: { sendCode: async (_to, code) => { mail.push(code); } }, webOrigins: [], inference: setup, modelHistory: true,
+  mailer: { sendCode: async (_to, code) => { mail.push(code); } }, webOrigins: [], inference: setup, modelHistory: true, entitlementsEnabled,
   webFetch: (async () => { throw Error("Unexpected external resource request"); }) as typeof fetch, archive: null,
   media: { generate: true, upscale: true, cutouts: true, imagesPerDay: 10, cutoutsPerDay: 10 } }); };
 beforeEach(async () => {
   pg = new PGlite(); db = { query: (q, p) => pg.query(q, p) as never, exec: q => pg.exec(q) }; await migrate(db);
-  clock = new Date("2026-11-14T20:00:00Z"); mail = []; requests = []; responseStatus = 200;
+  entitlementsEnabled=false; clock = new Date("2026-11-14T20:00:00Z"); mail = []; requests = []; responseStatus = 200;
   nativeUsage = { input: 1000, output: 100 }; providerGate = null;
   responseText = JSON.stringify({ facts: ["You saved a bike.", "Your wishes are on your list.", "You can keep adding wishes."] });
   policy = { provider: "anthropic-api", billingAccountId: "synthetic-org", modelId: HAIKU_MODEL,
@@ -53,6 +57,76 @@ beforeEach(async () => {
   const saved: any = await (await call("POST", "/wishes", { name: "A bike", kind: "buy", upfrontCents: 10000 })).json(); wishId = saved.wish.id;
 });
 afterEach(async () => { await pg.close(); });
+
+describe("MG0177 membership route boundary",()=>{
+  const fill=async(kind:"hunt"|"concierge"|"pick",cap:number)=>{
+    const service=new EntitlementService(db,{enabled:true});
+    for(let i=0;i<cap;i++)expect(await service.admit(userId,kind,`fixture_${kind}_${i}`,"a".repeat(64))).toBe("admitted");
+  };
+  it.each([
+    ["hunt",3,"/agent/runs",{text:"A camera"}],
+    ["hunt",3,"/agent/runs",{draft:{title:"A camera",kind:"buy",summary:"A camera",specifics:[],region:"US",currency:"USD",unknowns:[]},answers:[{question:"color",answer:"black"}],price:true}],
+    ["concierge",10,"/dream/turn",{action:{type:"message",text:"Hello"}}],
+    ["pick",1,"/picks/today",{day:"2026-11-14"}],
+  ] as const)("%s admission refuses %s over-quota work before inferenceReady",async(kind,cap,path,body)=>{
+    entitlementsEnabled=true;rebuild();await fill(kind,cap);
+    const spy=vi.spyOn(db,"query");const response=await call("POST",path,body);
+    expect(response.status).toBe(429);expect(await response.json()).toMatchObject({code:"allowance_free",error:MEMBERSHIP_COPY.free,resetAt:expect.any(String)});
+    expect(requests).toHaveLength(0);expect(spy.mock.calls.some(([q])=>q.includes("spend_pool_totals"))).toBe(false);spy.mockRestore();
+  });
+  it("free photo retakes and interpretations with no research left are refused",async()=>{
+    entitlementsEnabled=true;rebuild();
+    expect((await call("POST","/agent/photo",{title:"A camera",kind:"buy"})).status).toBe(429);
+    await fill("hunt",3);const r=await call("POST","/agent/interpret",{text:"A camera"});expect(r.status).toBe(429);expect(await r.json()).toMatchObject({code:"allowance_free"});expect(requests).toHaveLength(0);
+  });
+  it("duplicate and conflicting route request IDs never dispatch another inference",async()=>{
+    entitlementsEnabled=true;rebuild();const body={title:"A camera",kind:"buy",exclude:[]};
+    const service=new EntitlementService(db,{enabled:true});await service.startTrial(userId,"web");
+    expect(await service.admit(userId,"retake","fixture_duplicate",membershipFingerprint("retake",body))).toBe("admitted");
+    const post=(b:unknown)=>app.request("/agent/photo",{method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json","Idempotency-Key":"fixture_duplicate"},body:JSON.stringify(b)});
+    const duplicate=await post(body);expect(duplicate.status).toBe(409);expect(await duplicate.json()).toMatchObject({code:"duplicate"});
+    const conflict=await post({...body,title:"A boat"});expect(conflict.status).toBe(409);expect(await conflict.json()).toMatchObject({code:"conflict"});expect(requests).toHaveLength(0);
+  });
+  it("a 24-hour cached hunt remains readable at quota without another admission",async()=>{
+    entitlementsEnabled=true;rebuild();await fill("hunt",3);
+    const text="A camera",key=(await import("node:crypto")).createHash("sha256").update(JSON.stringify(["text",text.toLowerCase(),[]])).digest("hex");
+    await db.query("insert into agent_runs(user_id,cache_key,status,draft,answers,created_at,updated_at)values($1,$2,'done','{}','[]',$3,$3)",[userId,key,clock.toISOString()]);
+    const r=await call("POST","/agent/runs",{text});expect(r.status).toBe(200);expect((await r.json() as any).run.cached).toBe(true);
+    expect((await db.query("select * from entitlement_hunts")).rows).toHaveLength(3);expect(requests).toHaveLength(0);
+    const conflicting=await app.request("/agent/runs",{method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json","Idempotency-Key":"fixture_hunt_0"},body:JSON.stringify({text})});expect(conflicting.status).toBe(409);
+    const cacheRequest=(text:string)=>app.request("/agent/runs",{method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json","Idempotency-Key":"new_cache_request"},body:JSON.stringify({text})});
+    expect((await cacheRequest(text)).status).toBe(200);expect((await cacheRequest(text.toUpperCase())).status).toBe(409);
+    expect((await db.query("select * from entitlement_hunts")).rows).toHaveLength(3);
+  });
+  it("GET membership is flag-gated and returns only account allowances and trial eligibility",async()=>{
+    expect((await call("GET","/me/membership")).status).toBe(404);
+    entitlementsEnabled=true;rebuild();const r=await call("GET","/me/membership");expect(r.status).toBe(200);expect(r.headers.get("cache-control")).toBe("no-store");
+    const a:any=await r.json();expect(a).toMatchObject({tier:"free",state:"none",trialEligible:true,allowances:{hunt:{used:0,left:3},retake:{used:0,left:0}}});expect(a).not.toHaveProperty("surfaces");expect((await call("POST","/me/membership/events",{})).status).toBe(404);
+  });
+  it("explicit flag off preserves old response contracts and performs no new entitlement or pool work",async()=>{
+    entitlementsEnabled=false;rebuild();await fill("hunt",3);
+    const spy=vi.spyOn(db,"query");
+    expect((await call("GET","/me/membership")).status).toBe(404);
+    const facts=await call("POST","/me/facts",{});expect(facts.status).toBe(200);expect(requests).toHaveLength(1);
+    expect((await db.query("select tier from spend_ledger")).rows).toEqual([{tier:null}]);
+    expect((await call("POST","/agent/transcribe",{})).status).toBe(503);
+    expect(await(await call("GET","/config/features")).json()).toEqual({chatContinuity:true,voiceWishes:false,generatedImages:false,webSearch:false});
+    expect(spy.mock.calls.some(([q])=>/entitlement_|tier='free'/.test(q))).toBe(false);spy.mockRestore();
+  });
+  it("free pool refusal has the new 429 contract before provider I/O",async()=>{
+    entitlementsEnabled=true;rebuild();await db.query("insert into spend_ledger(model,kind,cost_usd,created_at,tier)values($1,'fixture',.5,$2,'free')",[HAIKU_MODEL,clock.toISOString()]);
+    const r=await call("POST","/agent/photo",{title:"A camera",kind:"buy"});expect(r.status).toBe(429); // free retake quota wins first
+    const facts=await call("POST","/agent/runs",{text:"A camera"});expect(facts.status).toBe(429);expect(await facts.json()).toMatchObject({code:"allowance_pool",resetAt:"2026-11-15T00:00:00.000Z",error:MEMBERSHIP_COPY.pool});expect(requests).toHaveLength(0);
+  });
+  it("free pool applies to light AI and suggestion inference, with the same numeric ledger bound",async()=>{
+    entitlementsEnabled=true;rebuild();
+    await db.query("insert into spend_ledger(model,kind,cost_usd,created_at,tier)values($1,'fixture',.5,$2,'free')",[HAIKU_MODEL,clock.toISOString()]);
+    for(const [path,body] of [["/me/facts",{}],["/wishes/describe",{ids:[wishId]}],["/wishes/search",{q:"camera"}],["/pairs",{text:"A camera"}]] as const){
+      const r=await call("POST",path,body);expect(r.status,path).toBe(429);expect(await r.json()).toMatchObject({code:"allowance_pool"});
+    }
+    expect((await call("GET","/dream/suggestions")).status).toBe(200);expect(requests).toHaveLength(0);
+  });
+});
 
 describe("selected Haiku application boundary", () => {
   it("requires the literal Claude notice version and preserves a returning account's manual wishes during renewal", async () => {

@@ -1,3 +1,5 @@
+import { EntitlementService } from "../src/entitlements";
+import { RUNS_PER_JUDGE_PER_DAY,RUNS_PER_USER_PER_DAY } from "../src/agent/routes";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { migrate, type Db } from "../src/db";
@@ -64,4 +66,14 @@ describe("the judging-week daily cap", () => {
     // Claude's own caps (under.ts) are given no clock, so judging never lifts its $5 day: the judge gets 60% of $5.
     expect(await userCapUsd(db, judgeId, 2, judge, { dailyUsd: 5, totalUsd: Number.POSITIVE_INFINITY })).toBeCloseTo(3);
   });
+});
+
+it("MG0177 preserves named staff sources and the 40/120 daily run limits",async()=>{
+  const lite=new PGlite(),db:Db={query:(q,p)=>lite.query(q,p) as never,exec:q=>lite.exec(q)};await migrate(db);
+  expect(RUNS_PER_JUDGE_PER_DAY).toBe(120);expect(RUNS_PER_USER_PER_DAY).toBe(40);
+  const id=(await db.query<{id:string}>("insert into users(email)values('judge@example.invalid')returning id")).rows[0]!.id;
+  const judge=new EntitlementService(db,{enabled:true,judge:{email:"judge@example.invalid"}});
+  for(let i=0;i<21;i++)expect(await judge.admit(id,"hunt",`judge_hunt_${i}`,"a".repeat(64))).toBe("admitted");
+  expect((await judge.allowance(id)).source).toBe("judge");await db.query("update users set team=true where id=$1",[id]);expect((await judge.allowance(id)).source).toBe("team");
+  expect(await userCapUsd(db,id,2,undefined,{dailyUsd:10,totalUsd:120},new Date("2026-11-05T12:00Z"))).toBe(18);await lite.close();
 });
