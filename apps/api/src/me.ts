@@ -12,7 +12,7 @@ import type { Db } from "./db";
 import { readLife } from "./dream/life";
 import { avatarKeyFor, type MediaType } from "./media-store";
 import { forgetMemories, readMemories } from "./memory";
-import { PROVIDERS, listIdentities, type Provider } from "./oauth";
+import { PROVIDERS, listIdentities, revokeAppleTokens, type Provider } from "./oauth";
 import { RateLimiter } from "./ratelimit";
 import { SpendLimitError, assertBudget, assertUserBudget, recordSpend, userCapUsd, withHold } from "./spend";
 
@@ -232,6 +232,7 @@ export function meRoutes(deps: AgentDeps) {
   app.delete("/identities/:provider", async (c) => {
     const provider = c.req.param("provider") as Provider;
     if (!PROVIDERS.includes(provider)) return c.json({ error: "That sign-in option isn't one we know." }, 404);
+    if (provider === "apple") await revokeAppleTokens(deps, c.get("userId"));
     await db.query("delete from user_identities where user_id = $1 and provider = $2", [c.get("userId"), provider]);
     return c.json({ identities: await listIdentities(db, c.get("userId")) });
   });

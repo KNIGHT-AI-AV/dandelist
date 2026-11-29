@@ -17,10 +17,13 @@ it.each(["038","040"])("migrations from %s upgrade additively without rewriting 
     await service.admit(trial!, "hunt", "migration_fixture_1", "a".repeat(64));
     await db.query("select entitlement_apply_event($1,'ios','fixture-original','fixture-event','fixture-original',$2,'active',clock_timestamp()+interval '1 month',clock_timestamp(),false,null,null,null)", [paid, PRODUCTS.monthly]);
     await db.query("insert into spend_ledger(user_id,model,kind,cost_usd,tier)values($1,'claude-fixture','fixture',.01,'trial')", [trial]);
-    const before = await Promise.all(["entitlements", "entitlement_purchases", "entitlement_events", "entitlement_hunts", "spend_ledger"].map(async table => (await db.query(`select * from ${table} order by 1`)).rows));
-    expect(await migrate(db)).toEqual([...(first==="038"?["038_web_billing.sql", "039_web_refund_state.sql"]:[]),"040_pick_day.sql","041_upsell_events.sql"]);
-    const after = await Promise.all(["entitlements", "entitlement_purchases", "entitlement_events", "entitlement_hunts", "spend_ledger"].map(async table => (await db.query(`select * from ${table} order by 1`)).rows.map(row => {
-      const {pick_day,upsell_renewals,upsell_paid,...old}=row;
+    await db.query("insert into user_identities(provider,subject,user_id,email,name) values('apple','migration-apple-subject',$1,'paid@fixture.invalid','Fixture')", [paid]);
+    const tables = ["entitlements", "entitlement_purchases", "entitlement_events", "entitlement_hunts", "spend_ledger", "user_identities"];
+    const before = await Promise.all(tables.map(async table => (await db.query(`select * from ${table} order by 1`)).rows));
+    expect(await migrate(db)).toEqual([...(first==="038"?["038_web_billing.sql", "039_web_refund_state.sql"]:[]),"040_pick_day.sql","041_upsell_events.sql","042_apple_refresh_token.sql"]);
+    const after = await Promise.all(tables.map(async table => (await db.query(`select * from ${table} order by 1`)).rows.map(row => {
+      const {pick_day,upsell_renewals,upsell_paid,apple_refresh_token_encrypted,...old}=row;
+      if(table==="user_identities")expect(apple_refresh_token_encrypted).toBeNull();
       if(table==="entitlement_hunts")expect(pick_day).toBeNull();
       if(table==="entitlement_purchases"){expect(upsell_renewals).toBe(0);expect(upsell_paid).toBe(false);}
       if(first==="038")delete old.web_refunded_until;return old;

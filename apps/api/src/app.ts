@@ -1,3 +1,4 @@
+import { revokeAppleTokens } from "./oauth";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
@@ -144,6 +145,7 @@ export function createApp(deps: AppDeps) {
 
   // Account deletion is required by the App Store; everything the user owns goes with the row.
   app.delete("/me", async (c) => {
+    await revokeAppleTokens(deps, c.get("userId"));
     if (deps.entitlementsEnabled && deps.billing?.stripe) await deps.billing.stripe.prepareDeletion(c.get("userId"));
     const avatar = (await db.query<{ avatar_key: string | null }>("select avatar_key from users where id = $1", [c.get("userId")])).rows[0]?.avatar_key;
     // The account goes, and in the same statement its help reports' private copies are queued for deletion: none can be

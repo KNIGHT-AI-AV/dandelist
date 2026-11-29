@@ -506,7 +506,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         if (!credential.identityToken) throw new Error("Apple didn't confirm that account. Try again.");
         const fullName = credential.fullName ? { givenName: credential.fullName.givenName, familyName: credential.fullName.familyName } : null;
-        const res = await api("/auth/link/apple/native", { ...json, body: JSON.stringify({ identityToken: credential.identityToken, fullName }) }).catch(() => null);
+        const res = await api("/auth/link/apple/native", { ...json, body: JSON.stringify({ identityToken: credential.identityToken, fullName, ...(credential.authorizationCode ? { authorizationCode: credential.authorizationCode } : {}) }) }).catch(() => null);
         if (!res) throw new Error("Can't reach Dandelist. Check your connection.");
         if (!res.ok) throw new Error(await errorMessage(res));
         return ((await res.json()) as { identities: LinkedIdentity[] }).identities;
@@ -609,7 +609,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Apple shares the name only the first time, so it goes up with that first sign-in.
         const fullName = credential.fullName ? { givenName: credential.fullName.givenName, familyName: credential.fullName.familyName } : null;
         if (!latest(owner)) return false;
-        return finishSignIn(owner, await post("/auth/apple/native", { identityToken: credential.identityToken, fullName }).catch(() => null));
+        return finishSignIn(owner, await post("/auth/apple/native", { identityToken: credential.identityToken, fullName, ...(credential.authorizationCode ? { authorizationCode: credential.authorizationCode } : {}) }).catch(() => null));
       },
       async signOut() {
         // Anything still signing in is superseded, and this device signs out at once. Only the bearer it held is revoked

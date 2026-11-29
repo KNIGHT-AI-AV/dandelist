@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createPrivateKey } from "node:crypto";
 
 /** An optional setting where an empty value counts as unset. */
 const optional = z.string().trim().optional().transform((v) => v || undefined);
@@ -71,6 +72,9 @@ const schema = z.object({
   // Apple on the web and Android (a Services ID). Native iOS checks Apple's tokens against the app's bundle id;
   // set APPLE_BUNDLE_ID to an empty value to turn that off.
   APPLE_SERVICES_ID: optional,
+  APPLE_TEAM_ID: optional,
+  APPLE_SIGNIN_KEY_ID: optional,
+  APPLE_SIGNIN_PRIVATE_KEY: optional,
   APPLE_BUNDLE_ID: z.string().trim().default("com.knightaiav.dandelist"),
   // Facebook Login, from the Meta app dashboard (App settings > Basic). On only when both are set.
   FACEBOOK_APP_ID: optional,
@@ -82,6 +86,15 @@ export type Env = z.infer<typeof schema> & { PUBLIC_API_URL: string };
 export function readEnv(source: Record<string, string | undefined> = process.env): Env {
   const env = schema.parse(source);
   const production = env.NODE_ENV === "production";
+  const appleSignIn = [env.APPLE_TEAM_ID, env.APPLE_SIGNIN_KEY_ID, env.APPLE_SIGNIN_PRIVATE_KEY];
+  if (appleSignIn.some(Boolean)) {
+    if (!appleSignIn.every(Boolean) || !(env.APPLE_SERVICES_ID || env.APPLE_BUNDLE_ID)) throw new Error("Apple sign-in revocation requires all key settings and a client ID");
+    try {
+      const key = createPrivateKey(env.APPLE_SIGNIN_PRIVATE_KEY!);
+      if (!/^[A-Z0-9]{10}$/.test(env.APPLE_TEAM_ID!) || !/^[A-Z0-9]{10}$/.test(env.APPLE_SIGNIN_KEY_ID!) ||
+        !env.APPLE_SIGNIN_PRIVATE_KEY!.includes("BEGIN PRIVATE KEY") || key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") throw Error();
+    } catch { throw new Error("Invalid Apple sign-in key configuration"); }
+  }
   if (production && env.BILLING_SANDBOX_ENABLED) {
     throw new Error("Billing sandbox transport is development-only");
   }

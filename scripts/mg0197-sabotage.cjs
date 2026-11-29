@@ -12,6 +12,12 @@ add('04-consent-route', 'apps/mobile/components/consent-gate.tsx', '"consent", "
 add('04-consent-link', 'apps/mobile/app/consent.tsx', '          <QuietButton label="Delete account" color={p.danger} onPress={() => router.push("/delete-account")} />', '          <QuietButton label="Delete account" color={p.danger} onPress={() => router.push("/legal")} />', 'mobile', 'components/consent-deletion.test.tsx');
 add('05-email-codes', 'apps/api/src/app.ts', 'delete from email_codes where email in (select email from gone)', 'delete from email_codes where false', 'api', 'test/auth.test.ts');
 add('05-spend-identifier', 'apps/api/sql/030_shared_spend.sql', 'set user_id = null where user_id = old.id::text', 'set user_id = user_id where user_id = old.id::text', 'api', 'test/auth.test.ts');
+add('06-off', 'apps/api/src/oauth.ts', 'if (!cfg?.apple?.revocation) return undefined;', 'if (false) return undefined;', 'api', 'test/oauth.test.ts', 'MG0197.*disabled native');
+add('06-encryption', 'apps/api/src/oauth.ts', 'return jwt.encrypt(key);', 'return Promise.resolve(JSON.stringify(s));', 'api', 'test/oauth.test.ts', 'MG0197.*stores encrypted');
+add('06-revoke', 'apps/api/src/oauth.ts', 'token_type_hint: "refresh_token"', 'token_type_hint: "access_token"', 'api', 'test/oauth.test.ts', 'MG0197.*stores encrypted');
+add('06-token-logs', 'apps/api/src/oauth.ts', 'catch { console.warn("Apple token revocation failed"); }', 'catch (e) { console.warn("Apple token revocation failed", e); }', 'api', 'test/oauth.test.ts', 'MG0197.*revoke failure \\(throw\\)');
+add('06-env-group', 'apps/api/src/env.ts', 'if (appleSignIn.some(Boolean))', 'if (appleSignIn.every(Boolean))', 'api', 'test/oauth.test.ts', 'MG0197.*all-or-none');
+add('06-mobile-code', 'apps/mobile/lib/auth.tsx', '...(credential.authorizationCode ? { authorizationCode: credential.authorizationCode } : {})', '...{}', 'mobile', 'lib/auth-apple-code.test.ts');
 const chosen = plants.filter(p => !process.argv[3] || new RegExp(process.argv[3]).test(p.name));
 if (!chosen.length) throw Error('No plants selected');
 fs.mkdirSync(logs, { recursive: true });
