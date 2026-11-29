@@ -5,7 +5,7 @@ import { Modal,Platform,ScrollView,StyleSheet,Text,View } from "react-native";
 import type { Display } from "../../lib/membership/ui";
 import type { Membership } from "../../lib/membership/state";
 import type { Plan } from "../../lib/membership/checkout";
-import { canSell,copy } from "../../lib/membership/words";
+import { canSell,copy,words } from "../../lib/membership/words";
 import { fonts,type,usePalette } from "../../lib/theme";
 import { Atmosphere } from "../atmosphere";
 import { Backdrop,Eyebrow,Grain,Hairline,PrimaryButton,QuietButton,Shade } from "../lux";
@@ -32,7 +32,7 @@ export function MembershipSheet({membership:m,display,busy=false,message,photo,c
       {m.trialEligible?<QuietButton label={plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} onPress={()=>{if(!busy)onPurchase(plan,false);}}/>:null}
       <MemberText muted style={type.footnote}>{copy.fairUse}</MemberText><MemberText muted style={type.footnote}>{copy.renewal}</MemberText>
       <View style={{flexDirection:"row",gap:24,justifyContent:"center"}}><QuietButton label={copy.terms} onPress={()=>router.push("/terms")}/><QuietButton label={copy.privacy} onPress={()=>router.push("/privacy")}/></View>
-    </>:<><MemberCardView membership={m} onPortal={onPortal}/>{m.available===false?<MemberText>{copy.aiUnavailable}</MemberText>:null}</>}
+    </>:<>{display.billedBy?<MemberText>{words(copy.billedBy,{platform:display.billedBy})}</MemberText>:<MemberCardView membership={m} onPortal={onPortal}/ >}{m.available===false?<MemberText>{copy.aiUnavailable}</MemberText>:null}</>}
     {message?<Text accessibilityLiveRegion="polite" style={[type.callout,{color:p.membershipInk}]}>{message}</Text>:null}
   </Frame>;
 }

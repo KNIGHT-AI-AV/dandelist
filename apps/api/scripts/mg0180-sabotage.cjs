@@ -41,6 +41,7 @@ mobile('store-trial','apps/mobile/components/membership/member-card.tsx','?copy.
 mobile('members','apps/mobile/lib/membership/words.ts','m.tier==="free" && m.available','m.available',surfaceTests,'G2 rendered');
 mobile('G7','apps/mobile/lib/membership/words.ts','m.available===true &&','true &&',surfaceTests,'G7 AI unavailable');
 mobile('billing-refusal',ui,'||display?.information)return;','||false)return;',providerTests,'turns an open sales');
+mobile('billing-label',sheet,'display.billedBy?<MemberText>','false?<MemberText>',surfaceTests,'already-member information');
 mobile('billed-price','apps/mobile/components/membership/plan-cards.tsx','size={type.title2.fontSize}','size={type.footnote.fontSize}',surfaceTests,'billed prices are');
 mobile('trial-terms',sheet,'{m.trialEligible?<MemberText style={type.footnote}>','{false?<MemberText style={type.footnote}>',surfaceTests,'trial belongs');
 mobile('terms',sheet,'label={copy.terms}','label={copy.privacy}',surfaceTests,'G6 rendered');
@@ -71,7 +72,8 @@ mobile('copy','apps/mobile/lib/membership/copy.json','"status": "UNCLEANED"','"s
 add('B-G4-day',policy,'!shownSheets.some(e => time(e.at)>now-DAY)','true','api','test/upsell-schedule.test.ts','G4 one sheet per');
 add('B-G4-week',policy,'length<2;','length<3;','api','test/upsell-schedule.test.ts','G4 rolling windows');
 add('B-G5',policy,'dismissals.length>=2 ? 30*DAY','dismissals.length>=2 ? 7*DAY','api','test/upsell-schedule.test.ts','G5 .*dismissals backs off');
-add('B-trial-G7','apps/api/src/billing/routes.ts','if (options.available && !options.available())','if (false && options.available && !options.available())','api','test/stripe-billing.test.ts','web trial refuses unavailable');
+add('B-trial-G7','apps/api/src/billing/routes.ts','if (options.membership && !options.available?.())','if (false && options.membership && !options.available?.())','api','test/stripe-billing.test.ts','web trial refuses unavailable');
+add('B-trial-flag-off','apps/api/src/billing/routes.ts','if (options.membership && !options.available?.())','if (!options.available?.())','api','test/billing-routes.test.ts','starts one fixed web');
 
 const chosen = plants.filter(p => !process.argv[3] || new RegExp(process.argv[3]).test(p.name));
 if (!chosen.length) throw Error('No plants selected');

@@ -103,7 +103,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
       }else if(result.kind==="trial"){
         const fresh=await membership.refresh();verified=fresh?.tier==="trial"||fresh?.tier==="member";
       }else if(result.kind==="already_member"){
-        setMessage(words(copy.billedBy,{platform:platformName(result.platform)}));setDisplay(d=>d?{...d,information:true}:null);await membership.refresh();
+        setMessage(null);setDisplay(d=>d?{...d,information:true,billedBy:platformName(result.platform)}:null);await membership.refresh();
       }else if(result.kind==="ai_unavailable"){
         await membership.refresh();setDisplay(d=>d?{...d,information:true}:null);setMessage(copy.aiUnavailable);
       }else {setMessage(result.kind==="billing_busy"?copy.billingBusy:copy.billingUnavailable);await membership.refresh();}

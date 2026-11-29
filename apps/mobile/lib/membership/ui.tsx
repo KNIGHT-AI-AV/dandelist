@@ -5,7 +5,7 @@ import type { Plan } from "./checkout";
 import type { Suppression } from "./schedule";
 export type Kind=keyof Membership["allowances"];
 export interface PendingResearch {kind:Kind;title:string;resume():void;free():void;intent?:Continuation;resetAt?:string;information?:boolean}
-export interface Display {surface:"S4"|"S8"|"S17";pending?:PendingResearch;information?:boolean}
+export interface Display {surface:"S4"|"S8"|"S17";pending?:PendingResearch;information?:boolean;billedBy?:string}
 export interface UI {
   value:Membership|null;checkedAt:number;display:Display|null;inline:PendingResearch|null;busy:boolean;message:string|null;
   refresh():Promise<Membership|null>;open(surface?:"S4"|"S8",pending?:PendingResearch):Promise<boolean>;
