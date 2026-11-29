@@ -31,6 +31,7 @@ export interface AuthDeps {
   oauth?: OAuthConfig;
   /** Web app origins; each may receive social sign-in tickets at /auth/callback. */
   webOrigins?: string[];
+  entitlementsEnabled?: boolean;
 }
 
 export type AuthVars = { userId: string; sessionId: string };
@@ -44,7 +45,7 @@ const refreshBody = z.object({ refreshToken: z.string().min(20).max(200) });
  * has accepted how Dandelist uses AI (consent.ts). Before that, only the few paths that send nothing to AI go through:
  * every other route, an agent key's calls and any work they would start get CONSENT_REQUIRED, older apps included.
  */
-export function requireAuth(deps: Pick<AuthDeps, "db" | "jwtSecret" | "now">): MiddlewareHandler<{ Variables: AuthVars }> {
+export function requireAuth(deps: Pick<AuthDeps, "db" | "jwtSecret" | "now" | "entitlementsEnabled">): MiddlewareHandler<{ Variables: AuthVars }> {
   return async (c, next) => {
     const header = c.req.header("Authorization") ?? "";
     const token = header.startsWith("Bearer ") ? header.slice(7) : "";
@@ -60,7 +61,9 @@ export function requireAuth(deps: Pick<AuthDeps, "db" | "jwtSecret" | "now">): M
       [claims.sessionId, claims.userId, deps.now().toISOString()],
     );
     if (!open.rows.length) return c.json({ error: "Sign in again to continue." }, 401);
-    if (!accepted(open.rows[0]!.ai_consent_version) && !openBeforeConsent(c.req.method, c.req.path, open.rows[0]!.ai_consent_version)) return c.json(CONSENT_REQUIRED, 403);
+    // Cancelling web billing sends nothing to AI. Preserve the old consent boundary when membership is off.
+    const billingManagement = deps.entitlementsEnabled && c.req.method === "POST" && c.req.path.replace(/\/+$/, "") === "/me/billing/portal";
+    if (!accepted(open.rows[0]!.ai_consent_version) && !billingManagement && !openBeforeConsent(c.req.method, c.req.path, open.rows[0]!.ai_consent_version)) return c.json(CONSENT_REQUIRED, 403);
     c.set("userId", claims.userId);
     c.set("sessionId", claims.sessionId);
     await next();

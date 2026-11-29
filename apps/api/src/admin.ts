@@ -43,6 +43,7 @@ export interface AdminDeps {
   inference?: {policy?:unknown};
   /** The digest (adminDigest) of each address that may read /admin; ADMIN_DIGESTS unless a test passes its own. */
   admins?: ReadonlySet<string>;
+  entitlementsEnabled?: boolean;
 }
 
 type ReportRow = { id: string; created_at: unknown; email: string; has_screen: boolean; app: unknown; transcript: unknown; replay: string | null };
@@ -68,6 +69,11 @@ export function adminRoutes(deps: AdminDeps) {
     c.res.headers.set("Cache-Control", "no-store");
     c.res.headers.set("X-Robots-Tag", "noindex");
   });
+
+  if (deps.entitlementsEnabled) app.get("/billing-pending", async c => c.json({
+    cancellations: (await deps.db.query("select subscription_id from billing_pending_cancellations order by subscription_id")).rows,
+    emails: (await deps.db.query("select kind,outcome,count(*)::int as count from billing_email_events where outcome<>'sent' group by kind,outcome order by kind,outcome")).rows,
+  }));
 
   // A single read snapshot for the pilot's preflight. The pool includes every Claude model,
   // including legacy usage and unconfirmed maximum charges; these are not fresh/reset budgets.

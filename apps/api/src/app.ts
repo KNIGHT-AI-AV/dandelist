@@ -24,6 +24,8 @@ import { wishRoutes } from "./wishes";
 import { billingRoutes, type BillingRoutesOptions } from "./billing/routes";
 import { membershipRoutes } from "./membership";
 import { membershipLifecycle } from "./membership-lifecycle";
+import { notificationRoutes, billingJobRoutes, type BillingJobs } from "./billing/notifications";
+import { inferenceAvailable } from "./inference";
 
 /**
  * The most any request may send: the biggest upload a route takes (a help report's screen, a voice clip, a photo).
@@ -37,6 +39,7 @@ export interface AppDeps extends AgentDeps {
   /** The digest of each address that may read /admin (admin.ts adminDigest); its ADMIN_DIGESTS when missing. */
   admins?: ReadonlySet<string>;
   billing?: BillingRoutesOptions;
+  billingJobs?: BillingJobs;
 }
 
 export function createApp(deps: AppDeps) {
@@ -114,7 +117,15 @@ export function createApp(deps: AppDeps) {
   app.use("/me/consent", requireAuth(deps));
   app.route("/me/consent", consentRoutes(deps));
   // Separate, explicitly configured transport; absent from ordinary deployments by default.
-  if (deps.billing) app.route("/me/billing", billingRoutes(deps, deps.billing));
+  if (deps.billing) {
+    // Keep MG-0177's separate development sandbox behavior; production web sales require the launch switch.
+    const billing = { ...deps.billing, stripe: deps.entitlementsEnabled ? deps.billing.stripe : undefined, available: () => inferenceAvailable(deps) };
+    app.route("/me/billing", billingRoutes(deps, billing));
+    if (deps.entitlementsEnabled && billing.enabled) {
+      app.route("/billing", notificationRoutes(billing));
+      if (deps.billingJobs) app.route("/internal/billing", billingJobRoutes(billing, deps.billingJobs, deps.now));
+    }
+  }
   if (deps.entitlementsEnabled) app.route("/me/membership",membershipRoutes(deps));
   app.route("/me", meRoutes(deps));
   // What someone saw when they asked for help, kept private for the team (help.ts).
@@ -131,6 +142,7 @@ export function createApp(deps: AppDeps) {
 
   // Account deletion is required by the App Store; everything the user owns goes with the row.
   app.delete("/me", async (c) => {
+    if (deps.entitlementsEnabled && deps.billing?.stripe) await deps.billing.stripe.prepareDeletion(c.get("userId"));
     const avatar = (await db.query<{ avatar_key: string | null }>("select avatar_key from users where id = $1", [c.get("userId")])).rows[0]?.avatar_key;
     // The account goes, and in the same statement its help reports' private copies are queued for deletion: none can be
     // missed, and any that can't be deleted now are retried by sweepHelp (review of #140).

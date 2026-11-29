@@ -3,12 +3,16 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { requireAuth, type AuthDeps, type AuthVars } from "../auth";
 import type { Entitlement, EntitlementService } from "../entitlements";
+import { MEMBERSHIP_COPY } from "../membership-copy";
+import { BillingRefusal, type StripeBilling } from "./stripe";
 
 export interface BillingRoutesOptions {
   enabled: boolean;
   service: EntitlementService;
   apple: boolean;
   google: boolean;
+  stripe?: StripeBilling;
+  available?: () => boolean;
 }
 const appleBody = z.object({ signedTransaction: z.string().min(1).max(500_000) }).strict();
 const googleBody = z.object({ purchaseToken: z.string().min(1).max(16_000) }).strict();
@@ -27,6 +31,29 @@ export function billingRoutes(auth: Pick<AuthDeps, "db" | "jwtSecret" | "now">, 
     await next();
   });
   app.use("*", requireAuth(auth));
+  if (options.stripe) {
+    app.post("/checkout", async c => {
+      const parsed = z.object({ plan: z.enum(["monthly", "yearly"]) }).strict().safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return c.json({ error: MEMBERSHIP_COPY.billingInvalid, code: "billing_invalid" }, 400);
+      if (!options.available?.()) return c.json({ error: MEMBERSHIP_COPY.billingUnavailable, code: "ai_unavailable" }, 503);
+      try { return c.json(await options.stripe!.checkout(c.get("userId"), parsed.data.plan)); }
+      catch (error) {
+        if (error instanceof BillingRefusal && error.code === "already_member") return c.json({ error: MEMBERSHIP_COPY.billingMember, code: error.code, platform: error.platform }, 409);
+        if (error instanceof BillingRefusal && error.code === "billing_busy") return c.json({ error: MEMBERSHIP_COPY.billingBusy, code: error.code }, 409);
+        return c.json({ error: MEMBERSHIP_COPY.billingUnavailable, code: "billing_unavailable" }, 503);
+      }
+    });
+    app.post("/portal", async c => {
+      // A caller cannot nominate another customer, a return URL, or any portal configuration.
+      const raw = await c.req.text();
+      if (raw && !z.object({}).strict().safeParse((() => { try { return JSON.parse(raw); } catch { return null; } })()).success) return c.json({ error: MEMBERSHIP_COPY.billingInvalid }, 400);
+      try { return c.json(await options.stripe!.portal(c.get("userId"))); }
+      catch (error) {
+        if (error instanceof BillingRefusal && error.code === "no_customer") return c.json({ error: MEMBERSHIP_COPY.billingCustomer, code: error.code }, 409);
+        return c.json({ error: MEMBERSHIP_COPY.billingUnavailable, code: "billing_unavailable" }, 503);
+      }
+    });
+  }
   app.use("*", bodyLimit({ maxSize: 510_000, onError: c => c.json({ error: "Purchase payload too large." }, 413) }));
   app.get("/", async c => {
     try { return c.json({ access: view(await options.service.read(c.get("userId"))), stores: { ios: options.apple, android: options.google } }); }
