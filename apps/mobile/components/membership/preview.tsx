@@ -17,9 +17,9 @@ import type { SurfaceId } from "../../lib/membership/schedule";
 export const previewCopy={
   "previewHeading": "{theme} · {size}",
   "previewTitle": "Membership preview",
-  "previewPhone": "Phone",
-  "previewDesktop": "Desktop",
-  "previewWish": "A Leica Q3",
+  "previewPhone": "Phone fixture",
+  "previewDesktop": "Desktop fixture",
+  "previewWish": "Fixture wish: a Leica Q3",
   "previewWaiting": "Return: waiting",
   "previewConfirmed": "Return: confirmed",
   "previewTimeout": "Return: timeout",

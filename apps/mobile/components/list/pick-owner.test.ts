@@ -64,6 +64,7 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => h.params,
 }));
 vi.mock("expo/fetch", () => ({ fetch: (...a: Parameters<typeof fetch>) => fetch(...a) }));
+vi.mock("expo-blur", () => ({ BlurView: "BlurView" }));
 vi.mock("expo-constants", () => ({ default: { executionEnvironment: "standalone" }, ExecutionEnvironment: { StoreClient: "storeClient" } }));
 vi.mock("expo-apple-authentication", () => ({}));
 vi.mock("expo-crypto", () => ({}));
