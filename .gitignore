@@ -20,3 +20,5 @@ apps/mobile/credentials.json
 
 # Local dev databases, including named QA clusters (PGlite/PostgreSQL)
 **/.devdb*/
+.mg0180/
+output/playwright/

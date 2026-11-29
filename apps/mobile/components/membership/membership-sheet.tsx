@@ -1,0 +1,42 @@
+import { useState } from "react";
+import { BlurView } from "expo-blur";
+import { router } from "expo-router";
+import { Modal,Platform,ScrollView,StyleSheet,Text,View } from "react-native";
+import type { Display } from "../../lib/membership/ui";
+import type { Membership } from "../../lib/membership/state";
+import type { Plan } from "../../lib/membership/checkout";
+import { canSell,copy } from "../../lib/membership/words";
+import { fonts,type,usePalette } from "../../lib/theme";
+import { Atmosphere } from "../atmosphere";
+import { Backdrop,Eyebrow,Grain,Hairline,PrimaryButton,QuietButton,Shade } from "../lux";
+import { BenefitRows } from "./benefit-rows";
+import { Frame,MemberText,SheetFocus } from "./frame";
+import { LimitFacts } from "./limit-sheet";
+import { MemberCardView } from "./member-card";
+import { MemberWelcome } from "./member-welcome";
+import { PlanCards } from "./plan-cards";
+import { MembershipHero } from "./hero";
+export interface SheetProps {membership:Membership;display:Display;busy?:boolean;message?:string|null;photo?:string;celebrate?:boolean;onClose():void;onPurchase(plan:Plan,trial?:boolean):void;onPortal():void;onContinue():void}
+export function MembershipSheet({membership:m,display,busy=false,message,photo,celebrate=false,onClose,onPurchase,onPortal,onContinue}:SheetProps){
+  const p=usePalette(),[plan,setPlan]=useState<Plan>("yearly"),web=Platform.OS==="web";
+  if(display.surface==="S17")return <MemberWelcome membership={m} celebrate={celebrate} onContinue={onContinue} onClose={onClose}/>;
+  const sales=web&&canSell(m)&&!display.pending?.information&&!display.information;
+  return <Frame compact={display.surface==="S4"} onClose={onClose}>
+    {display.surface==="S4"?<><MemberText style={type.title1}>{copy.limitTitle}</MemberText>{display.pending?<LimitFacts membership={m} pending={{...display.pending,free:()=>{onClose();display.pending!.free();}}}/>:null}</>:sales?<>
+      <MembershipHero photo={photo}/>
+      <Eyebrow style={{fontFamily:fonts.sansDisplay}}>{copy.membership}</Eyebrow><MemberText style={type.title1}>{copy.title}</MemberText><MemberText muted>{copy.subtitle}</MemberText>
+    </>:null}
+    {sales?<><Hairline/>{display.surface!=="S4"?<BenefitRows/>:null}<PlanCards plan={plan} onSelect={setPlan}/>
+      {m.trialEligible?<MemberText style={type.footnote}>{copy.trialTerms.replace("{price}",plan==="yearly"?copy.yearPrice:copy.monthPrice)}</MemberText>:null}
+      <PrimaryButton commit accent wrap label={m.trialEligible?copy.trialStart:plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} busyLabel={copy.busy} busy={busy} onPress={()=>onPurchase(plan,m.trialEligible)}/>
+      {m.trialEligible?<QuietButton label={plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} onPress={()=>{if(!busy)onPurchase(plan,false);}}/>:null}
+      <MemberText muted style={type.footnote}>{copy.fairUse}</MemberText><MemberText muted style={type.footnote}>{copy.renewal}</MemberText>
+      <View style={{flexDirection:"row",gap:24,justifyContent:"center"}}><QuietButton label={copy.terms} onPress={()=>router.push("/terms")}/><QuietButton label={copy.privacy} onPress={()=>router.push("/privacy")}/></View>
+    </>:<><MemberCardView membership={m} onPortal={onPortal}/>{m.available===false?<MemberText>{copy.aiUnavailable}</MemberText>:null}</>}
+    {message?<Text accessibilityLiveRegion="polite" style={[type.callout,{color:p.membershipInk}]}>{message}</Text>:null}
+  </Frame>;
+}
+export function MembershipOverlay(props:SheetProps){
+  const p=usePalette();
+  return <Modal transparent visible animationType="none" onRequestClose={props.onClose}><View style={{flex:1,backgroundColor:p.glass}}><BlurView intensity={35} tint={p.scheme} style={StyleSheet.absoluteFill}/><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{flexGrow:1,justifyContent:"center",padding:16}}><SheetFocus.Provider value={true}><MembershipSheet {...props} celebrate/></SheetFocus.Provider></ScrollView></View></Modal>;
+}

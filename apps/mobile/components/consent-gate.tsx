@@ -10,6 +10,9 @@ import { usePalette } from "../lib/theme";
  */
 export const OPEN_ROUTES = ["consent", "legal", "privacy", "terms"] as const;
 export const APP_ROUTES = [
+  "membership",
+  "membership/return",
+  ...(typeof __DEV__ !== "undefined" && !__DEV__ ? [] : ["dev/membership-preview"]),
   "index",
   "welcome",
   "sign-in",
@@ -29,7 +32,7 @@ export const APP_ROUTES = [
 ] as const;
 
 /** Where someone was headed when the app closed for the consent (a deep link, a page reloaded): back there after. */
-const RETURNABLE = /^\/(wishes|picks|dream|plan|theme)(\/|$)/;
+const RETURNABLE = /^\/(wishes|picks|dream|plan|theme|membership)(\/|$)/;
 let returnTo: string | null = null;
 /** Where the consent page sends them once the app opens (app/consent.tsx), once; null for the start. */
 export function takeReturn(): string | null {
