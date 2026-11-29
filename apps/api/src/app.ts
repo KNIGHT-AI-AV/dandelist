@@ -73,10 +73,12 @@ export function createApp(deps: AppDeps) {
     return c.json({ ok: true });
   });
 
-  // Public deployment capability only: no account read, consent requirement or AI work.
+  // Public deployment capability only: no account read, consent requirement or AI work. `membership` is true exactly
+  // when ENTITLEMENTS_ENABLED is on, and the legal pages show the membership terms only then. With it off the field is
+  // left out, so the flag-off response stays byte-for-byte the archived contract; a missing field reads as off.
   app.get("/config/features", (c) => {
     c.header("Cache-Control", "public, max-age=60");
-    return c.json({ chatContinuity: deps.modelHistory === true, voiceWishes: false, generatedImages: false, webSearch: false });
+    return c.json({ chatContinuity: deps.modelHistory === true, voiceWishes: false, generatedImages: false, webSearch: false, ...(deps.entitlementsEnabled === true ? { membership: true } : {}) });
   });
 
   // Pictures the agent made (SAM cutouts, Muse Image). Public like any image link: names are the sha256 of the bytes.
