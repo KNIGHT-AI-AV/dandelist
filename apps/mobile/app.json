@@ -23,7 +23,8 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -41,14 +42,14 @@
         {
           "photosPermission": "Dandelist uses your photo library only when you choose a profile picture.",
           "cameraPermission": false,
-          "microphonePermission": "Dandelist listens only while you say a wish, to write it down."
+          "microphonePermission": false
         }
       ],
       [
         "expo-audio",
         {
-          "microphonePermission": "Dandelist listens only while you say a wish, to write it down.",
-          "recordAudioAndroid": true,
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
           "enableBackgroundPlayback": false,
           "enableBackgroundRecording": false
         }

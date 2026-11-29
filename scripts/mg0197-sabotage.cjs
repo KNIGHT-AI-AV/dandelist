@@ -5,6 +5,8 @@ const plants = [];
 const add = (name, file, from, to, app, test, selector = 'MG0197') => plants.push({ name, file, from, to, app, test, selector });
 add('01-replay-images', 'apps/mobile/lib/analytics.native.tsx', 'maskAllImages: true', 'maskAllImages: false', 'mobile', 'lib/analytics-native-privacy.test.ts');
 add('01-replay-text', 'apps/mobile/lib/analytics.native.tsx', 'maskAllTextInputs: true', 'maskAllTextInputs: false', 'mobile', 'lib/analytics-native-privacy.test.ts');
+add('02-microphone-plugin', 'apps/mobile/app.json', '"recordAudioAndroid": false', '"recordAudioAndroid": true', 'mobile', 'components/voice/permissions.test.ts');
+add('02-recorder', 'apps/mobile/components/voice/recorder-off.ts', 'supported: false', 'supported: true', 'mobile', 'components/voice/permissions.test.ts');
 const chosen = plants.filter(p => !process.argv[3] || new RegExp(process.argv[3]).test(p.name));
 if (!chosen.length) throw Error('No plants selected');
 fs.mkdirSync(logs, { recursive: true });
