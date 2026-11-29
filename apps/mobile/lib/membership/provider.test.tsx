@@ -194,3 +194,10 @@ it("R2-4 mounted pick teaser and mark both settle in serialized round trips",asy
   await act(async()=>finish(new Response(null,{status:204})));expect(teaser).toBe(true);expect(mark).toBe(true);
   expect(events().filter(e=>e.action==="shown").map(e=>e.surface)).toEqual(["S10","S6"]);
 });
+
+it("R2-3 after 404 only route, foreground or sign-in can request membership again",async()=>{
+  h.status=404;await mount();h.api.mockClear();await act(async()=>{await ui.refresh();await ui.open();await ui.claim?.("S10");});expect(h.api).not.toHaveBeenCalled();
+  h.tasks=[{}];await mount();h.tasks=[];await mount();expect(h.api).not.toHaveBeenCalled();
+  h.route="/wishes/example";await mount();expect(h.api.mock.calls.filter(([p])=>p==="/me/membership")).toHaveLength(1);h.api.mockClear();
+  await act(async()=>{h.appState?.("active");});expect(h.api.mock.calls.filter(([p])=>p==="/me/membership")).toHaveLength(1);
+});

@@ -107,3 +107,8 @@ it("R2-2 a timeout removes the retained read even if transport ignores abort",as
   vi.useFakeTimers();const f=api(),s=new MembershipState();s.setOwner("a",f);await s.refresh();f.mockImplementationOnce(()=>new Promise(()=>{}));
   const pending=s.refresh();expect(s.read().value).not.toBeNull();await vi.advanceTimersByTimeAsync(15000);await pending;expect(s.read()).toMatchObject({value:null,status:"error"});
 });
+
+it("R2-2 event timeout clears the retained snapshot and releases its request",async()=>{
+  vi.useFakeTimers();const f=api(),s=new MembershipState();s.setOwner("a",f);await s.refresh();f.mockImplementationOnce(()=>new Promise(()=>{}));
+  const pending=s.record("S6","shown");expect(s.read().value).not.toBeNull();await vi.advanceTimersByTimeAsync(15000);expect(await pending).toBe(false);expect(s.read()).toMatchObject({value:null,status:"error"});
+});

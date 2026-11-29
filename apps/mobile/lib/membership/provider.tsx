@@ -41,8 +41,8 @@ export function MembershipProvider({children}:{children:ReactNode}){
   const pending=useRef<PendingResearch|null>(null),welcome=useRef(false);
   const bound=useMemo(()=>bindToSignIn(auth.api,session),[auth.api,session]);
   const billing=useMemo(()=>billingService(bound,owner??"").web,[bound,owner]);
-  const latest=useRef({owner,session,route,help,protection,membership});
-  latest.current={owner,session,route,help,protection,membership};
+  const latest=useRef({owner,session,route,help,protection,membership,display});
+  latest.current={owner,session,route,help,protection,membership,display};
   const context=()=>({signedIn:!!latest.current.owner,consented:!!latest.current.owner,route:latest.current.route,protectedScreen:!!latest.current.help||protectedCount.current>0});
   const permitted=()=>schedule.canPresent(context());
   const current=()=>latest.current.owner&&currentSignIn()===latest.current.session?latest.current.membership.read():{value:null,checkedAt:0,revalidating:false,status:"off" as const};
@@ -63,7 +63,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
     return()=>{live=false;doc.removeEventListener("focusin",update,true);doc.removeEventListener("focusout",afterFocus,true);release?.();};
   },[owner,begin]);
   useEffect(()=>{setDisplay(null);setInline(null);setMessage(null);pending.current=null;welcome.current=false;seenLimit.current=false;automaticSeen.current.clear();automaticAttempt.current.clear();},[owner,session]);
-  useEffect(()=>{if(owner)void membership.refresh();},[route]);
+  useEffect(()=>{if(owner)void membership.lifecycleRefresh();},[route]);
   useEffect(()=>{acknowledged.current.clear();},[owner,session,route]);
   useEffect(()=>tasks.length?begin("hunt"):undefined,[tasks.length,begin]);
   useEffect(()=>{if(help||protection){setDisplay(null);setInline(null);}},[help,protection]);
@@ -75,7 +75,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
   const claimSurface=(surface:SurfaceId)=>{
     const at=session,atRoute=latest.current.route,atOwner=latest.current.owner;
     const run=claimQueue.current.then(async()=>{
-      if(currentSignIn()!==at||latest.current.owner!==atOwner||latest.current.route!==atRoute||display||current().revalidating)return false;
+      if(currentSignIn()!==at||latest.current.owner!==atOwner||latest.current.route!==atRoute||latest.current.display||current().revalidating)return false;
       if(!await membership.fresh()||!allowed(surface))return false;
       claim.current=true;
       try{
