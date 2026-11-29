@@ -31,7 +31,7 @@ const delivered = (kind: Delivered["kind"], day: number, tapped = false, hour = 
 const freeMembership=(left:number,reset=at(12,0)):Membership=>({...membership,tier:"free",state:"none",allowances:{...membership.allowances,pick:{used:1-left,cap:1,left,resetAt:reset.toISOString()}}});
 it("MG181 free reminders never invent daily picks while the weekly allowance is empty",()=>{const result=plan({membership:freeMembership(0)});expect(result.filter(n=>n.kind==="pick").map(n=>n.at.getDate())).toEqual([12]);expect(result.filter(n=>n.kind==="pause")).toHaveLength(0);});
 it("MG181 free reminders schedule at most one remaining pick in each server week",()=>{const result=plan({membership:freeMembership(1)}).filter(n=>n.kind==="pick");expect(result.map(n=>n.at.getDate())).toEqual([6,12]);});
-it("MG181 a missing membership read cancels all picks and pause notices",()=>{const result=plan({membership:null});expect(result.filter(n=>n.kind==="pick"||n.kind==="pause")).toHaveLength(0);expect(result.some(n=>n.kind==="nudge")).toBe(true);});
+
 it("MG181 unavailable research never promises a pick notification",()=>{expect(plan({membership:{...membership,available:false}}).filter(n=>n.kind==="pick"||n.kind==="pause")).toHaveLength(0);});
 it.each(["trial","member"] as const)("MG181 %s keeps daily picks only while its verified access exists",tier=>{const end=at(8,0).toISOString();const result=plan({membership:{...membership,tier,state:tier==="trial"?"trialing":"active",billing:{platform:"web",plan:"monthly",trialEndsAt:tier==="trial"?end:null,expiresAt:tier==="member"?end:null,cancelAtPeriodEnd:false}}});expect(result.filter(n=>n.kind==="pick").map(n=>n.at.getDate())).toEqual([6,7]);expect(result.filter(n=>n.kind==="pause")).toHaveLength(0);});
 it("MG181 zero-cap picks produce no pick notifications",()=>{const m=freeMembership(0);m.allowances.pick.cap=0;expect(plan({membership:m}).filter(n=>n.kind==="pick")).toHaveLength(0);});
@@ -190,3 +190,15 @@ describe("the pick's time in Settings", () => {
     expect(timeLabel(18, 30)).toBe("18:30");
   });
 });
+
+// Frozen accepted planner, independent of membership behavior.
+import { planReminders as legacyPlan } from "./test-oracles/reminders-bd39978";
+it("R2-1 flag-off plans equal bd39978 across preferences, back-off and nudge inputs",()=>{
+  let cases=0;
+  for(const daily of [false,true])for(const nudges of ["off","weekly"] as const)for(const hour of [6,9,18])for(const slowed of [false,true])for(const seed of [1,7,31]){
+    const input={now:at(5,hour),prefs:{daily,nudges,hour,minute:30},delivered:slowed?[delivered("pick",2),delivered("pick",3),delivered("pick",4)]:[],lastWishAt:seed===7?at(4,20):null,nudgesSent:seed,dandyName:"Hugo"};
+    expect(planReminders({...input,membership:null,random:seq(seed)})).toEqual(legacyPlan({...input,random:seq(seed)}));cases++;
+  }
+  expect(cases).toBe(72);
+});
+

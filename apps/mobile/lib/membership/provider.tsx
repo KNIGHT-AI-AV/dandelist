@@ -184,7 +184,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
   const value=owner&&schedule.canPresent({...context(),protectedScreen:!!help||protection>0})?membership.value:null;
   // G3 suppresses sheets, but never hides the informational allowance meter during an ordinary task.
   const visible=owner&&!help&&!protection&&!/(?:^|\/)(legal|terms|privacy|export|delete|sign-out|help|report)(?:\/|$)/.test(route)?membership.value:null;
-  const ui:UI={value:visible,checkedAt:membership.checkedAt,display,inline,busy,message,scope:`${owner}:${session}:${route}:${presentation}`,permits:(id,ack)=>!display&&allowed(id,ack),claim:claimSurface,dismissSurface:id=>{void membership.record(id,"dismissed");},refresh:membership.refresh,open,begin,protect,key:()=>current().value?actionKey():undefined,handle,purchase:buy,portal,dismiss,confirmed};
+  const ui:UI={value:visible,checkedAt:membership.checkedAt,status:membership.status,display,inline,busy,message,scope:`${owner}:${session}:${route}:${presentation}`,permits:(id,ack)=>!display&&allowed(id,ack),claim:claimSurface,dismissSurface:id=>{void membership.record(id,"dismissed");},refresh:membership.refresh,open,begin,protect,key:()=>current().value?actionKey():undefined,handle,purchase:buy,portal,dismiss,confirmed};
   return <MembershipContext.Provider value={ui}>{children}{value&&display?<MembershipOverlay membership={value} display={display} photo={wishes.find(w=>w.details.agent?.imageUrl)?.details.agent?.imageUrl} busy={busy} message={message} onClose={dismiss} onPurchase={buy} onPortal={portal} onContinue={continueWelcome}/>:null}</MembershipContext.Provider>;
 }
 

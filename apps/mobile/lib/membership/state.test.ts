@@ -32,7 +32,7 @@ it("state newest refresh wins within the same account",async()=>{
   const old=s.refresh();await s.refresh();const current=s.read();wait.resolve(Response.json({...membership(),surfaces:["S1"]}));await old;expect(s.read()).toBe(current);
 });
 it.each([401,403,404,429,500])("state HTTP %s fails closed and clears earlier offers",async status=>{
-  const f=api(),s=new MembershipState();s.setOwner("a",f);await s.refresh();f.mockResolvedValueOnce(new Response("{}",{status}));await s.refresh();expect(s.read()).toEqual({value:null,checkedAt:0});
+  const f=api(),s=new MembershipState();s.setOwner("a",f);await s.refresh();f.mockResolvedValueOnce(new Response("{}",{status}));await s.refresh();expect(s.read()).toMatchObject({value:null,checkedAt:0});
 });
 it("only an exact 200 can supply membership authority",async()=>{const s=new MembershipState();s.setOwner("a",async()=>Response.json(membership(),{status:201}));await s.refresh();expect(s.read().value).toBeNull();});
 it.each([null,{tier:"other"},{...membership(),surfaces:["S18"]},{...membership(),surfaces:[["S2"]]},{...membership(),state:"active"},{...membership(),tier:"member",surfaces:["S7"]},{...membership(),allowances:{}},{...membership(),allowances:{...membership().allowances,hunt:{used:-1}}}])("state invalid response fails closed %j",async payload=>{

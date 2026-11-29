@@ -97,7 +97,7 @@ export function settle(planned: { id: string; kind: ReminderKind; at: string }[]
 }
 
 export interface PlanInput {
-  /** Fresh server membership; null plans no pick notifications. */
+  /** Valid server membership; null preserves the flag-off legacy plan. Pending/error reads must not re-plan. */
   membership:Membership|null;
   now: Date;
   prefs: ReminderPrefs;
@@ -118,7 +118,8 @@ export function planReminders(input: PlanInput): Planned[] {
   const out: Planned[] = [];
   const membership=input.membership,windows=new Set<number>();
   const pickExists=(at:Date)=>{
-    if(!membership||membership.available===false)return false;
+    if(!membership)return true;
+    if(membership.available===false)return false;
     const end=membership.tier==="trial"?membership.billing?.trialEndsAt:membership.tier==="member"?membership.billing?.expiresAt:null;
     if(end&&at.getTime()>=Date.parse(end))return false;
     const a=membership.allowances.pick,reset=Date.parse(a.resetAt);
@@ -139,7 +140,7 @@ export function planReminders(input: PlanInput): Planned[] {
     // A week without an open: one note at the first pick time past it, and nothing after.
     for (let d = 7; d <= 8; d++) {
       const at = onDay(now, d, prefs.hour, prefs.minute);
-      if (at.getTime() >= horizon&&membership&&membership.tier!=="free"&&pickExists(at)) {
+      if (at.getTime() >= horizon&&(!membership||membership.tier!=="free")&&pickExists(at)) {
         out.push({ id: `pause-${dayKey(at)}`, kind: "pause", at, title: null, body: PAUSE_BODY, passive: true });
         break;
       }
