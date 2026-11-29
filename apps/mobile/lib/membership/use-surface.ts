@@ -18,12 +18,12 @@ export function useSurface(surface:SurfaceId,{active=true,identity="",notBefore=
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   useEffect(()=>{
     if(!active||hidden===key||lease===key||pending.current)return;
-    const retryAt=attempt.current.key===key?attempt.current.at+30000:0;
+    const retryAt=attempt.current.key===key?attempt.current.at:0;
     const delay=Math.max(notBefore,retryAt)-Date.now();
     if(delay>0){const timer=setTimeout(()=>wake(n=>n+1),delay);return()=>clearTimeout(timer);}
     if(ui.revalidating||!ui.value||!ui.permits?.(surface))return;
-    pending.current=true;attempt.current={key,at:Date.now()};
-    void ui.claim?.(surface).then(ok=>{if(ok&&mounted.current&&latest.current===key)setLease(key);}).finally(()=>{pending.current=false;if(mounted.current)wake(n=>n+1);});
+    pending.current=true;attempt.current={key,at:0};
+    void ui.claim?.(surface).then(ok=>{if(mounted.current&&latest.current===key){if(ok)setLease(key);else attempt.current={key,at:ui.retryAt?.(surface)??Date.now()+30000};}}).finally(()=>{pending.current=false;if(mounted.current)wake(n=>n+1);});
   });
   return {visible:active&&hidden!==key&&lease===key&&!!ui.permits?.(surface,true),ui,dismiss(){setHidden(key);ui.dismissSurface?.(surface);}};
 }

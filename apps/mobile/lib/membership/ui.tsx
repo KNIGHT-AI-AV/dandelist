@@ -10,6 +10,7 @@ export interface UI {
   value:Membership|null;checkedAt:number;status?:MembershipStatus;revalidating?:boolean;display:Display|null;inline:PendingResearch|null;busy:boolean;message:string|null;
   refresh():Promise<Membership|null>;open(surface?:SurfaceId,pending?:PendingResearch,focus?:Kind):Promise<boolean>;
   scope?:string;permits?(surface:SurfaceId,acknowledged?:boolean):boolean;
+  retryAt?(surface:SurfaceId):number;
   claim?(surface:SurfaceId):Promise<boolean>;dismissSurface?(surface:SurfaceId):void;
   begin(kind:Suppression):()=>void;protect():()=>void;key():string|undefined;
   handle(error:unknown,pending:PendingResearch):Promise<boolean>;

@@ -55,8 +55,8 @@ export function PickTeaserView({membership,onOpen,onDismiss}:{membership:Members
 }
 export function PickTeaser({day}:{day:string}){
   const ui=useMembershipUI(),active=useMembershipPage("list")&&ui.value?.allowances.pick.left===0;
-  const mark=useSurface("S6",{identity:`pick:${day}`,active}),s=useSurface("S10",{identity:day,active});
-  return mark.visible&&ui.value?(s.visible?<PickTeaserView membership={ui.value} onOpen={()=>void ui.open("S10",undefined,"pick")} onDismiss={s.dismiss}/>:<MemberMarkView kind="pick" onPress={()=>void ui.open("S6",undefined,"pick")}/>):null;
+  const s=useSurface("S10",{identity:day,active}),mark=useSurface("S6",{identity:`pick:${day}`,active});
+  return ui.value?(s.visible?<PickTeaserView membership={ui.value} onOpen={()=>void ui.open("S10",undefined,"pick")} onDismiss={s.dismiss}/>:mark.visible?<MemberMarkView kind="pick" onPress={()=>void ui.open("S6",undefined,"pick")}/>:null):null;
 }
 export function YearlyCardView({onOpen}:{onOpen():void}){
   if(Platform.OS!=="web")return null;

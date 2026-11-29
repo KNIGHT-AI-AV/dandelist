@@ -32,6 +32,8 @@ export function MembershipProvider({children}:{children:ReactNode}){
   const [gateRevision,tick]=useState(0);
   const settleTimers=useRef(new Set<ReturnType<typeof setTimeout>>());
   const [presentation,setPresentation]=useState(0);
+  const claimQueue=useRef<Promise<unknown>>(Promise.resolve());
+  const refusedAt=useRef(new Map<SurfaceId,number>());
   const automaticSeen=useRef(new Set<SurfaceId>());
   const automaticAttempt=useRef(new Map<SurfaceId,number>());
   const acknowledged=useRef(new Set<SurfaceId>());
@@ -69,16 +71,21 @@ export function MembershipProvider({children}:{children:ReactNode}){
     const m=current();
     return (acknowledged||!m.revalidating)&&permitted()&&surfaceAllowed(m.value,surface,Platform.OS==="web",acknowledged,manual);
   };
-  const claimSurface=async(surface:SurfaceId)=>{
-    if(claim.current||display||current().revalidating)return false;
-    if(!await membership.fresh()||!allowed(surface))return false;
-    claim.current=true;const at=session,atRoute=latest.current.route,atOwner=latest.current.owner;
-    try{
-      const ack=await membership.record(surface,"shown");
-      const ok=!!ack&&currentSignIn()===at&&latest.current.owner===atOwner&&latest.current.route===atRoute&&allowed(surface,true);
-      if(ok)acknowledged.current.add(surface);
-      return ok;
-    }finally{claim.current=false;}
+  const claimSurface=(surface:SurfaceId)=>{
+    const at=session,atRoute=latest.current.route,atOwner=latest.current.owner;
+    const run=claimQueue.current.then(async()=>{
+      if(currentSignIn()!==at||latest.current.owner!==atOwner||latest.current.route!==atRoute||display||current().revalidating)return false;
+      if(!await membership.fresh()||!allowed(surface))return false;
+      claim.current=true;
+      try{
+        const ack=await membership.record(surface,"shown");
+        if(!ack&&current().status==="valid")refusedAt.current.set(surface,Date.now()+30000);
+        const ok=!!ack&&currentSignIn()===at&&latest.current.owner===atOwner&&latest.current.route===atRoute&&allowed(surface,true);
+        if(ok)acknowledged.current.add(surface);
+        return ok;
+      }finally{claim.current=false;}
+    });
+    claimQueue.current=run.catch(()=>{});return run;
   };
   useEffect(()=>{
     if(Platform.OS!=="web"||display||busy||route.startsWith("/membership")||claim.current)return;
@@ -184,7 +191,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
   // G3 suppresses sheets, but never hides the informational allowance meter during an ordinary task.
   const visible=owner&&!help&&!protection&&!/(?:^|\/)(legal|terms|privacy|export|delete|sign-out|help|report)(?:\/|$)/.test(route)?membership.value:null;
   const taskApi=useMemo(()=>({begin,protect,key:()=>current().value?actionKey():undefined}),[begin,protect]);
-  const ui=useMemo<UI>(()=>({value:visible,checkedAt:membership.checkedAt,status:membership.status,revalidating:membership.revalidating,display,inline,busy,message,scope:`${owner}:${session}:${route}:${presentation}`,permits:(id,ack)=>!display&&allowed(id,ack),claim:claimSurface,dismissSurface:id=>{void membership.record(id,"dismissed");},refresh:membership.refresh,open,...taskApi,handle,purchase:buy,portal,dismiss,confirmed}),[visible,membership.checkedAt,membership.status,membership.revalidating,display,inline,busy,message,owner,session,route,presentation,gateRevision,protection,help,taskApi]);
+  const ui=useMemo<UI>(()=>({value:visible,checkedAt:membership.checkedAt,status:membership.status,revalidating:membership.revalidating,display,inline,busy,message,scope:`${owner}:${session}:${route}:${presentation}`,permits:(id,ack)=>!display&&allowed(id,ack),claim:claimSurface,retryAt:id=>refusedAt.current.get(id)??0,dismissSurface:id=>{void membership.record(id,"dismissed");},refresh:membership.refresh,open,...taskApi,handle,purchase:buy,portal,dismiss,confirmed}),[visible,membership.checkedAt,membership.status,membership.revalidating,display,inline,busy,message,owner,session,route,presentation,gateRevision,protection,help,taskApi]);
   return <MembershipTaskContext.Provider value={taskApi}><MembershipContext.Provider value={ui}>{children}{value&&display?<MembershipOverlay membership={value} display={display} photo={wishes.find(w=>w.details.agent?.imageUrl)?.details.agent?.imageUrl} busy={busy} message={message} onClose={dismiss} onPurchase={buy} onPortal={portal} onContinue={continueWelcome}/>:null}</MembershipContext.Provider></MembershipTaskContext.Provider>;
 }
 

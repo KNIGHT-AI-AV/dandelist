@@ -167,3 +167,20 @@ it("R2-3 shown inline survives aging and a stale open refreshes once then opens"
   await act(async()=>{expect(await ui.open("S10")).toBe(true);});
   expect(h.api.mock.calls.filter(([p])=>p==="/me/membership")).toHaveLength(2); // freshness read, then event read
 });
+
+it("R2-4 concurrent S10 and S6 claims queue and settle without a retry delay",async()=>{
+  vi.useFakeTimers();h.route="/membership";h.value={...base(),surfaces:["S10","S6","S8"]};await mount();
+  let finish!:(r:Response)=>void;h.eventWait=new Promise(r=>{finish=r;});let teaser!:Promise<boolean>,mark!:Promise<boolean>;
+  await act(async()=>{teaser=ui.claim!("S10");mark=ui.claim!("S6");});
+  expect(events().filter(e=>e.action==="shown")).toEqual([{surface:"S10",action:"shown"}]);
+  await act(async()=>{finish(new Response(null,{status:204}));expect(await teaser).toBe(true);expect(await mark).toBe(true);});
+  expect(events().filter(e=>e.action==="shown")).toEqual([{surface:"S10",action:"shown"},{surface:"S6",action:"shown"}]);
+  expect(ui.retryAt?.("S6")).toBe(0);
+});
+it("R2-4 queued claims recheck eligibility after the preceding response",async()=>{
+  h.route="/membership";h.value={...base(),surfaces:["S10","S6","S8"]};await mount();
+  let finish!:(r:Response)=>void;h.eventWait=new Promise(r=>{finish=r;});let first!:Promise<boolean>,second!:Promise<boolean>;
+  await act(async()=>{first=ui.claim!("S10");second=ui.claim!("S6");});h.value={...base(),surfaces:["S8"]};
+  await act(async()=>{finish(new Response(null,{status:204}));await first;expect(await second).toBe(false);});
+  expect(events().filter(e=>e.action==="shown")).toHaveLength(1);expect(ui.retryAt?.("S6")).toBe(0);
+});
