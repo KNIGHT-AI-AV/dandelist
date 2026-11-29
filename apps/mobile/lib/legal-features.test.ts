@@ -86,13 +86,16 @@ it.each([false,true])("MG182 legal membership facts remain visible with history=
     "Creating an account is free.","3 researched wishes and 10 concierge messages a month","one pick a week and no photo retakes",
     "20 researched wishes a month","200 concierge messages a month","15 photo retakes a month","one pick a day",
     "UTC calendar month","Unused allowances do not carry over.","$9.99 a month or $59.99 a year","in US dollars",
-    "web trial lasts 14 days and needs no payment method","Nothing is charged","one trial per account",
+    "web trial lasts 14 days and needs no payment method","Nothing is charged","There is one trial per account; an account with a previous purchase cannot start this trial.",
+    "the app shows when your next pick is available",
     "Paid plans renew automatically at the billed price until cancelled.","You can cancel at any time.","Access continues to the end of the paid period",
     "Cancelling membership deletes nothing","Settings, then Manage membership","Apple's subscription settings","Google Play subscriptions",
     "Apple's refund process","Google Play's refund process","requests are reviewed case by case","EU or UK","within 14 days","through Help",
-    "7 to 30 days","automatically cancels a web subscription","processed by Stripe","Knight AI+AV",
-    "at least 3 years","SHA-256 hash","no automatic deletion","kept until you delete your account","income, comfort or savings",
+    "7 to 30 days","automatically cancels a web subscription","processed by Stripe",
+    "Dandelist is operated by Knight AI+AV LLC,","Knight AI+AV LLC isn't liable","app from Knight AI+AV LLC,",
+    "at least 3 years","your account ID is replaced with a one-way hash of that ID","no automatic deletion","kept until you delete your account","income, comfort or savings",
   ])expect(visible).toContain(fact);
+  expect(visible).not.toMatch(/enforced by the server|the server shows the next daily reset in UTC|SHA-256|a fixed Dandelist prefix/);
   expect(visible).not.toMatch(/unlimited/i);
 });
 it("MG182 old Terms and Privacy routes still reach the shared legal documents",async()=>{

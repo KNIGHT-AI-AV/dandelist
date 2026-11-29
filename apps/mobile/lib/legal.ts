@@ -13,7 +13,7 @@ export const PRIVACY: LegalSection[] = [
   {
     heading: "What Dandelist is",
     body: [
-      "Dandelist is an open-source app from Knight AI+AV, with a free plan and optional membership. You list the things you want, an AI agent can read pages to help check prices, and the app shows costs and estimates for keeping them.",
+      "Dandelist is an open-source app from Knight AI+AV LLC, with a free plan and optional membership. You list the things you want, an AI agent can read pages to help check prices, and the app shows costs and estimates for keeping them.",
     ],
   },
   {
@@ -63,7 +63,7 @@ export const PRIVACY: LegalSection[] = [
     body: [
       "Web payments are processed by Stripe. When store purchases launch, Apple will process iPhone purchases and Google will process Android purchases. Dandelist does not receive full card numbers.",
       "We keep purchase records to check membership and its renewal or cancellation. For web checkout, we also keep a consent record of the plan, the price shown in US dollars, the terms version and the time. These consent records are kept for at least 3 years, with no automatic deletion after that period.",
-      "When you delete your account, its purchase records are deleted. Web purchase consent records remain: the database replaces your account ID with a SHA-256 hash made from that ID and a fixed Dandelist prefix. The plan, price, terms version and time remain. Consent records contain no email, name, address, Stripe customer ID or checkout session ID.",
+      "When you delete your account, its purchase records are deleted. Web purchase consent records remain: your account ID is replaced with a one-way hash of that ID. The plan, price, terms version and time remain. Consent records contain no email, name, address, Stripe customer ID or checkout session ID.",
       "We record when membership invitations are shown, opened, dismissed or chosen, and when you open the app, only to limit and space invitations. These events are kept until you delete your account, when they are deleted with it. There is no automatic earlier expiry.",
       "Membership invitations never use income, comfort or savings data to decide whom to invite.",
     ],
@@ -91,7 +91,7 @@ export const TERMS: LegalSection[] = [
     heading: "Using Dandelist",
     body: [
       // 18 and over: Meta's Model API terms require it of every end user.
-      "Dandelist is operated by Knight AI+AV, for anyone 18 or older. There is a free plan and optional membership. Its source code is open under the MIT License. By using the app, you agree to these terms.",
+      "Dandelist is operated by Knight AI+AV LLC, for anyone 18 or older. There is a free plan and optional membership. Its source code is open under the MIT License. By using the app, you agree to these terms.",
     ],
   },
   {
@@ -113,9 +113,9 @@ export const TERMS: LegalSection[] = [
     body: [
       "Creating an account is free. The free plan includes 3 researched wishes and 10 concierge messages a month, one pick a week and no photo retakes. You can save wishes without research and keep reading and editing your saved wishes without membership.",
       "Membership includes 20 researched wishes a month, including price re-checks, 200 concierge messages a month, 15 photo retakes a month and one pick a day. Fair use, daily limits and the shared AI limits still apply. An allowance does not guarantee that AI is available.",
-      "Monthly allowances reset at the start of each UTC calendar month, even on a yearly plan. The free pick allowance resets at the start of each UTC week, on Monday. Member picks are limited to one per calendar day; the server shows the next daily reset in UTC. Unused allowances do not carry over. Your allowance and reset time are shown in the app.",
+      "Monthly allowances reset at the start of each UTC calendar month, even on a yearly plan. The free pick allowance resets at the start of each UTC week, on Monday. Member picks are limited to one per calendar day; the app shows when your next pick is available. Unused allowances do not carry over. Your allowance and reset time are shown in the app.",
       "On the web, membership costs $9.99 a month or $59.99 a year, in US dollars. Web payments are processed by Stripe. When store purchases launch, Apple or Google will show the store price and billing terms before you buy.",
-      "The web trial lasts 14 days and needs no payment method. Nothing is charged, and the free plan resumes at the end unless you separately choose to pay. There is one trial per account, enforced by the server; an account with a previous purchase cannot start this trial. The trial includes 10 researched wishes, 60 concierge messages and 5 photo retakes for the trial, plus one pick a day. These trial allowances do not restart each month.",
+      "The web trial lasts 14 days and needs no payment method. Nothing is charged, and the free plan resumes at the end unless you separately choose to pay. There is one trial per account; an account with a previous purchase cannot start this trial. The trial includes 10 researched wishes, 60 concierge messages and 5 photo retakes for the trial, plus one pick a day. These trial allowances do not restart each month.",
       "Paid plans renew automatically at the billed price until cancelled. You can cancel at any time. Access continues to the end of the paid period, then the free plan resumes. Cancelling membership deletes nothing from your account.",
       "For a web subscription, open Settings, then Manage membership to use Stripe's portal. For an iPhone subscription, use Apple's subscription settings. For an Android subscription, use Google Play subscriptions.",
       "For an iPhone purchase, use Apple's refund process. For an Android purchase, use Google Play's refund process. For a web purchase, ask through Help; requests are reviewed case by case.",
@@ -131,7 +131,7 @@ export const TERMS: LegalSection[] = [
   {
     heading: "No warranty",
     body: [
-      "The app is provided as is, without warranties of any kind. To the extent the law allows, Knight AI+AV isn't liable for losses that come from using it.",
+      "The app is provided as is, without warranties of any kind. To the extent the law allows, Knight AI+AV LLC isn't liable for losses that come from using it.",
     ],
   },
   {
