@@ -5,6 +5,7 @@ import type { Membership } from "../../lib/membership/state";
 import { copy,localDate,words } from "../../lib/membership/words";
 import { type } from "../../lib/theme";
 import { Eyebrow,QuietButton } from "../lux";
+import { InlineCard } from "./inline-surfaces";
 import { MemberText,Mono } from "./frame";
 
 export function TrialTimelineView({membership:m}:{membership:Membership}){
@@ -19,7 +20,7 @@ export function TrialTimelineView({membership:m}:{membership:Membership}){
 export function TrialBannerView({membership:m,onOpen,now=Date.now()}:{membership:Membership;onOpen?():void;now?:number}){
   const end=m.billing?.trialEndsAt;if(!end)return null;
   const left=Date.parse(end)-now;
-  return <View testID="trial-banner" style={{gap:8}}><MemberText>{words(left<=86400000?copy.trialFinalBanner:copy.trialSoonBanner,{date:localDate(end)})}</MemberText>{Platform.OS==="web"&&m.billing?.platform!=="ios"&&m.billing?.platform!=="android"?<MemberText muted>{copy.trialNoCharge}</MemberText>:null}{Platform.OS==="web"&&onOpen?<QuietButton label={copy.trialTimeline} onPress={onOpen}/>:null}</View>;
+  return <InlineCard id="surface-S11-banner"><View testID="trial-banner" style={{gap:8}}><MemberText>{words(left<=86400000?copy.trialFinalBanner:copy.trialSoonBanner,{date:localDate(end)})}</MemberText>{Platform.OS==="web"&&m.billing?.platform!=="ios"&&m.billing?.platform!=="android"?<MemberText muted>{copy.trialNoCharge}</MemberText>:null}{Platform.OS==="web"&&onOpen?<QuietButton label={copy.trialTimeline} onPress={onOpen}/>:null}</View></InlineCard>;
 }
 export function TrialBanner(){
   const s=useSurface("S11",{active:useMembershipPage("list")});return s.visible&&s.ui.value?<TrialBannerView membership={s.ui.value} onOpen={()=>void s.ui.open("S11")}/>:null;

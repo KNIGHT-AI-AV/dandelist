@@ -10,6 +10,7 @@ export type { IconName } from "../lib/icon-glyphs";
 import { useMoney } from "../lib/currency";
 import { ease, haptic, native, usePress, useReducedMotion } from "../lib/motion";
 import { usePhotoLoad } from "../lib/photo-load";
+import { rememberLoadedPhoto } from "../lib/membership/photos";
 import { fonts, layout, radius, space, type, usePalette, useTheme, useType, type ThemeId } from "../lib/theme";
 import { INFINITY } from "../lib/worth";
 import { Odometer, type OdometerProps } from "./odometer";
@@ -198,7 +199,7 @@ export function Photo({ uri, style, contentPosition, glyph }: { uri?: string | n
     // <img> with no alt at all is read out by its file name (expo-image takes alt from accessibilityLabel).
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
       {glyph ? <GlyphPanel glyph={glyph} /> : <LinearGradient colors={[p.surface, p.bg]} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={StyleSheet.absoluteFill} />}
-      {uri && load.show ? <Image key={load.tries} source={{ uri }} accessibilityLabel="" style={StyleSheet.absoluteFill} contentFit="cover" contentPosition={contentPosition ?? "center"} transition={{ duration: 300, effect: "cross-dissolve" }} onError={load.onError} accessibilityIgnoresInvertColors /> : null}
+      {uri && load.show ? <Image key={load.tries} source={{ uri }} accessibilityLabel="" style={StyleSheet.absoluteFill} contentFit="cover" contentPosition={contentPosition ?? "center"} transition={{ duration: 300, effect: "cross-dissolve" }} onLoad={()=>rememberLoadedPhoto(uri)} onError={load.onError} accessibilityIgnoresInvertColors /> : null}
     </View>
   );
 }

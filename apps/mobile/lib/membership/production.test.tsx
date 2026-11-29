@@ -49,3 +49,13 @@ it("all membership copy is explicitly UNCLEANED, fixed and free of unsupported c
   expect(copy.status).toBe("UNCLEANED");
   for(const [key,text] of Object.entries(copy)){expect(typeof text).toBe("string");if(key!=="status")expect(text).not.toMatch(/!|unlimited|live web|image generation|voice|limited time|popular|countdown/i);}
 });
+
+it("V6 production copy-cleaning input excludes all preview keys and labels",()=>{
+  expect(Object.keys(copy).filter(k=>k.startsWith("preview"))).toEqual([]);
+  const source=readFileSync(new URL("../../components/membership/preview.tsx",import.meta.url),"utf8");
+  expect(source).toContain("export const previewCopy=");expect(source).toContain('"previewTitle": "Membership preview"');
+});
+it("V7 preview trial-ended and lapsed fixtures explicitly deny another trial",()=>{
+  const source=readFileSync(new URL("../../components/membership/preview.tsx",import.meta.url),"utf8");
+  expect(source).toContain('trialEligible:surface!=="S12"&&surface!=="S13"');
+});

@@ -108,6 +108,11 @@ export const knownPick = (id: string, owner: PickOwner | null): TodayPick | null
   return k && sameOwner(k.owner, owner) ? k.pick : null;
 };
 
+/** Only picks actually received by this sign-in; no lookup or new pick is made for a teaser. */
+export function pastPickPhoto(owner:PickOwner|null,day:string):string|undefined{
+  return [...known.values()].filter(k=>sameOwner(k.owner,owner)&&k.pick.day<day&&k.pick.photo?.url).sort((a,b)=>b.pick.day.localeCompare(a.pick.day))[0]?.pick.photo?.url;
+}
+
 // Answers given this session, from the card or the pick's page: whichever is showing learns of one at once.
 let answered = 0;
 const listeners = new Set<() => void>();

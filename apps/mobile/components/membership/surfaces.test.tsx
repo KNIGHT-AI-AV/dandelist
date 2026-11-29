@@ -14,15 +14,21 @@ vi.mock("expo-router",()=>({usePathname:()=>h.route,router:{push:vi.fn()}}));
 vi.mock("../home/pager",()=>({usePageShown:(page:string)=>page===h.page}));
 vi.mock("../../lib/motion",()=>({ease:{sheet:{}},spring:{settle:{},snap:{}},step:{staggerMs:50},haptic:{success:vi.fn(),select:vi.fn()},native:false,useReducedMotion:()=>h.reduced,usePress:()=>({scale:1})}));
 vi.mock("../../lib/theme",async()=>{const tokens=await import("../../lib/palette");return {...tokens,usePalette:()=>tokens.THEMES[h.theme as keyof typeof tokens.THEMES].palette};});
+vi.mock("../../lib/wishes",()=>({useWishes:()=>({wishes:[]})}));
+vi.mock("../../lib/auth",()=>({useAuth:()=>({user:null}),currentSignIn:()=>1}));
+vi.mock("../../lib/picks",()=>({pastPickPhoto:()=>undefined}));
 vi.mock("../../lib/sound",()=>({play:vi.fn()}));
 vi.mock("../../lib/membership/ui",()=>({useMembershipUI:()=>h.ui}));
-vi.mock("../lux",()=>({Eyebrow:(p:object)=>createElement("Text",p),Hairline:"Hairline",PrimaryButton:(p:object)=>createElement("Button",p),QuietButton:(p:object)=>createElement("Button",p),Icon:"Icon"}));
+vi.mock("../lux",()=>({Eyebrow:(p:object)=>createElement("Text",p),Hairline:"Hairline",PrimaryButton:(p:object)=>createElement("Button",p),QuietButton:(p:object)=>createElement("Button",p),Photo:"Photo",Shade:"Shade",Grain:"Grain",Icon:"Icon"}));
 vi.mock("./hero",()=>({MembershipHero:"Hero"}));
 vi.mock("../atmosphere",()=>({Atmosphere:"Atmosphere"}));
 vi.mock("../odometer",()=>({Odometer:(p:{size:number;format:()=>string;announce?:()=>string})=>createElement("RollingPrice",{},createElement("Text",{testID:"rendered-price",style:{fontSize:p.size},accessibilityLabel:p.announce?.()},p.format()))}));
 const {MembershipSheet}=await import("./membership-sheet");
 const {MemberCard,MemberCardView}=await import("./member-card");
 const {AllowanceMeter,AllowanceMeterView}=await import("./allowance-meter");
+const {LimitFacts}=await import("./limit-sheet");
+const {previewMembership}=await import("./preview");
+const {isoWeek}=await import("./benefit-rows");
 const {LimitNotice}=await import("./limit-sheet");
 const {WebPill}=await import("./web-pill");
 const {ReturnStatus}=await import("./return-status");
@@ -33,7 +39,7 @@ const base=():Membership=>({tier:"free",state:"none",source:null,trialEligible:t
 let root:ReactTestRenderer;
 const render=async(node:ReturnType<typeof createElement>)=>act(async()=>{root=create(node);});
 const text=()=>JSON.stringify(root.toJSON());
-const sheet=async(m=base(),surface:"S4"|"S8"|"S17"="S8")=>render(createElement(MembershipSheet,{membership:m,display:{surface,...(surface==="S4"?{pending:{kind:"hunt" as const,title:copy.previewWish,resume:h.next,free:h.next}}:{})},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));
+const sheet=async(m=base(),surface:"S4"|"S8"|"S17"="S8")=>render(createElement(MembershipSheet,{membership:m,display:{surface,...(surface==="S4"?{pending:{kind:"hunt" as const,title:"A Leica Q3",resume:h.next,free:h.next}}:{})},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));
 const buttons=()=>root.root.findAll(n=>n.type==="Button" as never);
 beforeEach(()=>{h.platform="web";h.zoom=1;h.reduced=false;h.fontScale=1;h.theme="emerald";h.page="list";h.route="/wishes";h.ui.value=null;h.ui.inline=null;vi.clearAllMocks();h.ui.permits.mockReturnValue(false);h.ui.claim.mockResolvedValue(true);});
 afterEach(async()=>{if(root)await act(async()=>root.unmount());});
@@ -70,7 +76,7 @@ it.each(["ios","android"])("native %s shows facts and no price, purchase, trial,
   h.platform=platform;await sheet();expect(text()).toContain(copy.reset.replace("{date}",localDate(base().allowances.hunt.resetAt)));expect(text()).not.toMatch(/\$|Choose yearly|Start 14 days|Manage membership|Switch to yearly|Terms|Privacy|https?:/);
   expect(root.root.findAll(n=>n.props.accessibilityRole==="radio"||n.props.accessibilityRole==="link")).toHaveLength(0);
 });
-it("S4 keeps the typed wish, local reset date and free path",async()=>{await sheet(base(),"S4");for(const c of [copy.previewWish,copy.kept,copy.saveFree,localDate(base().allowances.hunt.resetAt)])expect(text()).toContain(c);await act(async()=>buttons().find(n=>n.props.label===copy.saveFree)!.props.onPress());expect(h.close).toHaveBeenCalled();expect(h.next).toHaveBeenCalled();});
+it("S4 keeps the typed wish, local reset date and free path",async()=>{await sheet(base(),"S4");for(const c of ["A Leica Q3",copy.kept,copy.saveFree,localDate(base().allowances.hunt.resetAt)])expect(text()).toContain(c);await act(async()=>buttons().find(n=>n.props.label===copy.saveFree)!.props.onPress());expect(h.close).toHaveBeenCalled();expect(h.next).toHaveBeenCalled();});
 it.each(["free","trial","member"] as const)("S8 %s card renders its factual state",async tier=>{await render(createElement(MemberCardView,{membership:{...base(),tier,state:tier==="free"?"none":tier==="trial"?"trialing":"active",billing:{platform:"web",plan:"monthly",expiresAt:"2026-12-28T20:00:00Z",trialEndsAt:"2026-12-12T20:00:00Z",cancelAtPeriodEnd:false}},onOpen:h.next,onPortal:h.portal}));expect(text()).toContain(tier==="free"?copy.freePlan:tier==="trial"?copy.trial:copy.member);if(tier==="member")expect(text()).toContain(copy.switchYearly);else expect(text()).not.toContain(copy.switchYearly);});
 it.each(["ios","android"])("S8 native member billed on %s has no management or purchase path",async platform=>{h.platform=platform;await render(createElement(MemberCardView,{membership:{...base(),tier:"member",state:"active",billing:{platform:"web",plan:"monthly",expiresAt:null,trialEndsAt:null,cancelAtPeriodEnd:false}},onOpen:h.next,onPortal:h.portal}));expect(text()).toContain("Stripe");expect(buttons()).toHaveLength(0);});
 it.each(["composer","research","settings","chrome","limit"])("200 gate returns nothing new in %s before consent, on sign-out, error or 404",async place=>{
@@ -167,12 +173,12 @@ it("MG181 S11 timeline sheet has only Close, not a sales footer",async()=>{await
 it("MG181 S15 saving is subordinate to the full billed yearly price",async()=>{await render(createElement(YearlyCardView,{onOpen:h.next}));const price=root.root.findAll(n=>n.type==="Text" as never&&n.props.accessibilityLabel===copy.yearPriceSpoken)[0]!;const saving=root.root.findAll(n=>n.type==="Text" as never&&n.children.includes(copy.breakdown))[0]!;expect(Object.assign({},...price.props.style).fontSize).toBeGreaterThan(Object.assign({},...saving.props.style).fontSize);expect(text()).toContain(copy.yearPrice);});
 it("MG181 S15 yearly sheet keeps the sales footer and opens only the portal",async()=>{const m:Membership={...base(),tier:"member",state:"active",billing:{...base().billing!,platform:"web",plan:"monthly"}};await render(createElement(MembershipSheet,{membership:m,display:{surface:"S15"},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));expect(text()).toContain(copy.notNow);expect(text()).toContain(copy.freePath);await act(async()=>buttons().find(n=>n.props.label===copy.switchYearly)!.props.onPress());expect(h.portal).toHaveBeenCalledOnce();expect(h.buy).not.toHaveBeenCalled();});
 it.each([true,false])("MG181 S16 billing banner web=%s stays quiet and native stays information only",async web=>{await render(createElement(BillingBannerView,{web,onManage:h.portal}));expect(text()).toContain(copy.billingProblem);expect(root.root.findByProps({testID:"surface-S16"}).props.style.backgroundColor).toBe(THEMES.emerald.palette.membershipBg);expect(text()).not.toMatch(/danger|warning/);expect(buttons()).toHaveLength(web?1:0);});
-it("MG181 compact concierge S4 keeps the conversation and provides a web entry",async()=>{await render(createElement(CompactLimitView,{membership:base(),pending:{kind:"concierge",title:copy.previewWish,resume:h.next,free:h.close},onOpen:h.next}));for(const line of [copy.keepChat,copy.conciergeKept,copy.seeMembership,localDate(base().allowances.concierge.resetAt)])expect(text()).toContain(line);expect(text()).not.toContain(copy.saveFree);});
+it("MG181 compact concierge S4 keeps the conversation and provides a web entry",async()=>{await render(createElement(CompactLimitView,{membership:base(),pending:{kind:"concierge",title:"A Leica Q3",resume:h.next,free:h.close},onOpen:h.next}));for(const line of [copy.keepChat,copy.conciergeKept,copy.seeMembership,localDate(base().allowances.concierge.resetAt)])expect(text()).toContain(line);expect(text()).not.toContain(copy.saveFree);});
 it.each(["hunt","concierge","pick","retake"] as const)("MG181 singular and plural %s allowance wording is grammatical",async kind=>{
   const m=base();m.allowances[kind]={used:0,left:1,cap:1,resetAt:m.allowances[kind].resetAt};await render(createElement(AllowanceMeterView,{membership:m,kind}));expect(text()).toContain(`1 of 1 ${copy[`${kind}Singular`]} left${kind==="pick"?" today":""}`);
   m.allowances[kind]={...m.allowances[kind],used:0,left:2,cap:2};await act(async()=>root.update(createElement(AllowanceMeterView,{membership:m,kind})));expect(text()).toContain(`2 of 2 ${copy[`${kind}Allowance`]} left${kind==="pick"?" today":""}`);
 });
-it.each([1,1.42,1.75])("MG181 whole Settings membership column is capped at zoom %s",async scale=>{h.zoom=scale;await render(createElement(MemberCardView,{membership:base()}));const column=root.root.findByProps({testID:"membership-card-free"}).props.style;expect(column.maxWidth*scale).toBeCloseTo(560);expect(column.width).toBe("100%");expect(column.alignSelf).toBe("center");expect(root.root.findAll(n=>n.props.testID==="membership-meter").every(n=>n.parent?.parent!==null)).toBe(true);});
+it.each([1,1.42,1.75])("MG181 whole Settings membership column is capped at zoom %s",async scale=>{h.zoom=scale;await render(createElement(MemberCardView,{membership:base()}));const column=root.root.findByProps({testID:"membership-card-free"}).props.style;expect(column.maxWidth*scale).toBeCloseTo(420);expect(column.width).toBe("100%");expect(column.alignSelf).toBe("center");expect(root.root.findAll(n=>n.props.testID==="membership-meter").every(n=>n.parent?.parent!==null)).toBe(true);});
 it("MG181 offscreen Details and covered home never consume S9",async()=>{h.ui.value={...base(),surfaces:["S9"]};h.ui.permits.mockReturnValue(true);h.page="list";await render(createElement(PlanLine));expect(h.ui.claim).not.toHaveBeenCalled();h.page="details";h.route="/wishes/synthetic";await act(async()=>root.update(createElement(PlanLine)));expect(h.ui.claim).not.toHaveBeenCalled();h.route="/wishes";await act(async()=>root.update(createElement(PlanLine)));expect(h.ui.claim).toHaveBeenCalledWith("S9");expect(text()).toContain(copy.planLine);});
 it.each(["ios","android"])("MG181 raw sales views also fail closed on native %s",async platform=>{
   h.platform=platform;
@@ -182,3 +188,36 @@ it.each(["ios","android"])("MG181 raw sales views also fail closed on native %s"
 it("MG181 keeping a compact conversation closes its notice and invokes the free action",async()=>{h.ui.value=base();h.ui.permits.mockReturnValue(true);h.ui.inline={kind:"concierge",title:"Synthetic kept message",resume:h.next,free:h.close};await render(createElement(LimitNotice,{kind:"concierge"}));await act(async()=>buttons().find(n=>n.props.label===copy.keepChat)!.props.onPress());expect(h.ui.dismiss).toHaveBeenCalledOnce();expect(h.close).toHaveBeenCalledOnce();});
 it.each(["ios","android"] as const)("MG181 web Settings keeps %s billing factual without a Stripe yearly offer",async platform=>{await render(createElement(MemberCardView,{membership:{...base(),tier:"member",state:"active",billing:{...base().billing!,platform,plan:"monthly"}},onPortal:h.portal,onYearly:h.next}));expect(text()).not.toContain(copy.switchYearly);expect(text()).not.toContain(copy.yearPrice);});
 it("MG181 the pick member mark remains after the daily teaser is dismissed",async()=>{h.ui.value=base();h.ui.permits.mockReturnValue(true);await render(createElement(PickTeaser,{day:"2026-11-28"}));expect(text()).toContain("A daily pick with membership.");await act(async()=>buttons().find(n=>n.props.label===copy.notNow)!.props.onPress());expect(text()).not.toContain("A daily pick with membership.");const marks=root.root.findAllByProps({testID:"member-mark-pick"});expect(marks).toHaveLength(1);await act(async()=>marks[0]!.props.onPress());expect(h.ui.open).toHaveBeenCalledWith("S6",undefined,"pick");expect(h.ui.dismissSurface).toHaveBeenCalledWith("S10");});
+
+it.each(["hunt","concierge","pick","retake"] as const)("V5 grammatical reset fact for %s",async kind=>{
+  await render(createElement(LimitFacts,{membership:base(),pending:{kind,title:"Synthetic wish",resume:h.next,free:h.close}}));
+  const expected={hunt:"Research resets",concierge:"Concierge messages reset",pick:"Today's pick resets",retake:"Photo retakes reset"};
+  expect(text()).toContain(`${expected[kind]} on ${localDate(base().allowances[kind].resetAt)}.`);
+});
+it.each(["S12","S13"] as const)("V7 post-trial %s never offers another trial",async surface=>{
+  await render(createElement(MembershipSheet,{membership:previewMembership(base(),surface),display:{surface},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));
+  expect(text()).not.toContain(copy.trialStart);expect(text()).not.toContain("14 days free");expect(text()).toContain(copy.checkoutYear);
+});
+it("V2 S7 renders exactly one benefit by ISO week and retains G6",async()=>{
+  vi.useFakeTimers();vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));expect(isoWeek()).toBe(1);
+  const node=()=>createElement(MembershipSheet,{membership:base(),display:{surface:"S7" as const},photo:"data:image/png;base64,synthetic",onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next});
+  await render(node());expect(root.root.findAllByProps({testID:"weekly-benefit"})).toHaveLength(1);expect(text()).toContain(copy.researchBenefit);expect(text()).not.toContain(copy.conciergeBenefit);
+  for(const line of [copy.notNow,copy.freePath,copy.trialTerms.replace("{price}",copy.yearPrice),copy.terms,copy.privacy])expect(text()).toContain(line);
+  expect(root.root.findByType("Hero" as never).props.photo).toBe("data:image/png;base64,synthetic");
+  vi.setSystemTime(new Date("2026-01-08T12:00:00Z"));await act(async()=>root.update(node()));expect(text()).toContain(copy.pickFigures);expect(text()).not.toContain(copy.researchBenefit);vi.useRealTimers();
+});
+it("V4 S11 uses the same InlineCard material as S16",async()=>{
+  const m={...base(),tier:"trial" as const,state:"trialing" as const,billing:{...base().billing!,trialEndsAt:"2026-12-12T20:00:00Z"}};
+  await render(createElement(TrialBannerView,{membership:m}));const style=root.root.findByProps({testID:"surface-S11-banner"}).props.style;
+  await act(async()=>root.update(createElement(BillingBannerView,{web:false})));expect(root.root.findByProps({testID:"surface-S16"}).props.style).toEqual(style);
+});
+it("V1 teaser composes a blurred photo, shade and grain without a skeleton",async()=>{
+  await render(createElement(PickTeaserView,{membership:base(),photo:"data:image/png;base64,synthetic",onOpen:h.next,onDismiss:h.close}));
+  expect(root.root.findByType("Photo" as never).props.uri).toBe("data:image/png;base64,synthetic");expect(root.root.findByType("BlurView" as never).props.intensity).toBeGreaterThanOrEqual(90);expect(root.root.findAllByType("Shade" as never)).toHaveLength(1);expect(root.root.findAllByType("Grain" as never)).toHaveLength(1);
+});
+it("R2-2 meters and Settings retain their rendered content during revalidation and disappear with no value",async()=>{
+  h.ui.value=base();const node=createElement("Content",{},createElement(AllowanceMeter,{kind:"hunt"}),createElement(MemberCard));await render(node);
+  const before=JSON.stringify((root.toJSON() as {children:unknown}).children);await act(async()=>root.update(createElement("Content",{revalidating:true},createElement(AllowanceMeter,{kind:"hunt"}),createElement(MemberCard))));
+  expect(JSON.stringify((root.toJSON() as {children:unknown}).children)).toBe(before);expect(root.root.findAllByProps({testID:"membership-card-free"})).toHaveLength(1);
+  h.ui.value=null;await act(async()=>root.update(createElement("Content",{},createElement(AllowanceMeter,{kind:"hunt"}),createElement(MemberCard))));expect(root.root.findAllByProps({testID:"membership-meter"})).toHaveLength(0);expect(root.root.findAllByProps({testID:"membership-card-free"})).toHaveLength(0);
+});

@@ -34,7 +34,7 @@ export function MembershipSheet({membership:m,display,busy=false,message,photo,c
       <MembershipHero photo={photo}/>
       <Eyebrow style={{fontFamily:fonts.sansDisplay}}>{copy.membership}</Eyebrow><MemberText style={type.title1}>{invitation}</MemberText><MemberText muted>{subtitle}</MemberText>
     </>:null}
-    {sales?<><Hairline/>{display.surface!=="S4"?<BenefitRows focus={display.focus}/>:null}<PlanCards plan={plan} onSelect={setPlan}/>
+    {sales?<><Hairline/>{display.surface!=="S4"?<BenefitRows focus={display.focus} weekly={display.surface==="S7"}/>:null}<PlanCards plan={plan} onSelect={setPlan}/>
       {m.trialEligible?<MemberText style={type.footnote}>{copy.trialTerms.replace("{price}",plan==="yearly"?copy.yearPrice:copy.monthPrice)}</MemberText>:null}
       <PrimaryButton commit accent wrap label={m.trialEligible?copy.trialStart:plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} busyLabel={copy.busy} busy={busy} onPress={()=>onPurchase(plan,m.trialEligible)}/>
       {m.trialEligible?<QuietButton label={plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} onPress={()=>{if(!busy)onPurchase(plan,false);}}/>:null}

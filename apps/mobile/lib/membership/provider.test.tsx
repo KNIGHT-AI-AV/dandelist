@@ -130,7 +130,7 @@ it.each(["S11","S15"] as const)("MG181 deliberate %s works before the automatic 
 it.each(["ios","android"] as const)("MG181 S15 %s billing cannot lead to a web plan change",async platform=>{h.route="/membership";h.value=fixture("S15");h.value.billing!.platform=platform;await mount();expect(ui.permits?.("S15",true)).toBe(false);await act(async()=>{expect(await ui.open("S15")).toBe(false);});expect(events()).toHaveLength(0);});
 it("MG181 web typing in ordinary fields suppresses every new surface and releases after blur",async()=>{
   const listeners=new Map<string,()=>void>(),doc={activeElement:null as {matches(s:string):boolean}|null,addEventListener:(name:string,fn:()=>void)=>listeners.set(name,fn),removeEventListener:(name:string)=>listeners.delete(name)};
-  vi.stubGlobal("document",doc);h.route="/membership";h.probe="S3";h.value=fixture("S3");h.consume=true;await mount();expect(probeVisible).toBe(true);
+  vi.stubGlobal("document",doc);h.route="/membership";h.probe="S3";h.value={...fixture("S3"),surfaces:["S3","S8"]};h.consume=true;await mount();expect(probeVisible).toBe(true);
   await act(async()=>{doc.activeElement={matches:s=>s.includes("textarea")};listeners.get("focusin")!();});expect(probeVisible).toBe(false);
   await act(async()=>{listeners.get("focusout")!();});expect(probeVisible).toBe(false);
   await act(async()=>{doc.activeElement=null;listeners.get("focusout")!();});expect(probeVisible).toBe(true);expect(events().filter(e=>e.action==="shown")).toHaveLength(1);
@@ -141,7 +141,7 @@ it("MG181 concierge limit uses an acknowledged compact form on the second attemp
 
 
 it.each([404,500,"error"])("R2-2 acknowledged display and membership content survive revalidation then disappear on %s",async result=>{
-  h.route="/membership";h.probe="S3";h.value=fixture("S3");h.consume=true;await mount();expect(probeVisible).toBe(true);
+  h.route="/membership";h.probe="S3";h.value={...fixture("S3"),surfaces:["S3","S8"]};h.consume=true;await mount();expect(probeVisible).toBe(true);
   const previous=ui.value;let resolve!:(r:Response)=>void,reject!:(e:Error)=>void;
   h.api.mockImplementationOnce(()=>new Promise((a,b)=>{resolve=a;reject=b;}));let pending!:Promise<Membership|null>;
   await act(async()=>{pending=ui.refresh();});expect(ui.value).toBe(previous);expect(probeVisible).toBe(true);expect(ui.revalidating).toBe(true);
@@ -183,4 +183,14 @@ it("R2-4 queued claims recheck eligibility after the preceding response",async()
   await act(async()=>{first=ui.claim!("S10");second=ui.claim!("S6");});h.value={...base(),surfaces:["S8"]};
   await act(async()=>{finish(new Response(null,{status:204}));await first;expect(await second).toBe(false);});
   expect(events().filter(e=>e.action==="shown")).toHaveLength(1);expect(ui.retryAt?.("S6")).toBe(0);
+});
+
+it("R2-4 mounted pick teaser and mark both settle in serialized round trips",async()=>{
+  vi.useFakeTimers();h.route="/membership";h.value={...base(),surfaces:["S10","S6","S8"]};h.consume=true;
+  let finish!:(r:Response)=>void;h.eventWait=new Promise(r=>{finish=r;});let teaser=false,mark=false;
+  function PickSlot(){teaser=useSurface("S10").visible;mark=useSurface("S6").visible;return null;}
+  await act(async()=>{root=create(createElement(MembershipProvider,{children:createElement(PickSlot)}));});
+  expect(teaser).toBe(false);expect(mark).toBe(false);
+  await act(async()=>finish(new Response(null,{status:204})));expect(teaser).toBe(true);expect(mark).toBe(true);
+  expect(events().filter(e=>e.action==="shown").map(e=>e.surface)).toEqual(["S10","S6"]);
 });

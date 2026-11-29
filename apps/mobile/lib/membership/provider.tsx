@@ -12,6 +12,7 @@ import { useMembership,type Membership } from "./state";
 import { keepContinuation,takeContinuation,handoffWish,handoffChat,type Continuation } from "./continuation";
 import { actionKey,canSell,copy,platformName,words } from "./words";
 import { redirectBilling,type Plan } from "./checkout";
+import { mostWantedPhoto } from "./photos";
 import { useWishes } from "../wishes";
 
 import { MembershipContext,MembershipTaskContext,type UI,type Display,type PendingResearch } from "./ui";
@@ -192,6 +193,6 @@ export function MembershipProvider({children}:{children:ReactNode}){
   const visible=owner&&!help&&!protection&&!/(?:^|\/)(legal|terms|privacy|export|delete|sign-out|help|report)(?:\/|$)/.test(route)?membership.value:null;
   const taskApi=useMemo(()=>({begin,protect,key:()=>current().value?actionKey():undefined}),[begin,protect]);
   const ui=useMemo<UI>(()=>({value:visible,checkedAt:membership.checkedAt,status:membership.status,revalidating:membership.revalidating,display,inline,busy,message,scope:`${owner}:${session}:${route}:${presentation}`,permits:(id,ack)=>!display&&allowed(id,ack),claim:claimSurface,retryAt:id=>refusedAt.current.get(id)??0,dismissSurface:id=>{void membership.record(id,"dismissed");},refresh:membership.refresh,open,...taskApi,handle,purchase:buy,portal,dismiss,confirmed}),[visible,membership.checkedAt,membership.status,membership.revalidating,display,inline,busy,message,owner,session,route,presentation,gateRevision,protection,help,taskApi]);
-  return <MembershipTaskContext.Provider value={taskApi}><MembershipContext.Provider value={ui}>{children}{value&&display?<MembershipOverlay membership={value} display={display} photo={wishes.find(w=>w.details.agent?.imageUrl)?.details.agent?.imageUrl} busy={busy} message={message} onClose={dismiss} onPurchase={buy} onPortal={portal} onContinue={continueWelcome}/>:null}</MembershipContext.Provider></MembershipTaskContext.Provider>;
+  return <MembershipTaskContext.Provider value={taskApi}><MembershipContext.Provider value={ui}>{children}{value&&display?<MembershipOverlay membership={value} display={display} photo={mostWantedPhoto(wishes)} busy={busy} message={message} onClose={dismiss} onPurchase={buy} onPortal={portal} onContinue={continueWelcome}/>:null}</MembershipContext.Provider></MembershipTaskContext.Provider>;
 }
 

@@ -1,3 +1,9 @@
+import { BlurView } from "expo-blur";
+import { useWishes } from "../../lib/wishes";
+import { useAuth,currentSignIn } from "../../lib/auth";
+import { pastPickPhoto } from "../../lib/picks";
+import { cachedPhoto,mostWantedPhoto } from "../../lib/membership/photos";
+import { Atmosphere } from "../atmosphere";
 import { useEffect,useRef,useState } from "react";
 import { Animated,PanResponder,Platform,Pressable,View } from "react-native";
 import { useMembershipPage,useSurface } from "../../lib/membership/use-surface";
@@ -7,7 +13,7 @@ import { copy,localDate,words } from "../../lib/membership/words";
 import { ease,native,useReducedMotion } from "../../lib/motion";
 import { radius,type,usePalette } from "../../lib/theme";
 import { zoom } from "../../lib/viewport";
-import { Eyebrow,QuietButton } from "../lux";
+import { Eyebrow,QuietButton,Photo,Shade,Grain } from "../lux";
 import { MemberText } from "./frame";
 
 export function InlineCard({children,id}:{children:React.ReactNode;id:string}){
@@ -50,13 +56,16 @@ export function AfterSuccessCard({resultKey,landedAt}:{resultKey:string;landedAt
   const [mountedAt]=useState(Date.now),s=useSurface("S5",{identity:resultKey,notBefore:(landedAt??mountedAt)+1200});
   return s.visible?<AfterSuccessCardView onOpen={()=>void s.ui.open("S5",undefined,"hunt")} onDismiss={s.dismiss}/>:null;
 }
-export function PickTeaserView({membership,onOpen,onDismiss}:{membership:Membership;onOpen():void;onDismiss():void}){
-  const p=usePalette();if(Platform.OS!=="web")return null;return <InlineCard id="surface-S10"><View accessible={false} importantForAccessibility="no-hide-descendants" style={{height:80,borderRadius:radius.sm,backgroundColor:p.track,opacity:0.5}}/><MemberMarkView kind="pick" onPress={onOpen}/><MemberText>{words(copy.pickTeaser,{date:localDate(membership.allowances.pick.resetAt)})}</MemberText><QuietButton label={copy.notNow} onPress={onDismiss}/></InlineCard>;
+export function PickTeaserView({membership,onOpen,onDismiss,photo}:{membership:Membership;onOpen():void;onDismiss():void;photo?:string}){
+  const p=usePalette();if(Platform.OS!=="web")return null;return <InlineCard id="surface-S10"><View testID="pick-placeholder" accessible={false} importantForAccessibility="no-hide-descendants" style={{height:112,borderRadius:radius.sm,overflow:"hidden"}}>{photo?<Photo uri={photo}/>:<Atmosphere/>}<BlurView intensity={95} tint={p.scheme} style={{position:"absolute",inset:0}}/><Shade/><Grain/></View><MemberMarkView kind="pick" onPress={onOpen}/><MemberText>{words(copy.pickTeaser,{date:localDate(membership.allowances.pick.resetAt)})}</MemberText><QuietButton label={copy.notNow} onPress={onDismiss}/></InlineCard>;
 }
 export function PickTeaser({day}:{day:string}){
   const ui=useMembershipUI(),active=useMembershipPage("list")&&ui.value?.allowances.pick.left===0;
+  const {wishes}=useWishes(),auth=useAuth();
+  const past=pastPickPhoto(auth.user?{account:auth.user.id,at:currentSignIn()}:null,day);
+  const photo=cachedPhoto(past)??cachedPhoto(mostWantedPhoto(wishes));
   const s=useSurface("S10",{identity:day,active}),mark=useSurface("S6",{identity:`pick:${day}`,active});
-  return ui.value?(s.visible?<PickTeaserView membership={ui.value} onOpen={()=>void ui.open("S10",undefined,"pick")} onDismiss={s.dismiss}/>:mark.visible?<MemberMarkView kind="pick" onPress={()=>void ui.open("S6",undefined,"pick")}/>:null):null;
+  return ui.value?(s.visible?<PickTeaserView photo={photo} membership={ui.value} onOpen={()=>void ui.open("S10",undefined,"pick")} onDismiss={s.dismiss}/>:mark.visible?<MemberMarkView kind="pick" onPress={()=>void ui.open("S6",undefined,"pick")}/>:null):null;
 }
 export function YearlyCardView({onOpen}:{onOpen():void}){
   if(Platform.OS!=="web")return null;
