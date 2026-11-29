@@ -24,6 +24,16 @@
         "EXPO_PUBLIC_UPDATE_CHANNEL": "store"
       }
     },
+    "production-android": {
+      "distribution": "store",
+      "autoIncrement": true,
+      "credentialsSource": "remote",
+      "android": { "buildType": "app-bundle" },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.dandelist.knightaiav.com",
+        "EXPO_PUBLIC_UPDATE_CHANNEL": "store"
+      }
+    },
     "apk": {
       "distribution": "internal",
       "autoIncrement": true,
