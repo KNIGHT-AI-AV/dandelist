@@ -126,7 +126,7 @@ export function createApp(deps: AppDeps) {
       if (deps.billingJobs) app.route("/internal/billing", billingJobRoutes(billing, deps.billingJobs, deps.now));
     }
   }
-  if (deps.entitlementsEnabled) app.route("/me/membership",membershipRoutes(deps));
+  if (deps.entitlementsEnabled) app.route("/me/membership",membershipRoutes({...deps,available:()=>inferenceAvailable(deps)}));
   app.route("/me", meRoutes(deps));
   // What someone saw when they asked for help, kept private for the team (help.ts).
   app.route("/help", helpRoutes(deps));

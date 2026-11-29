@@ -4,8 +4,11 @@ import { requireAuth, type AuthDeps, type AuthVars } from "./auth";
 import { EntitlementService,type AllowanceKind } from "./entitlements";
 import { MembershipError } from "./membership-errors";
 import { bindMembershipAdmission } from "./membership-lifecycle";
+import { bodyLimit } from "hono/body-limit";
+import { z } from "zod";
+import { SURFACES, eligibleSurfaces, recordUpsell, scheduleSnapshot } from "./membership-schedule";
 
-export interface MembershipDeps extends AuthDeps {entitlementsEnabled?:boolean}
+export interface MembershipDeps extends AuthDeps {entitlementsEnabled?:boolean; available?:()=>boolean}
 export const membershipService=(deps:{db:AuthDeps["db"];entitlementsEnabled?:boolean;judge?:{email:string}})=>new EntitlementService(deps.db,{enabled:deps.entitlementsEnabled===true,judge:deps.judge});
 // Stable even when clients reorder JSON object keys; hashes never leave the server.
 function canonical(value:unknown):unknown {
@@ -52,7 +55,31 @@ export async function requireResearchLeft(deps:MembershipDeps,userId:string){
 }
 export function membershipRoutes(deps:MembershipDeps){
   const app=new Hono<{Variables:AuthVars}>();
+  if(!deps.entitlementsEnabled)return app;
+  app.use("/events",bodyLimit({maxSize:512,onError:c=>c.json({code:"invalid"},413)}));
   app.use("*",requireAuth(deps));
-  app.get("/",async c=>{c.header("Cache-Control","no-store");return c.json(await membershipService(deps).allowance(c.get("userId")));});
+  app.get("/",async c=>{
+    c.header("Cache-Control","no-store");
+    const allowance=await membershipService(deps).allowance(c.get("userId"));
+    const snapshot=await scheduleSnapshot(deps.db,c.get("userId"),allowance);
+    return c.json({...allowance,surfaces:eligibleSurfaces(snapshot,deps.now().getTime(),deps.available?.()===true)});
+  });
+  const eventBody=z.union([
+    z.object({action:z.literal("app_open"),at:z.string().datetime().optional()}).strict(),
+    z.object({surface:z.enum(SURFACES),action:z.enum(["shown","dismissed","converted","opened"]),at:z.string().datetime().optional()}).strict(),
+  ]);
+  app.post("/events",async c=>{
+    c.header("Cache-Control","no-store");
+    const now=deps.now().getTime();
+    const rate=await deps.db.query<{allowed:boolean}>("select membership_take_upsell_request($1,$2) as allowed",[c.get("userId"),new Date(now).toISOString()]);
+    if(!rate.rows[0]?.allowed)return c.json({code:"rate_limited"},429);
+    const parsed=eventBody.safeParse(await c.req.json().catch(()=>null));
+    if(!parsed.success || (parsed.data.at && Math.abs(Date.parse(parsed.data.at)-now)>120_000))return c.json({code:"invalid"},400);
+    const allowance=await membershipService(deps).allowance(c.get("userId"));
+    const s=await scheduleSnapshot(deps.db,c.get("userId"),allowance);
+    const result=await recordUpsell(deps.db,c.get("userId"),s,"surface" in parsed.data?parsed.data.surface:null,parsed.data.action,now,deps.available?.()===true);
+    if(result==="recorded"||result==="duplicate")return c.body(null,204);
+    return c.json({code:result},result==="rate_limited"?429:409);
+  });
   return app;
 }

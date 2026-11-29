@@ -69,6 +69,12 @@ describe("MG0177 membership route boundary",()=>{
     ["concierge",10,"/dream/turn",{action:{type:"message",text:"Hello"}}],
     ["pick",1,"/picks/today",{day:"2026-11-14"}],
   ] as const)("%s admission refuses %s over-quota work before inferenceReady",async(kind,cap,path,body)=>{
+    if(kind==="pick"){
+      // The new SQL day validation shares this route fixture's clock; only this disposable function is replaced.
+      const sql=await readFile(new URL("../sql/040_pick_day.sql",import.meta.url),"utf8");
+      const fn=sql.match(/create function entitlement_admit[\s\S]*?end \$\$;/)![0];
+      await db.exec(fn.replace("create function","create or replace function").replaceAll("clock_timestamp()",`timestamptz '${clock.toISOString()}'`));
+    }
     entitlementsEnabled=true;rebuild();await fill(kind,cap);
     const spy=vi.spyOn(db,"query");const response=await call("POST",path,body);
     expect(response.status).toBe(429);expect(await response.json()).toMatchObject({code:"allowance_free",error:MEMBERSHIP_COPY.free,resetAt:expect.any(String)});
@@ -98,10 +104,10 @@ describe("MG0177 membership route boundary",()=>{
     expect((await cacheRequest(text)).status).toBe(200);expect((await cacheRequest(text.toUpperCase())).status).toBe(409);
     expect((await db.query("select * from entitlement_hunts")).rows).toHaveLength(3);
   });
-  it("GET membership is flag-gated and returns only account allowances and trial eligibility",async()=>{
+  it("GET membership is flag-gated and extends allowances with surface IDs",async()=>{
     expect((await call("GET","/me/membership")).status).toBe(404);
     entitlementsEnabled=true;rebuild();const r=await call("GET","/me/membership");expect(r.status).toBe(200);expect(r.headers.get("cache-control")).toBe("no-store");
-    const a:any=await r.json();expect(a).toMatchObject({tier:"free",state:"none",trialEligible:true,allowances:{hunt:{used:0,left:3},retake:{used:0,left:0}}});expect(a).not.toHaveProperty("surfaces");expect((await call("POST","/me/membership/events",{})).status).toBe(404);
+    const a:any=await r.json();expect(a).toMatchObject({tier:"free",state:"none",trialEligible:true,allowances:{hunt:{used:0,left:3},retake:{used:0,left:0}}});expect(a.surfaces).toEqual(["S2","S4","S6","S8","S9","S14"]);expect((await call("POST","/me/membership/events",{})).status).toBe(400);
   });
   it("explicit flag off preserves old response contracts and performs no new entitlement or pool work",async()=>{
     entitlementsEnabled=false;rebuild();await fill("hunt",3);
