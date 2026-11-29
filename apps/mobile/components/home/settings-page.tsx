@@ -30,6 +30,8 @@ import { SongNote } from "../song-note";
 import { useTopRoom } from "./chrome";
 import { usePager } from "./pager";
 import { usePageSize } from "../../lib/page-size";
+import { MemberCard } from "../membership/member-card";
+import { useMembershipProtection } from "../../lib/membership/ui";
 
 /**
  * The person's settings (owner's walkthrough, 2026-10-28): their picture and name, where they'd live and the currency
@@ -68,6 +70,7 @@ export function SettingsPage() {
   const [editingDandy, setEditingDandy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  useMembershipProtection(deleting);
 
   // Each time settings comes to the front its figures are brought up to date: a wish added a moment ago counts.
   useEffect(() => {
@@ -130,6 +133,7 @@ export function SettingsPage() {
         contentContainerStyle={{ paddingTop: top + layout.contentTop, paddingBottom: insets.bottom + space[64], paddingHorizontal: gutter, gap: layout.stack.section + 8, width: "100%", maxWidth: layout.list + 2 * gutter, alignSelf: "center" }}
       >
         <ProfileCard />
+        <MemberCard name={profile?.name}/>
 
         <Section title="About you" hint="Homes, staff and services are priced for where you'd live. Every price shows in your currency.">
           <NameField />

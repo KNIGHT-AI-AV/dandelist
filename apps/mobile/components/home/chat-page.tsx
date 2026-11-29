@@ -48,6 +48,7 @@ import { useSuggestions } from "../../lib/suggestions";
 import { fonts, layout, radius, space, type, usePalette } from "../../lib/theme";
 import { useWishes } from "../../lib/wishes";
 import { useChatInbox, useHome } from "./bridge";
+import { useMembershipTask } from "../../lib/membership/ui";
 import { useTopRoom } from "./chrome";
 import { usePager } from "./pager";
 import { usePageSize } from "../../lib/page-size";
@@ -125,6 +126,7 @@ export function ChatPage() {
 
   const [feed, setFeed] = useState<FeedItem[]>([]);
   const [busy, setBusy] = useState(false);
+  useMembershipTask("concierge",busy);
   // The running turn is a swipe: usually instant, so it shows no indicator and leaves the composer open.
   const [quiet, setQuiet] = useState(false);
   // Which conversation the chat is in is known (resumed or new); messages sent before then wait.

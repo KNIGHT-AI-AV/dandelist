@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useEffect,useMemo,useRef,useState } from "react";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { Animated, Platform, Pressable, View, useWindowDimensions } from "react-native";
@@ -12,6 +12,9 @@ import { layout, space, usePalette } from "../../lib/theme";
 import { PageSizeProvider } from "../../lib/page-size";
 import { Composer, KeyboardDock } from "../inputs";
 import { Icon, Wordmark } from "../lux";
+import { WebPill } from "../membership/web-pill";
+import { AllowanceMeter } from "../membership/allowance-meter";
+import { useMembershipTask } from "../../lib/membership/ui";
 import { ListeningStrip, MicButton, useVoiceWish } from "../voice/say-wish";
 import { useHome } from "./bridge";
 import { offsetNode, usePager } from "./pager";
@@ -128,6 +131,7 @@ export function TopBar() {
           quote scrolled under the bar showed at about half brightness behind the wordmark). Below the bar nothing
           changes, so a page's first line at rest is no dimmer than before. */}
       <LinearGradient pointerEvents="none" colors={[`rgba(${p.bgRgb}, 0.85)`, `rgba(${p.bgRgb}, 0.85)`, `rgba(${p.bgRgb}, 0)`]} locations={[0, (edge - CONTROLS_CLEAR) / edge, 1]} style={{ position: "absolute", top: 0, left: 0, right: 0, height: edge }} />
+      {width<HELP_FROM?<WebPill style={{position:"absolute",right:gutter,top:edge}}/>:null}
       <View pointerEvents="box-none" style={{ height: layout.headerBar, flexDirection: "row", alignItems: "center", justifyContent: "space-between", width: "100%", maxWidth: spread ? undefined : layout.list, alignSelf: "center" }}>
         {spread ? (
           <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", gap: space[24] }}>
@@ -141,6 +145,7 @@ export function TopBar() {
           </>
         )}
         <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", gap: PALETTE_GAP }}>
+          {width>=HELP_FROM?<WebPill/>:null}
           {width >= PALETTE_FROM ? (
             // The note and the palette side by side, each its own 44 pt target; the gap keeps the palette off the photo.
             <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center" }}>
@@ -175,6 +180,8 @@ export function Dock() {
   const auth = useAuth();
   const dandy = useDandy();
   const home = useHome();
+  const [membershipTyping,setMembershipTyping]=useState(false);
+  useMembershipTask("typing",membershipTyping);
   const { pos, page, span, width: pageWidth } = usePager();
   const spread = span === 2;
   const { height } = useWindowDimensions();
@@ -191,6 +198,7 @@ export function Dock() {
   const follow = useMemo(() => ({ x: Animated.multiply(chat, pageWidth), opacity: chat.interpolate({ inputRange: [-1, 0, 1, 2], outputRange: [0, 1, 1, 0], extrapolate: "clamp" }) }), [chat, pageWidth]);
   // In a spread this is exactly when the chat is in view: beside the list, or in front of Details.
   const here = page === "list" || page === "chat";
+  useEffect(()=>{if(!here)setMembershipTyping(false);},[here]);
   return (
     <Animated.View
       pointerEvents={here ? "box-none" : "none"}
@@ -202,16 +210,17 @@ export function Dock() {
     >
       <PageSizeProvider width={pageWidth} height={height}>
       <KeyboardDock onHeight={home.setDock} maxWidth={layout.column}>
+        <AllowanceMeter/>
         <Composer
           ref={home.composer}
           value={home.draft}
           onChangeText={home.setDraft}
-          onSend={home.ask}
+          onSend={(text)=>{setMembershipTyping(false);home.ask(text);}}
           placeholder={`Tell ${dandy.name} what you want...`}
           label={`Message ${dandy.name}`}
           busy={home.busy}
           // Whether the list's ideas show follows the layout too (components/home/bridge.tsx).
-          onFocusChange={home.setFocused}
+          onFocusChange={(focused)=>{setMembershipTyping(focused);home.setFocused(focused);}}
           idleAction={voice.supported ? <MicButton voice={voice} compact /> : undefined}
           cover={voice.phase !== "idle" ? <ListeningStrip voice={voice} /> : undefined}
         />

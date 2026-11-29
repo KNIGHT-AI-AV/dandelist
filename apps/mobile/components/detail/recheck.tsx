@@ -12,6 +12,9 @@ import { useWishes, type Wish } from "../../lib/wishes";
 import { AgentDot, ErrorLine, Eyebrow, Glass, PrimaryButton, QuietButton } from "../lux";
 import { Odometer } from "../odometer";
 import { Swap } from "./swap";
+import { AllowanceMeter } from "../membership/allowance-meter";
+import { LimitNotice } from "../membership/limit-sheet";
+import { useMembershipUI,useMembershipTask,type PendingResearch } from "../../lib/membership/ui";
 
 type Phase = "idle" | "reading" | "running" | "done" | "saved";
 
@@ -39,8 +42,9 @@ function useClock(since: number | null): string {
  * the saved one. Each run spends model credit, so only one runs at a time; a run whose polling failed is picked back
  * up on retry rather than paid for twice.
  */
-export function Recheck({ wish }: { wish: Wish }) {
+export function Recheck({ wish,resume=false,onResumed }: { wish: Wish;resume?:boolean;onResumed?():void }) {
   const { api } = useAuth();
+  const membership=useMembershipUI();
   const { reload } = useWishes();
   const p = usePalette();
   const [phase, setPhase] = useState<Phase>("idle");
@@ -59,6 +63,12 @@ export function Recheck({ wish }: { wish: Wish }) {
     };
   }, []);
   const working = phase === "reading" || phase === "running";
+  useMembershipTask("hunt",working);
+  const [revealing,setRevealing]=useState(false);
+  useMembershipTask("reveal",revealing);
+  useEffect(()=>{if(phase!=="done")return;setRevealing(true);const timer=setTimeout(()=>setRevealing(false),1200);return()=>clearTimeout(timer);},[phase]);
+  const resumed=useRef(false);
+  useEffect(()=>{if(resume&&!resumed.current&&membership.value&&membership.value.tier!=="free"){resumed.current=true;onResumed?.();void start();}},[resume,membership.value]);
   const clock = useClock(working ? since : null);
   // The list's Dandy area shows the check as one of its live tasks while it runs.
   const account = useAccount();
@@ -88,8 +98,10 @@ export function Recheck({ wish }: { wish: Wish }) {
     setPhase("done");
   };
 
-  async function start() {
-    if (busy.current) return;
+  async function start(verifiedResume=false) {
+    if (!alive.current || busy.current) return;
+    const action:PendingResearch={kind:"hunt",title:wish.name,resume:()=>void start(true),free:()=>{},intent:{type:"recheck",wishId:wish.id}};
+    if(!verifiedResume&&membership.value?.allowances.hunt.left===0){await membership.open("S4",action);return;}
     busy.current = true;
     setError(null);
     // A run we lost track of is still going on the server: pick it back up rather than pay for another.
@@ -102,10 +114,12 @@ export function Recheck({ wish }: { wish: Wish }) {
     setPhase("reading");
     try {
       const { draft } = await interpretWish(api, wish.name);
-      land(await startResearch(api, draft, []));
+      land(await startResearch(api, draft, [],membership.key()));
     } catch (e) {
-      fail(e);
+      busy.current=false;setPhase("idle");
+      if(!await membership.handle(e,action))fail(e);
     }
+    void membership.refresh();
   }
 
   useEffect(() => {
@@ -187,7 +201,7 @@ export function Recheck({ wish }: { wish: Wish }) {
     );
   }
 
-  return <Swap id={slot}>{body}</Swap>;
+  return membership.value?<View style={{gap:8}}><AllowanceMeter/><LimitNotice/ ><Swap id={slot}>{body}</Swap></View>:<Swap id={slot}>{body}</Swap>;
 }
 
 /**

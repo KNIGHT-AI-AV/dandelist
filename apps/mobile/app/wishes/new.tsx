@@ -33,6 +33,10 @@ import { clarityOf, deckFor, thoughtOf } from "../../lib/reveal";
 import { useMoney } from "../../lib/currency";
 import { amountSteps, photoOnly, startAmount, wholeCents } from "../../lib/worth";
 import { AmountPicker, PricelessPrice, glyphFor } from "../../components/worth";
+import { AllowanceMeter } from "../../components/membership/allowance-meter";
+import { LimitNotice } from "../../components/membership/limit-sheet";
+import { useMembershipUI,useMembershipTask,type PendingResearch } from "../../lib/membership/ui";
+import { takeWish } from "../../lib/membership/continuation";
 
 /** The research hero's height, and its shape as the aspect the shuffle picks catalogue crops for. */
 const HERO_HEIGHT = 440;
@@ -68,7 +72,10 @@ const asItem = (o: PriceOption): Item => ({ id: o.url, upfrontCents: o.upfrontCe
 const TITLE_OVER = 150;
 
 export default function NewWish() {
-  const { api } = useAuth();
+  const { api,user } = useAuth();
+  const membership=useMembershipUI();
+  const [typing,setTyping]=useState(false);
+  useMembershipTask("typing",typing);
   const { wishes, add } = useWishes();
   const p = usePalette();
   const t = useType();
@@ -79,7 +86,7 @@ export default function NewWish() {
   const column = { width: "100%" as const, maxWidth: layout.list + 2 * gutter, alignSelf: "center" as const, paddingHorizontal: gutter };
   const [stage, setStage] = useState<Stage>("describe");
   // The dream builder hands single items here with the person's words, which are read straight away.
-  const handedParams = useLocalSearchParams<{ text?: string; pick?: string }>();
+  const handedParams = useLocalSearchParams<{ text?: string; pick?: string;membershipResume?:string }>();
   const handed = handedParams.text;
   /** Today's pick this wish came from, if any: it's recorded as added only once the wish is saved. */
   const fromPick = handedParams.pick;
@@ -124,6 +131,10 @@ export default function NewWish() {
     onError: setError,
   });
   const working = run?.status === "running";
+  useMembershipTask("hunt",working||reading);
+  const [revealing,setRevealing]=useState(false);
+  useMembershipTask("reveal",revealing);
+  useEffect(()=>{if(!run||run.status==="running")return;setRevealing(true);const timer=setTimeout(()=>setRevealing(false),LAND_AT.rest+400);return()=>clearTimeout(timer);},[run?.status]);
   // The list's Dandy area shows the research as a live task while it runs.
   useEffect(() => {
     if (!working || !draft?.title) return;
@@ -159,18 +170,25 @@ export default function NewWish() {
   useEffect(() => {
     if (autoRead.current || !text.trim()) return;
     autoRead.current = true;
-    void read();
+    if(handedParams.membershipResume!=="1")void read();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const resumed=useRef(false);
+  useEffect(()=>{if(handedParams.membershipResume==="1"&&!resumed.current&&membership.value&&membership.value.tier!=="free"){resumed.current=true;router.setParams({membershipResume:undefined});const request=takeWish(user?.id??"");if(request)void hunt(request,true);else void read();}},[membership.value]);
 
   // The hunt starts from the words at once (owner, 2026-10-29: no button to find the price after sending, no questions
   // first). The agent picks the likely answer to each question; "Refine it" changes them and hunts again.
-  async function hunt(wish: { text: string; price?: boolean } | { draft: Draft; answers: Answer[] }) {
+  async function hunt(wish: { text: string; price?: boolean } | { draft: Draft; answers: Answer[] },verifiedResume=false) {
+    if(!alive.current||reading||working)return;
+    field.current?.blur();setTyping(false);
+    const action:PendingResearch={kind:"hunt",title:text.trim()||("draft" in wish?wish.draft.title:""),resume:()=>void hunt(wish,true),free:()=>router.push({pathname:"/wishes/manual",params:{name:text.trim()}}),intent:{type:"wish",text:text.trim(),request:wish}};
+    if(!verifiedResume&&membership.value?.allowances.hunt.left===0){await membership.open("S4",action);return;}
     setError(null);
     setReading(true);
+    const release=membership.begin("hunt");
     priceAsked.current = "text" in wish && !!wish.price;
     try {
-      const next = await startHunt(api, wish);
+      const next = await startHunt(api, wish,membership.key());
       setStartedAt(Date.now());
       setAsked("draft" in wish ? wish.draft : null);
       setRun(next);
@@ -182,8 +200,10 @@ export default function NewWish() {
       setShowTrail(false);
       setStage("research");
     } catch (e) {
-      setError((e as Error).message);
+      release();setReading(false);
+      if(!await membership.handle(e,action))setError((e as Error).message);
     } finally {
+      release();void membership.refresh();
       setReading(false);
     }
   }
@@ -284,7 +304,7 @@ export default function NewWish() {
   }
 
   const wishField = (
-    <WishField ref={field} value={text} onChangeText={setText} onSubmit={() => void read()} editable={!reading} placeholder="A week at Amanzoe with my wife in May" inset={voice.supported ? layout.control.icon + layout.stack.tight : 0} />
+    <WishField ref={field} value={text} onChangeText={setText} onFocusChange={setTyping} onSubmit={() => void read()} editable={!reading} placeholder="A week at Amanzoe with my wife in May" inset={voice.supported ? layout.control.icon + layout.stack.tight : 0} />
   );
 
   const latestImage = wishes.find((w) => w.details.agent?.imageUrl)?.details.agent?.imageUrl;
@@ -333,6 +353,8 @@ export default function NewWish() {
               ))}
             </View>
             <ErrorLine>{error}</ErrorLine>
+            <AllowanceMeter/>
+            <LimitNotice/>
             <QuietButton label="Enter it yourself" onPress={() => router.push("/wishes/manual")} style={{ alignSelf: "flex-start" }} />
         </KeyboardScroll>
         <KeyboardDock onHeight={setAskDock}>
@@ -381,6 +403,8 @@ export default function NewWish() {
           <Shade from={0.15} />
         </View>
         <View style={[column, { marginTop: -TITLE_OVER, gap: layout.stack.tight }]}>
+          <AllowanceMeter/>
+          <LimitNotice/>
           {/* Text protection over the photo: a 35% dimming layer behind the title block (HIG Materials, P1-22). */}
           <Protect />
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

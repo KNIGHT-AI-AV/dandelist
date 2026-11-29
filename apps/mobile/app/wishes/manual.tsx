@@ -1,5 +1,5 @@
 import type { Period } from "@dandelist/cost";
-import { router } from "expo-router";
+import { router,useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
 import { Text, View, useWindowDimensions, type TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -38,13 +38,14 @@ const HORIZONS = [
 const NAME_MISSING = "Give the wish a name.";
 
 export default function ManualWish() {
+  const params=useLocalSearchParams<{name?:string}>();
   const { add } = useWishes();
   const p = usePalette();
   const t = useType();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const gutter = layout.gutter(width);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(typeof params.name==="string"?params.name.slice(0,300):"");
   const [kind, setKind] = useState<WishKind>("buy");
   const [tier, setTier] = useState<WishTier>("nice");
   const [upfrontCents, setUpfrontCents] = useState<number | null>(null);

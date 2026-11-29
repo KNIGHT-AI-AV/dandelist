@@ -29,6 +29,7 @@ import { cardRect } from "../../lib/zoom";
 import { useMoney } from "../../lib/currency";
 import { MAIN } from "../../lib/landmark";
 import { savedGlyph } from "../../components/worth";
+import { useMembershipTask,useMembershipProtection } from "../../lib/membership/ui";
 
 const HERO = 470;
 /** How far the title block rises onto the photo, into its shade. */
@@ -57,7 +58,7 @@ const SECTIONS = 5;
  */
 export default function WishDetail() {
   // `amend` opens with the field to tell the Dandy what they meant already focused (the list's quick actions).
-  const { id, amend } = useLocalSearchParams<{ id: string; amend?: string }>();
+  const { id, amend,membershipResume } = useLocalSearchParams<{ id: string; amend?: string;membershipResume?:string }>();
   const auth = useAuth();
   const { wishes, status, remove } = useWishes();
   const p = usePalette();
@@ -82,6 +83,8 @@ export default function WishDetail() {
   const leaving = useRef(false);
   // The gallery takes over from the single grown photo once the zoom has landed, and hands back before it shrinks.
   const [settled, setSettled] = useState(!zoom);
+  useMembershipTask("reveal",!settled);
+  useMembershipProtection(confirm||removing);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [viewing, setViewing] = useState<(ViewerFrom & { key: number }) | null>(null);
   const [returnedPhoto, setReturnedPhoto] = useState<GalleryReturn | null>(null);
@@ -291,7 +294,7 @@ export default function WishDetail() {
             // The cutout's matched original uses this caption layer; other media keep their existing credit.
             <PhotoCredit image={cutoutCaption ?? (!pictured?.media?.model3d && !pictured?.media?.cutout ? pictured?.media?.images[0] : null)} />
           )}
-          <RetakePhoto wish={w} onBusy={setRetaking} />
+          <RetakePhoto wish={w} onBusy={setRetaking} resume={membershipResume==="retake"} onResumed={()=>router.setParams({membershipResume:undefined})}/>
         </Animated.View>
 
         <View style={[column, { marginTop: layout.stack.section, gap: layout.stack.section }]}>
@@ -337,7 +340,7 @@ export default function WishDetail() {
                     <Text style={[type.label, { color: p.accentText }]}>Open the source page</Text>
                   </Pressable>
                 ) : null}
-                <Recheck key={w.id} wish={w} />
+                <Recheck key={w.id} wish={w} resume={membershipResume==="recheck"} onResumed={()=>router.setParams({membershipResume:undefined})}/>
               </View>
             ) : null}
           </Animated.View>

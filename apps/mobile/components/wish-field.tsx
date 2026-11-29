@@ -16,8 +16,8 @@ const NO_OUTLINE = Platform.OS === "web" ? ({ outlineWidth: 0, outlineStyle: "no
  * The wish, written in the app's serif. Return sends it (Shift+Return makes a new line on the web); focus draws a
  * line across from the left; a quiet countdown appears near the limit. The parent owns the text and the submit.
  */
-export const WishField = forwardRef<TextInput, { value: string; onChangeText(t: string): void; onSubmit(): void; editable: boolean; placeholder: string; inset?: number }>(
-  function WishField({ value, onChangeText, onSubmit, editable, placeholder, inset = 0 }, ref) {
+export const WishField = forwardRef<TextInput, { value: string; onChangeText(t: string): void; onSubmit(): void; editable: boolean; placeholder: string; inset?: number;onFocusChange?(active:boolean):void }>(
+  function WishField({ value, onChangeText, onSubmit, editable, placeholder, inset = 0,onFocusChange }, ref) {
     const p = usePalette();
     const reduced = useReducedMotion();
     const [focused, setFocused] = useState(false);
@@ -62,8 +62,8 @@ export const WishField = forwardRef<TextInput, { value: string; onChangeText(t: 
           // whole step jumped (owner's clip, build 14).
           onContentSizeChange={Platform.OS === "web" ? (e) => setHeight(Math.min(FIELD_MAX, Math.max(FIELD_MIN, e.nativeEvent.contentSize.height))) : undefined}
           scrollEnabled={Platform.OS === "web" ? height >= FIELD_MAX : true}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={() => {setFocused(true);onFocusChange?.(true);}}
+          onBlur={() => {setFocused(false);onFocusChange?.(false);}}
           style={[type.title3, { fontFamily: fonts.titleItalic, color: p.ink, paddingVertical: layout.stack.tight, paddingRight: inset, textAlignVertical: "top" }, Platform.OS === "web" ? { height } : { minHeight: FIELD_MIN, maxHeight: FIELD_MAX }, NO_OUTLINE]}
         />
         <View style={{ height: 1, backgroundColor: p.line }}>

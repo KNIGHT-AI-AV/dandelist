@@ -16,6 +16,7 @@ import { CurrencyProvider } from "../lib/currency";
 import { useAppFonts } from "../lib/fonts";
 import { ThemeProvider, usePalette } from "../lib/theme";
 import { WishProvider } from "../lib/wishes";
+import { MembershipProvider } from "../lib/membership/provider";
 
 // The last errors and warnings, kept for a help report (lib/help.ts).
 keepLogs();
@@ -44,6 +45,7 @@ function Root() {
         <AnalyticsProvider>
         <CurrencyProvider>
           <WishProvider>
+            <MembershipProvider>
             <StatusBar style={p.scheme === "dark" ? "light" : "dark"} />
             {/* The phone's own notifications, planned on every open (off for now: lib/notifications.ts). */}
             <Reminders />
@@ -59,6 +61,7 @@ function Root() {
               <Stack.Screen name="wishes/[id]" options={{ presentation: "transparentModal", animation: "none", contentStyle: { backgroundColor: "transparent" } }} />
             </Stack>
             </NavigationTheme>
+            </MembershipProvider>
           </WishProvider>
         </CurrencyProvider>
         </AnalyticsProvider>
