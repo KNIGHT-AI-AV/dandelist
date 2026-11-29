@@ -1,0 +1,102 @@
+import { useCallback,useEffect,useMemo,useRef,useSyncExternalStore } from "react";
+import { AppState } from "react-native";
+import { useFocusEffect } from "expo-router";
+import { useAuth,bindToSignIn,currentSignIn } from "../auth";
+import { useTasks } from "../activity";
+import type { SurfaceId } from "./schedule";
+
+type Api=(path:string,init?:RequestInit)=>Promise<Response>;
+type Kind="hunt"|"concierge"|"pick"|"retake";
+export interface Membership {
+  tier:"free"|"trial"|"member"; state:"none"|"trialing"|"active"|"grace"|"expired"|"revoked";
+  source:"team"|"judge"|null; trialEligible:boolean;
+  allowances:Record<Kind,{used:number;left:number|null;cap:number|null;resetAt:string}>;
+  surfaces:SurfaceId[];
+}
+export interface MembershipSnapshot { value:Membership|null; checkedAt:number }
+interface AppOpenSession { opened:boolean; backgroundAt:number|null }
+// Process lifetime, shared across hook mounts and navigation. This is neither persisted nor sent as an ID.
+const appOpenSession:AppOpenSession={opened:false,backgroundAt:null};
+function parse(value:unknown):Membership|null {
+  const v=value as Membership|null;
+  if(!v || !["free","trial","member"].includes(v.tier) || !["none","trialing","active","grace","expired","revoked"].includes(v.state) ||
+    ![null,"team","judge"].includes(v.source) || typeof v.trialEligible!=="boolean" || !Array.isArray(v.surfaces) || !v.surfaces.every(id=>typeof id==="string"&&/^S([1-9]|1[0-7])$/.test(id)))return null;
+  for(const kind of ["hunt","concierge","pick","retake"] as const){
+    const a=v.allowances?.[kind];
+    if(!a || !Number.isSafeInteger(a.used) || a.used<0 || ![a.left,a.cap].every(n=>n===null||(Number.isSafeInteger(n)&&n>=0)) || typeof a.resetAt!=="string" || !Number.isFinite(Date.parse(a.resetAt)))return null;
+  }
+  if(v.tier!=="free" && v.surfaces.some(id=>!["S11","S15","S16"].includes(id)))return null;
+  if((v.tier==="trial"&&v.state!=="trialing") || (v.tier==="member"&&!["active","grace"].includes(v.state)) || (v.tier==="free"&&!["none","expired","revoked"].includes(v.state)))return null;
+  return v;
+}
+
+/** One owner/session per store. Never persist offers, and discard late responses after owner or request changes. */
+export class MembershipState {
+  private snapshot:MembershipSnapshot={value:null,checkedAt:0};
+  private listeners=new Set<()=>void>();
+  private request=0;
+  private owner:string|null=null;
+  private api:Api|null=null;
+  constructor(private opens:AppOpenSession={opened:false,backgroundAt:null}) {}
+  readonly read=()=>this.snapshot;
+  readonly subscribe=(listener:()=>void)=>{this.listeners.add(listener);return ()=>{this.listeners.delete(listener);};};
+  private publish(value:Membership|null,checkedAt=0){this.snapshot={value,checkedAt};this.listeners.forEach(l=>l());}
+  setOwner(owner:string|null,api:Api|null){
+    if(owner!==this.owner){this.request++;this.owner=owner;this.publish(null);}
+    this.api=api;
+  }
+  clear(){this.request++;this.publish(null);}
+  async refresh():Promise<void>{
+    const api=this.api,owner=this.owner,seq=++this.request;
+    this.publish(null);
+    if(!owner||!api)return;
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),15000);
+    try{
+      const res=await api("/me/membership",{signal:abort.signal});
+      const value=res.ok?parse(await res.json()):null;
+      if(seq===this.request && owner===this.owner)this.publish(value,value?Date.now():0);
+    }catch{if(seq===this.request && owner===this.owner)this.publish(null);}
+    finally{clearTimeout(timer);}
+  }
+  background(now=Date.now()){if(this.opens.backgroundAt===null)this.opens.backgroundAt=now;this.clear();}
+  /** Cold start, or return after >=30 minutes in background. Screen focus alone is not an app open. */
+  async focus(now=Date.now()):Promise<void>{
+    const owner=this.owner;
+    const cold=!this.opens.opened,returned=this.opens.backgroundAt!==null && now-this.opens.backgroundAt>=30*60_000;
+    this.opens.backgroundAt=null;this.opens.opened=true;
+    if((cold||returned)&&this.owner&&this.api){
+      try{await this.api("/me/membership/events",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"app_open"})});}catch{/* No offer is inferred from a missed event. */}
+    }
+    if(owner===this.owner)await this.refresh();
+  }
+  async record(surface:SurfaceId,action:"shown"|"dismissed"|"converted"|"opened"):Promise<boolean>{
+    const api=this.api,owner=this.owner,seq=++this.request;this.publish(null);
+    if(!owner||!api)return false;
+    try{
+      const res=await api("/me/membership/events",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({surface,action})});
+      if(owner!==this.owner||seq!==this.request)return false;
+      if(!res.ok)return false;
+      await this.refresh();return true;
+    }catch{return false;}
+  }
+}
+
+/** Unmounted until Job 4. Focus, foreground returns and completed activity/hunt revisions refresh authority. */
+export function useMembership(options:{enabled?:boolean;huntRevision?:unknown}={}){
+  const {status,user,api}=useAuth();
+  const owner=options.enabled!==false&&status==="signedIn"?user?.id??null:null;
+  const session=currentSignIn(),key=owner?`${owner}:${session}`:null;
+  const store=useMemo(()=>new MembershipState(appOpenSession),[key]);
+  const bound=useMemo(()=>bindToSignIn(api,session),[api,session]);
+  const tasks=useTasks(owner),previousTasks=useRef(tasks.length);
+  const snapshot=useSyncExternalStore(store.subscribe,store.read,store.read);
+  useEffect(()=>{store.setOwner(key,bound);return ()=>store.setOwner(null,null);},[store,key,bound]);
+  useFocusEffect(useCallback(()=>{if(key)void store.focus();return ()=>store.clear();},[store,key]));
+  useEffect(()=>{
+    const subscription=AppState.addEventListener("change",state=>{if(state==="active"){if(key)void store.focus();}else if(state==="background")store.background();});
+    return ()=>subscription.remove();
+  },[store,key]);
+  useEffect(()=>{if(key)void store.refresh();},[store,key,options.huntRevision]);
+  useEffect(()=>{if(key&&tasks.length<previousTasks.current)void store.refresh();previousTasks.current=tasks.length;},[store,key,tasks.length]);
+  return {...snapshot,refresh:useCallback(()=>store.refresh(),[store]),afterHunt:useCallback(()=>store.refresh(),[store]),record:useCallback((surface:SurfaceId,action:"shown"|"dismissed"|"converted"|"opened")=>store.record(surface,action),[store])};
+}
