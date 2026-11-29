@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "../lib/auth";
 import { layout, type, usePalette, useType } from "../lib/theme";
 import { MAIN } from "../lib/landmark";
+import { renderLegalText } from "../lib/legal";
 import { Chip, EdgeFade, Eyebrow, Hairline, IconButton, Wordmark } from "./lux";
 import { Atmosphere } from "./atmosphere";
 
@@ -114,7 +115,7 @@ export function LegalPage({ eyebrow, title, documents, focus, after }: { eyebrow
                 </Text>
                 {s.body.map((para, j) => (
                   <Text key={j} style={[type.callout, { color: p.ink2 }]}>
-                    {para}
+                    {renderLegalText(para)}
                   </Text>
                 ))}
               </View>

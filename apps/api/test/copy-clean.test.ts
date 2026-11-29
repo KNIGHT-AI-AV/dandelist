@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, cpSync, rmSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, cpSync, rmSync, readdirSync, existsSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { createRequire } from "node:module";
 import { afterEach, expect, it } from "vitest";
@@ -46,6 +46,26 @@ it("all chunks are <= 8000 UTF-8 bytes and characters and preserve manifest orde
   for (const text of batches) { expect(Buffer.byteLength(text)).toBeLessThanOrEqual(8000); expect([...text].length).toBeLessThanOrEqual(8000); }
   expect(batches.join("").match(/DL\d{4}/g)).toEqual(items.map((i: any) => i.id));
 });
+it("keeps contact data out of every current manifest item and chunk", () => {
+  const items = manifest(ROOT);
+  for (const item of items) expect(item.text, `${item.source}:${item.key}`).not.toContain("@");
+  for (const batch of chunks(items)) expect(batch).not.toContain("@");
+  expect(items.filter((item: any) => item.text.includes("{supportEmail}")).map((item: any) => item.key))
+    .toEqual(["PRIVACY.7.body.2", "PRIVACY.8.body.0", "TERMS.6.body.0"]);
+});
+it.each((SOURCES as string[]).flatMap(source => ["owner@example.invalid", "@knightaiav.com"].map(contact => [source, contact])))
+  ("extraction rejects contact data in %s (%s) before creating or replacing output", (source, contact) => {
+    const { root, dir } = fixture();
+    extract(root, dir);
+    const before = readdirSync(dir).map(name => [name, readFileSync(join(dir, name), "utf8")]);
+    const item = scan(root).items.find((item: any) => item.source === source);
+    edit(root, source, text => text.slice(0, item.start) + JSON.stringify(item.text + " " + contact) + text.slice(item.end));
+    expect(() => extract(root, dir)).toThrow(/email address or domain.*use \{supportEmail\}/);
+    expect(readdirSync(dir).map(name => [name, readFileSync(join(dir, name), "utf8")])).toEqual(before);
+    const fresh = join(root, "never-created");
+    expect(() => extract(root, fresh)).toThrow(/email address or domain/);
+    expect(existsSync(fresh)).toBe(false);
+  });
 it("test-only transformations exercise all eight ON settings, leaving lookalikes, Unicode forms, middle dot and chevron alone", () => {
   expect(simulateSettings('# **A\u200b\u00a0“quote”—it’s…**  \nTrial · {days} › А e\u0301')).toBe('A "quote"-it\'s...\nTrial · {days} › А e\u0301');
   expect(simulateSettings(delimiter("DL0001"))).toBe(delimiter("DL0001"));
@@ -120,4 +140,13 @@ it("extract will not overwrite a directory holding Part B output", () => {
   const { root, dir } = fixture(); outputs(root, dir);
   const before = readFileSync(join(dir, "to-clean.json"), "utf8");
   expect(() => extract(root, dir)).toThrow(/already exist/); expect(readFileSync(join(dir, "to-clean.json"), "utf8")).toBe(before);
+});
+it("rejects changing the support email placeholder without writing sources or a receipt", () => {
+  const { root, dir } = fixture(); outputs(root, dir);
+  const before = sourceBytes(root);
+  const name = readdirSync(dir).find(name => /^cleaned-/.test(name) && readFileSync(join(dir, name), "utf8").includes("{supportEmail}"))!;
+  edit(dir, name, text => text.replace("{supportEmail}", "{contactEmail}"));
+  expect(() => apply(root, dir)).toThrow(/placeholder mismatch/);
+  expect(sourceBytes(root)).toEqual(before);
+  expect(existsSync(join(root, RECEIPT))).toBe(false);
 });

@@ -2,6 +2,8 @@
 
 All five copy sources are **UNCLEANED** until Part B uses aitextclean.com and its **Copy Output** button. Membership remains off. The offline transformation used by tests is a simulation, never cleaning evidence.
 
+Contact data must not be sent to any outside website without the owner's specific approval. Legal copy uses `{supportEmail}`; the shared legal renderer substitutes the single `SUPPORT_EMAIL` constant for display. That constant is excluded from extraction. Extraction rejects any item containing `@` before creating or replacing output, covering email addresses and bare email domains. Keep `{supportEmail}` unchanged through cleaning; apply protects it like every other placeholder.
+
 From the repository root, using existing dependencies only:
 
 ```powershell

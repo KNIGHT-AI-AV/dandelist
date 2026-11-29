@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { act,create,type ReactTestRenderer } from "react-test-renderer";
 import { afterEach,beforeEach,expect,it,vi } from "vitest";
 import type { LegalDocument } from "../components/legal";
-import { PRIVACY,PRIVACY_UPDATED,TERMS,TERMS_UPDATED,CHAT_CONTINUITY_PRIVACY } from "./legal";
+import { PRIVACY,PRIVACY_UPDATED,TERMS,TERMS_UPDATED,CHAT_CONTINUITY_PRIVACY,SUPPORT_EMAIL,renderLegalText } from "./legal";
 import copy from "./drafts/copy.json";
 
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
@@ -16,7 +16,7 @@ vi.mock("./theme",()=>({layout:{stack:{section:24,base:16}},type:{},usePalette:(
 vi.mock("../components/lux",()=>({Hairline:()=>null}));
 vi.mock("../components/photo-credit",()=>({PhotoCredit:()=>null}));
 vi.mock("../components/legal",()=>({LegalPage:({documents}:{documents:LegalDocument[]})=>{
-  h.documents=documents;return createElement("Policy",null,documents.flatMap(d=>d.sections.flatMap(s=>[s.heading,...s.body])));
+  h.documents=documents;return createElement("Policy",null,documents.flatMap(d=>d.sections.flatMap(s=>[s.heading,...s.body.map(renderLegalText)])));
 }}));
 const {default:Legal}=await import("../app/legal");
 const request=vi.fn(async(_url:unknown,_init?:RequestInit)=>Response.json({chatContinuity:false}));
@@ -97,6 +97,15 @@ it.each([false,true])("MG182 legal membership facts remain visible with history=
   ])expect(visible).toContain(fact);
   expect(visible).not.toMatch(/enforced by the server|the server shows the next daily reset in UTC|SHA-256|a fixed Dandelist prefix/);
   expect(visible).not.toMatch(/unlimited/i);
+});
+it.each([false,true])("MG182 resolves all three contact placeholders exactly with history=%s",async history=>{
+  h.clientHistory=history;await mount();
+  const paragraphs=root!.root.findByType("Policy" as any).props.children as string[];
+  expect(paragraphs).toContain(`If you can't open the app, email ${SUPPORT_EMAIL} from the address on your account and we will delete it within 30 days.`);
+  expect(paragraphs).toContain(`Questions about privacy: ${SUPPORT_EMAIL}.`);
+  expect(paragraphs).toContain(`We may update these terms and will change the date above when we do. Questions: ${SUPPORT_EMAIL}.`);
+  expect(paragraphs.filter(text=>text.includes(SUPPORT_EMAIL))).toHaveLength(3);
+  expect(paragraphs.join("\n")).not.toContain("{supportEmail}");
 });
 it("MG182 old Terms and Privacy routes still reach the shared legal documents",async()=>{
   const {default:TermsRoute}=await import("../app/terms");const {default:PrivacyRoute}=await import("../app/privacy");

@@ -1,5 +1,9 @@
 import type { LegalSection } from "../components/legal";
 
+/** Contact data stays outside the copy sent for cleaning. Resolve only when displaying legal text. */
+export const SUPPORT_EMAIL = "build@knightaiav.com";
+export const renderLegalText = (text: string): string => text.replaceAll("{supportEmail}", SUPPORT_EMAIL);
+
 /**
  * Public privacy policy and terms, shown together at /legal. All wording is included in the MG-0182 manifest;
  * Part B supplies the owner's required aitextclean.com Copy Output receipts. Meta's app dashboard uses:
@@ -74,14 +78,14 @@ export const PRIVACY: LegalSection[] = [
     body: [
       "You can delete your account at any time in the app: open Settings, choose Delete account under Account, and confirm. That removes your account and every wish on it, along with your profile, your conversations and every sign-in account linked to it, Facebook included.",
       "If you signed in with Facebook, you can also remove Dandelist under Apps and websites in your Facebook settings. That stops Facebook sharing anything more with us; to remove what we already hold, delete your account as above.",
-      "If you can't open the app, email build@knightaiav.com from the address on your account and we will delete it within 30 days.",
+      "If you can't open the app, email {supportEmail} from the address on your account and we will delete it within 30 days.",
       "Pre-account picks stored on your device are cleared when you delete the app or your browser data.",
       "Deleting your account automatically cancels its web subscription. If cancellation cannot reach Stripe at that moment, we keep only the subscription ID to retry. A store subscription must be cancelled separately in Apple's subscription settings on iPhone or Google Play subscriptions on Android. The web purchase consent records described above are kept after deletion.",
     ],
   },
   {
     heading: "Contact",
-    body: ["Questions about privacy: build@knightaiav.com."],
+    body: ["Questions about privacy: {supportEmail}."],
   },
 ];
 
@@ -136,7 +140,7 @@ export const TERMS: LegalSection[] = [
   },
   {
     heading: "Changes and contact",
-    body: ["We may update these terms and will change the date above when we do. Questions: build@knightaiav.com."],
+    body: ["We may update these terms and will change the date above when we do. Questions: {supportEmail}."],
   },
 ];
 

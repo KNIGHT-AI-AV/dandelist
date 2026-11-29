@@ -125,7 +125,10 @@ export function chunks(items) {
   return result;
 }
 export function extract(root = ROOT, dir = DEFAULT_DIR) {
-  const items = manifest(root), batches = chunks(items);
+  const items = manifest(root);
+  // Fail before directory creation or file replacement; do not echo contact data in errors.
+  for (const item of items) insist(!item.text.includes('@'), `email address or domain in ${item.source}:${item.key}; use {supportEmail}`);
+  const batches = chunks(items);
   fs.mkdirSync(dir, { recursive: true });
   insist(!fs.readdirSync(dir).some(n => /^cleaned-\d+\.txt$/.test(n)), 'cleaned files already exist; use a new batch directory');
   // Remove only obsolete generated input chunks, never Part B output.
