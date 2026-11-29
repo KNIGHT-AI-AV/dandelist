@@ -19,6 +19,8 @@ add('06-token-logs', 'apps/api/src/oauth.ts', 'catch { console.warn("Apple token
 add('06-env-group', 'apps/api/src/env.ts', 'if (appleSignIn.some(Boolean))', 'if (appleSignIn.every(Boolean))', 'api', 'test/oauth.test.ts', 'MG0197.*all-or-none');
 add('06-mobile-code', 'apps/mobile/lib/auth.tsx', '...(credential.authorizationCode ? { authorizationCode: credential.authorizationCode } : {})', '...{}', 'mobile', 'lib/auth-apple-code.test.ts');
 add('07-legal-wording', 'apps/mobile/scripts/export-legal.cjs', '${escape(p)}</p>', '${escape(p)} changed</p>', 'mobile', 'lib/legal-static.test.ts');
+add('08-selected-reply', 'apps/mobile/components/help.tsx', 'currentSignIn, reply);', 'currentSignIn);', 'mobile', 'components/help.test.ts');
+add('08-report-storage', 'apps/api/src/help.ts', '...(body.data.reply ? { reply:', '...(false ? { reply:', 'api', 'test/help.test.ts');
 const chosen = plants.filter(p => !process.argv[3] || new RegExp(process.argv[3]).test(p.name));
 if (!chosen.length) throw Error('No plants selected');
 fs.mkdirSync(logs, { recursive: true });

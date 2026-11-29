@@ -67,7 +67,7 @@ vi.mock("../lib/theme", () => ({
 }));
 vi.mock("./lux", () => ({ Eyebrow: "Eyebrow", Glass: "Glass", Icon: "Icon", PrimaryButton: "PrimaryButton", QuietButton: "QuietButton" }));
 
-const { HelpButton, HelpHost, reportProblem } = await import("./help");
+const { HelpButton, HelpHost, reportProblem, reportReply } = await import("./help");
 const { currentSheet, setHelpOwner } = await import("../lib/help-sheet");
 
 const gate = <T>() => {
@@ -116,6 +116,16 @@ describe("the help sheet, mounted (review of #140)", () => {
     expect(image.props.source.uri).toBe("data:image/jpeg;base64,SHOT");
     expect(image.props.accessibilityLabel).toBe("The screen that will be sent");
     expect(ancestors(image)).toContain("ReplayMask");
+  });
+
+  it("MG0197 confirms a selected assistant reply in the existing sheet and sends it only on Send", async () => {
+    const reply = { id: "f12", sessionId: null, text: "Synthetic assistant answer" };
+    await act(async () => { reportReply(reply); await tick(); });
+    expect(currentSheet()!.reply).toEqual(reply);
+    expect(spies.sendHelp).not.toHaveBeenCalled();
+    const key = currentSheet()!.id;
+    await pressButton("Send");
+    expect(spies.sendHelp).toHaveBeenCalledWith(spies.api, { route: "/list" }, "SHOT", key, reply);
   });
 
   it("takes the picture from Settings too, the way in on narrow phones, before the sheet opens (H6)", async () => {

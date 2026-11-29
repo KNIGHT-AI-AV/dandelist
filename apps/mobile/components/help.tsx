@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { Animated, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { bindToSignIn, currentSignIn, useAuth } from "../lib/auth";
 import { helpState, sendHelp } from "../lib/help";
-import { askForHelp, closeHelp, sendSheet, useHelpOwner, useHelpSheet } from "../lib/help-sheet";
+import { askForHelp, closeHelp, sendSheet, useHelpOwner, useHelpSheet, type ReportedReply } from "../lib/help-sheet";
 import { haptic, ease, useReducedMotion } from "../lib/motion";
 import { screenShot } from "../lib/screen-shot";
 import { layout, radius, space, type, usePalette } from "../lib/theme";
@@ -40,6 +40,8 @@ export function HelpButton() {
 
 /** From Settings: the same as the bar's button, the picture being of Settings as it is when the row is pressed. */
 export const reportProblem = () => void ask();
+/** A selected assistant reply uses the same confirmation, account binding and report pipeline as Help. */
+export const reportReply = (reply: ReportedReply) => void askForHelp(screenShot, currentSignIn, reply);
 
 /** What the sheet says goes, with the screen's picture and without one (none could be taken, or on the web). */
 const WITH_SHOT = "This screen, your latest conversation and your list go to the Dandelist team so we can see what went wrong. Nobody else sees them.";
@@ -71,7 +73,7 @@ export function HelpHost() {
   };
   const send = async () => {
     // As the sign-in the sheet was made under, its retry after a refresh included (review of #140, lib/auth.tsx).
-    const outcome = await sendSheet((s) => sendHelp(bindToSignIn(api, s.signIn), helpState(route), s.shot, s.id), currentSignIn);
+    const outcome = await sendSheet((s) => sendHelp(bindToSignIn(api, s.signIn), helpState(route), s.shot, s.id, ...(s.reply ? [s.reply] as const : [])), currentSignIn);
     if (outcome === "sent") haptic.success();
     else if (outcome === "failed") haptic.error();
   };

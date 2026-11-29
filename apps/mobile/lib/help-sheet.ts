@@ -13,7 +13,9 @@ import { useEffect, useSyncExternalStore } from "react";
  * a Send pressed, after it moved is dropped, and the report goes out bound to that generation (components/help.tsx), so
  * its retry after a refresh never goes as whoever signed in since.
  */
+export interface ReportedReply { id: string; sessionId: string | null; text: string }
 export interface Sheet {
+  reply?: ReportedReply;
   /** The sheet's own id, sent as the report's key: sending it again after a failure is the same report. */
   id: string;
   /** The sign-in it belongs to (setHelpOwner): the account, a colon, then that sign-in's own key. */
@@ -82,7 +84,7 @@ export const keptLines = (): HelpLine[] => [...lines];
  * Takes the screen's picture with `take` and opens the sheet on it, for the sign-in it was taken in only: a picture
  * that comes back after someone signed out, or in as someone else, is dropped. `signIn` reads the sign-in generation.
  */
-export async function askForHelp(take: () => Promise<string | null>, signIn: () => number): Promise<void> {
+export async function askForHelp(take: () => Promise<string | null>, signIn: () => number, reply?: ReportedReply): Promise<void> {
   const mine = owner;
   const at = signIn();
   if (!mine || taking === mine) return;
@@ -96,7 +98,7 @@ export async function askForHelp(take: () => Promise<string | null>, signIn: () 
     if (taking === mine) taking = null;
   }
   if (owner !== mine || signIn() !== at) return;
-  set({ id: uuid(), owner: mine, signIn: at, shot, phase: "ready", code: null, error: null });
+  set({ id: uuid(), owner: mine, signIn: at, shot, phase: "ready", code: null, error: null, ...(reply ? { reply: { ...reply, text: reply.text.slice(0, 16000) } } : {}) });
 }
 
 /** Closes the sheet `id` names, or whatever sheet is open. */

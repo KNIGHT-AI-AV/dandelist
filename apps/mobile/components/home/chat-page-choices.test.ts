@@ -43,6 +43,7 @@ vi.mock("expo-router", () => ({useLocalSearchParams:()=>({}), router: { push() {
 vi.mock("../membership/inline-surfaces",()=>({MemberMark:()=>null}));
 vi.mock("../membership/limit-sheet",()=>({LimitNotice:()=>null}));
 vi.mock("../chat/greeting", () => ({ Greeting: "Greeting" }));
+vi.mock("../chat/report-reply", () => ({ ReportReply: "ReportReply" }));
 vi.mock("../chat/history-sheet", () => ({ HistorySheet: "HistorySheet" }));
 vi.mock("../chat/hunt-card", () => ({ HuntCard: "HuntCard" }));
 vi.mock("../chat/list-change", () => ({ ListChangeCard: "ListChangeCard" }));
@@ -160,6 +161,16 @@ afterEach(async () => {
 });
 
 describe("answering Dandy's question with a tap (review R44-CHOICES-OWNER)", () => {
+  it("MG0197 mounts a report action for each assistant reply and no user message", async () => {
+    await mount();
+    h.scripts.push([{ type: "text", text: "Synthetic assistant response" }]);
+    await type("Synthetic user message");
+    const reports = root!.root.findAllByType("ReportReply" as never);
+    expect(reports).toHaveLength(said().length);
+    expect(reports.length).toBeGreaterThan(0);
+    expect(reports.map(n => n.props.reply.text)).toEqual(said());
+    expect(reports.map(n => n.props.reply.text)).not.toContain("Synthetic user message");
+  });
   it("closes a question once they type their answer instead", async () => {
     await mount();
     h.scripts.push(ask("choice_1", "New or used?", ["New", "Used"]), [{ type: "text", text: "Used it is." }]);

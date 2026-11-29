@@ -58,12 +58,12 @@ export function helpState(route: string): HelpDiagnostics {
  * picture (a JPEG in base64, or none); answers with its id and the code to quote. `api` is bound to the sheet's sign-in
  * (components/help.tsx): once that sign-in has moved on it sends nothing and throws SignInChanged, which passes through.
  */
-export async function sendHelp(api: Api, state: HelpDiagnostics, screenshot: string | null, key: string): Promise<{ id: string; code: string }> {
+export async function sendHelp(api: Api, state: HelpDiagnostics, screenshot: string | null, key: string, reply?: import("./help-sheet").ReportedReply): Promise<{ id: string; code: string }> {
   const replay = analytics.sessionId();
   const res = await api("/help", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ key, state, ...(screenshot ? { screenshot } : {}), ...(replay ? { replay } : {}) }),
+    body: JSON.stringify({ key, state, ...(screenshot ? { screenshot } : {}), ...(replay ? { replay } : {}), ...(reply ? { reply } : {}) }),
   }).catch((e: unknown) => {
     if (e instanceof SignInChanged) throw e;
     return null;

@@ -143,6 +143,18 @@ describe("help reports", () => {
     expect((await app.request(`/media/help/${sent.id}/screen.jpg`)).status).toBe(404);
   });
 
+  it("MG0197 stores the selected assistant reply through the private Help pipeline and deletes it with the account", async () => {
+    const { token } = await signIn();
+    const reply = { id: "f12", sessionId: null, text: "Synthetic assistant answer" };
+    const sent = await send(token, { state: { route: "/wishes" }, reply });
+    expect(sent.status).toBe(201);
+    expect((await row(sent.id))!.report.reply).toEqual(reply);
+    expect(JSON.parse(Buffer.from(store.objects.get(`help/${sent.id}/report.json`)!).toString("utf8")).reply).toEqual(reply);
+    expect((await call("DELETE", "/me", token)).status).toBe(204);
+    expect(await row(sent.id)).toBeUndefined();
+    expect(files(sent.id)).toEqual([]);
+  });
+
   it("keeps only the diagnostics it knows, with anything shaped like a credential cut out (review of #140, H2)", async () => {
     const { token } = await signIn();
     const sent = await send(token, {

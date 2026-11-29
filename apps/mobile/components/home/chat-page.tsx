@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { Animated, AppState, Keyboard, Platform, Pressable, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Greeting } from "../chat/greeting";
+import { ReportReply } from "../chat/report-reply";
 import { HistorySheet } from "../chat/history-sheet";
 import { HuntCard } from "../chat/hunt-card";
 import { ListChangeCard } from "../chat/list-change";
@@ -594,6 +595,7 @@ export function ChatPage() {
           <Rise style={{ maxWidth: "94%" }}>
             <View accessibilityLiveRegion={isLast && f.fresh ? "polite" : "none"}>
               <StreamText text={f.text} fresh={!!f.fresh} style={[type.title3, { fontFamily: fonts.displayItalic, color: p.ink }]} />
+              <ReportReply reply={{ id: f.id, sessionId, text: f.text }} />
             </View>
           </Rise>
         );

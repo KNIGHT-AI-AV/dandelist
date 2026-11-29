@@ -46,6 +46,7 @@ const diagnostics = z.object({
 });
 
 const helpBody = z.object({
+  reply: z.object({ id: z.string().min(1).max(100), sessionId: z.string().uuid().nullable(), text: z.string().min(1).max(16000) }).optional(),
   /** The help sheet's own id: sending it again after a failure is the same report, never a second one. */
   key: z.string().uuid().optional(),
   state: diagnostics,
@@ -189,6 +190,7 @@ export function helpRoutes(deps: AgentDeps) {
     }
     const id = key ?? randomUUID();
     const report = {
+      ...(body.data.reply ? { reply: { ...body.data.reply, text: redactDiagnostic(body.data.reply.text) } } : {}),
       id,
       at: now.toISOString(),
       user: userId,
