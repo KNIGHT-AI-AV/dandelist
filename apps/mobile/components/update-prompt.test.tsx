@@ -19,7 +19,7 @@ const h = vi.hoisted(() => ({
   path: "/wishes",
   latest: null as Latest | null,
   go: [] as Offer[],
-  running: { platform: "ios", build: 20 } as { platform: "ios"; build: number } | { platform: "web"; version: string },
+  running: { platform: "ios", build: 20, channel: "preview" } as { platform: "ios"; build: number; channel: "store" | "preview" } | { platform: "web"; version: string },
 }));
 
 vi.mock("expo-router", () => ({ usePathname: () => h.path }));
@@ -73,6 +73,7 @@ const { UpdatePrompt, checkNote } = await import("./update-prompt");
 const { checkNow, parseLatest, updater } = await import("../lib/update");
 
 const TESTFLIGHT = "https://testflight.apple.com/join/tuh4Jxkw";
+const APP_STORE = "https://apps.apple.com/app/id6827360772";
 const CALM = { display: null, inline: null, busy: false } as unknown as UI;
 let root: ReactTestRenderer | undefined;
 let ui: UI = CALM;
@@ -106,7 +107,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   h.path = "/wishes";
   h.go = [];
-  h.running = { platform: "ios", build: 20 };
+  h.running = { platform: "ios", build: 20, channel: "preview" };
   ui = CALM;
 });
 afterEach(async () => {
@@ -146,8 +147,12 @@ describe("the prompt's words", () => {
 });
 
 describe("an update required by minBuild", () => {
+  beforeEach(() => {
+    h.running = { platform: "ios", build: 20, channel: "store" };
+  });
+
   it("has no Later, and neither the page around it nor back closes it", async () => {
-    h.latest = parseLatest({ ios: { build: 21, version: "1.4.0", minBuild: 21, url: TESTFLIGHT } });
+    h.latest = parseLatest({ ios: { store: { build: 21, version: "1.4.0", minBuild: 21, url: APP_STORE } } });
     await mount();
     await settle();
     expect(texts()).toEqual(["Update required", "Update to version 1.4.0 to keep using Dandelist. Your list stays just as it is."]);
@@ -161,18 +166,18 @@ describe("an update required by minBuild", () => {
   });
 
   it("opens the link and stays, so it is still there when the person comes back", async () => {
-    h.latest = parseLatest({ ios: { build: 21, minBuild: 21, url: TESTFLIGHT } });
+    h.latest = parseLatest({ ios: { store: { build: 21, minBuild: 21, url: APP_STORE } } });
     await mount();
     await settle();
     expect(texts()).toEqual(["Update required", "Update to keep using Dandelist. Your list stays just as it is."]);
     await act(async () => button("PrimaryButton")!.props.onPress());
-    expect(h.go).toEqual([{ kind: "store", url: TESTFLIGHT, target: "ios:21", required: true }]);
+    expect(h.go).toEqual([{ kind: "store", url: APP_STORE, target: "ios:21", required: true }]);
     await settle();
     expect(card()).toBe(true);
   });
 
   it("still waits for the calm home: off the home it hides, and back on it it shows again", async () => {
-    h.latest = parseLatest({ ios: { build: 21, minBuild: 21, url: TESTFLIGHT } });
+    h.latest = parseLatest({ ios: { store: { build: 21, minBuild: 21, url: APP_STORE } } });
     await mount();
     await settle();
     expect(card()).toBe(true);
@@ -187,8 +192,8 @@ describe("an update required by minBuild", () => {
   });
 
   it("is an ordinary offer with Later at or above minBuild", async () => {
-    h.running = { platform: "ios", build: 21 };
-    h.latest = parseLatest({ ios: { build: 22, minBuild: 21, url: TESTFLIGHT } });
+    h.running = { platform: "ios", build: 21, channel: "store" };
+    h.latest = parseLatest({ ios: { store: { build: 22, minBuild: 21, url: APP_STORE } } });
     await mount();
     await settle();
     expect(texts()[0]).toBe("A new version is out");
@@ -284,5 +289,25 @@ describe("stale and offline", () => {
     await mount();
     await settle(5000);
     expect(card()).toBe(false);
+  });
+});
+
+describe("store routing", () => {
+  it("shows a store build nothing when only the preview route is higher", async () => {
+    h.running = { platform: "ios", build: 20, channel: "store" };
+    h.latest = parseLatest({ ios: { build: 99, minBuild: 99, url: TESTFLIGHT } });
+    await mount();
+    await settle(5000);
+    expect(card()).toBe(false);
+  });
+
+  it("sends a store build only to the official listing", async () => {
+    h.running = { platform: "ios", build: 20, channel: "store" };
+    h.latest = parseLatest({ ios: { build: 99, url: TESTFLIGHT, store: { build: 21, version: "1.4.0", url: APP_STORE } } });
+    await mount();
+    await settle();
+    expect(texts()).toEqual(["A new version is out", "Update to get version 1.4.0. Your list stays just as it is."]);
+    await act(async () => button("PrimaryButton")!.props.onPress());
+    expect(h.go).toEqual([{ kind: "store", url: APP_STORE, target: "ios:21", version: "1.4.0" }]);
   });
 });

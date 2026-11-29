@@ -11,7 +11,8 @@
       "android": { "buildType": "app-bundle" },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api.dandelist.knightaiav.com",
-        "EXPO_PUBLIC_BILLING_SANDBOX": "1"
+        "EXPO_PUBLIC_BILLING_SANDBOX": "1",
+        "EXPO_PUBLIC_UPDATE_CHANNEL": "store"
       }
     },
     "production": {
@@ -19,7 +20,8 @@
       "autoIncrement": true,
       "credentialsSource": "local",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.dandelist.knightaiav.com"
+        "EXPO_PUBLIC_API_URL": "https://api.dandelist.knightaiav.com",
+        "EXPO_PUBLIC_UPDATE_CHANNEL": "store"
       }
     },
     "apk": {
@@ -28,7 +30,8 @@
       "credentialsSource": "remote",
       "android": { "buildType": "apk" },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.dandelist.knightaiav.com"
+        "EXPO_PUBLIC_API_URL": "https://api.dandelist.knightaiav.com",
+        "EXPO_PUBLIC_UPDATE_CHANNEL": "preview"
       }
     }
   },

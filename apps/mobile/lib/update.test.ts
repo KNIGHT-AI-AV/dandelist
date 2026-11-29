@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import shipped from "../public/latest.json";
-import { AWAY_MS, LAUNCH, buildNumber, checkNow, fetchLatest, isRequired, offerFor, onManualOffer, parseLatest, promptDue, promptStep, promptWaits, versionName, webUpdater, type Get, type Latest, type Offer, type Prompt, type PromptEvent } from "./update";
+import { AWAY_MS, LAUNCH, buildNumber, channelOf, checkNow, fetchLatest, isRequired, offerFor, onManualOffer, parseLatest, promptDue, promptStep, promptWaits, versionName, webUpdater, type Get, type Latest, type Offer, type Prompt, type PromptEvent } from "./update";
 
 const TESTFLIGHT = "https://testflight.apple.com/join/tuh4Jxkw";
 const APK = "https://github.com/KNIGHT-AI-AV/dandelist/releases/download/android-29/dandelist-android-29.apk";
-const LATEST: Latest = { ios: { build: 21, url: TESTFLIGHT }, android: { build: 14, url: APK }, web: { version: "b2c3" } };
+const APP_STORE = "https://apps.apple.com/app/id6827360772";
+const PLAY = "https://play.google.com/store/apps/details?id=com.knightaiav.dandelist";
+const LATEST: Latest = { ios: { store: null, preview: { build: 21, url: TESTFLIGHT } }, android: { store: null, preview: { build: 14, url: APK } }, web: { version: "b2c3" } };
 const OFFER: Offer = { kind: "store", url: TESTFLIGHT, target: "ios:21" };
 const run = (s: Prompt, ...events: PromptEvent[]) => events.reduce(promptStep, s);
 
@@ -12,16 +14,20 @@ describe("latest.json", () => {
   // The iOS entry is the build the public TestFlight link serves (the external group's newest approved build), never a
   // newer internal-only one: a tester on the link would be offered a build the link can't give them, on every visit.
   it("ships TestFlight build 53 (the public link's build) and APK build 29, with the web version left to the deploy", () => {
-    expect(parseLatest(shipped)).toEqual({ ios: { build: 53, url: TESTFLIGHT }, android: { build: 29, url: APK }, web: null });
+    expect(parseLatest(shipped)).toEqual({ ios: { store: null, preview: { build: 53, url: TESTFLIGHT } }, android: { store: null, preview: { build: 29, url: APK } }, web: null });
+  });
+
+  it("ships no store route: the release operator adds it once that store serves the build", () => {
+    for (const os of ["ios", "android"] as const) expect((shipped as Record<string, Record<string, unknown>>)[os]).not.toHaveProperty("store");
   });
 
   it("keeps an entry only with a whole build and an https link", () => {
     const l = parseLatest({ ios: { build: "22", url: ` ${TESTFLIGHT} ` }, android: { build: 15.5, url: APK }, web: { version: " abc " } });
-    expect(l).toEqual({ ios: { build: 22, url: TESTFLIGHT }, android: null, web: { version: "abc" } });
+    expect(l).toEqual({ ios: { store: null, preview: { build: 22, url: TESTFLIGHT } }, android: { store: null, preview: null }, web: { version: "abc" } });
     for (const url of ["", "http://example.com/x.apk", "itms-beta://x", "javascript:alert(1)", "https://a b"]) {
-      expect(parseLatest({ ios: { build: 22, url } })?.ios).toBeNull();
+      expect(parseLatest({ ios: { build: 22, url } })?.ios.preview).toBeNull();
     }
-    expect(parseLatest({ android: { build: 0, url: APK } })?.android).toBeNull();
+    expect(parseLatest({ android: { build: 0, url: APK } })?.android.preview).toBeNull();
   });
 
   it("reads anything that isn't an object as no answer", () => {
@@ -41,44 +47,49 @@ describe("latest.json", () => {
     for (const bad of ["", " ", "1.4.0-beta", "v1.4", "1..4", ".1", "1.", "1 4", "1,4", "<b>1</b>", "123456789012345678901", "1.2.3.4.5.6.7.8.9.10.1", 140, null, undefined, {}]) {
       expect(versionName(bad)).toBeNull();
     }
-    expect(parseLatest({ ios: { build: 54, version: "1.4.0", url: TESTFLIGHT } })?.ios).toEqual({ build: 54, url: TESTFLIGHT, version: "1.4.0" });
+    expect(parseLatest({ ios: { build: 54, version: "1.4.0", url: TESTFLIGHT } })?.ios.preview).toEqual({ build: 54, url: TESTFLIGHT, version: "1.4.0" });
   });
 
   it("drops an invalid version on its own and keeps the rest of the entry", () => {
     for (const version of ["1.4.0 beta", "javascript:1", "1".repeat(21), 1.4, ""]) {
-      const ios = parseLatest({ ios: { build: 54, version, url: TESTFLIGHT } })?.ios;
+      const ios = parseLatest({ ios: { build: 54, version, url: TESTFLIGHT } })?.ios.preview;
       expect(ios).toEqual({ build: 54, url: TESTFLIGHT });
       expect(ios).not.toHaveProperty("version");
     }
   });
 
-  it("keeps a minBuild only when it is a whole build no higher than the entry's own", () => {
-    expect(parseLatest({ android: { build: 30, minBuild: 25, url: APK } })?.android).toEqual({ build: 30, url: APK, minBuild: 25 });
-    expect(parseLatest({ android: { build: 30, minBuild: "30", url: APK } })?.android).toEqual({ build: 30, url: APK, minBuild: 30 });
+  it("keeps a store route's minBuild only when it is a whole build no higher than the entry's own", () => {
+    expect(parseLatest({ android: { store: { build: 30, minBuild: 25, url: PLAY } } })?.android.store).toEqual({ build: 30, url: PLAY, minBuild: 25 });
+    expect(parseLatest({ android: { store: { build: 30, minBuild: "30", url: PLAY } } })?.android.store).toEqual({ build: 30, url: PLAY, minBuild: 30 });
     // Above the entry's build (its link could never meet it), not whole, not positive, or not a number: no minimum.
     for (const minBuild of [31, 0, -2, 2.5, "25a", "", null, true]) {
-      const android = parseLatest({ android: { build: 30, minBuild, url: APK } })?.android;
-      expect(android).toEqual({ build: 30, url: APK });
-      expect(android).not.toHaveProperty("minBuild");
+      const store = parseLatest({ android: { store: { build: 30, minBuild, url: PLAY } } })?.android.store;
+      expect(store).toEqual({ build: 30, url: PLAY });
+      expect(store).not.toHaveProperty("minBuild");
     }
+  });
+
+  it("never keeps a minBuild in a preview route, flat or nested", () => {
+    expect(parseLatest({ android: { build: 30, minBuild: 25, url: APK } })?.android.preview).toEqual({ build: 30, url: APK });
+    expect(parseLatest({ android: { preview: { build: 30, minBuild: 25, url: APK } } })?.android.preview).toEqual({ build: 30, url: APK });
   });
 });
 
 describe("which update to offer", () => {
   it("offers a phone a strictly higher build of its own platform, with that platform's link", () => {
-    expect(offerFor({ platform: "ios", build: 20 }, LATEST)).toEqual(OFFER);
-    expect(offerFor({ platform: "android", build: 9 }, LATEST)).toEqual({ kind: "store", url: APK, target: "android:14" });
+    expect(offerFor({ platform: "ios", build: 20, channel: "preview" }, LATEST)).toEqual(OFFER);
+    expect(offerFor({ platform: "android", build: 9, channel: "preview" }, LATEST)).toEqual({ kind: "store", url: APK, target: "android:14" });
   });
 
   it("never offers an equal or older build", () => {
-    expect(offerFor({ platform: "ios", build: 21 }, LATEST)).toBeNull();
-    expect(offerFor({ platform: "ios", build: 30 }, LATEST)).toBeNull();
-    expect(offerFor({ platform: "android", build: 14 }, LATEST)).toBeNull();
+    expect(offerFor({ platform: "ios", build: 21, channel: "preview" }, LATEST)).toBeNull();
+    expect(offerFor({ platform: "ios", build: 30, channel: "preview" }, LATEST)).toBeNull();
+    expect(offerFor({ platform: "android", build: 14, channel: "preview" }, LATEST)).toBeNull();
   });
 
   it("offers nothing on a platform without a link, or without an answer", () => {
-    expect(offerFor({ platform: "ios", build: 1 }, parseLatest({ ios: { build: 21, url: "" }, android: { build: 14, url: APK } }))).toBeNull();
-    expect(offerFor({ platform: "android", build: 1 }, null)).toBeNull();
+    expect(offerFor({ platform: "ios", build: 1, channel: "preview" }, parseLatest({ ios: { build: 21, url: "" }, android: { build: 14, url: APK } }))).toBeNull();
+    expect(offerFor({ platform: "android", build: 1, channel: "preview" }, null)).toBeNull();
   });
 
   it("offers the web a reload when the deployed version differs from the running bundle", () => {
@@ -94,11 +105,11 @@ describe("which update to offer", () => {
 
   it("names the version a phone is offered when latest.json gives a valid one, and only then", () => {
     const named = parseLatest({ ios: { build: 54, version: "1.4.0", url: TESTFLIGHT } });
-    expect(offerFor({ platform: "ios", build: 53 }, named)).toEqual({ kind: "store", url: TESTFLIGHT, target: "ios:54", version: "1.4.0" });
-    expect(offerFor({ platform: "ios", build: 53 }, parseLatest({ ios: { build: 54, url: TESTFLIGHT } }))).not.toHaveProperty("version");
-    expect(offerFor({ platform: "ios", build: 53 }, parseLatest({ ios: { build: 54, version: "1.4.0b", url: TESTFLIGHT } }))).toEqual({ kind: "store", url: TESTFLIGHT, target: "ios:54" });
+    expect(offerFor({ platform: "ios", build: 53, channel: "preview" }, named)).toEqual({ kind: "store", url: TESTFLIGHT, target: "ios:54", version: "1.4.0" });
+    expect(offerFor({ platform: "ios", build: 53, channel: "preview" }, parseLatest({ ios: { build: 54, url: TESTFLIGHT } }))).not.toHaveProperty("version");
+    expect(offerFor({ platform: "ios", build: 53, channel: "preview" }, parseLatest({ ios: { build: 54, version: "1.4.0b", url: TESTFLIGHT } }))).toEqual({ kind: "store", url: TESTFLIGHT, target: "ios:54" });
     // The version never makes an equal or older build an offer.
-    expect(offerFor({ platform: "ios", build: 54 }, named)).toBeNull();
+    expect(offerFor({ platform: "ios", build: 54, channel: "preview" }, named)).toBeNull();
   });
 
   it("never names a version on the web's reload, whose version is a commit", () => {
@@ -108,27 +119,93 @@ describe("which update to offer", () => {
     expect(isRequired(offer)).toBe(false);
   });
 
-  it("requires the update only while the running build is below minBuild", () => {
-    const min = parseLatest({ android: { build: 30, minBuild: 25, url: APK } });
-    const below = offerFor({ platform: "android", build: 24 }, min);
-    expect(below).toEqual({ kind: "store", url: APK, target: "android:30", required: true });
+  it("requires the update only while a store build is below the store route's minBuild", () => {
+    const min = parseLatest({ android: { store: { build: 30, minBuild: 25, url: PLAY } } });
+    const below = offerFor({ platform: "android", build: 24, channel: "store" }, min);
+    expect(below).toEqual({ kind: "store", url: PLAY, target: "android:30", required: true });
     expect(isRequired(below)).toBe(true);
     // Equal to the minimum, or above it: an ordinary offer with Later, exactly as without a minimum.
     for (const build of [25, 29]) {
-      const offer = offerFor({ platform: "android", build }, min);
-      expect(offer).toEqual({ kind: "store", url: APK, target: "android:30" });
+      const offer = offerFor({ platform: "android", build, channel: "store" }, min);
+      expect(offer).toEqual({ kind: "store", url: PLAY, target: "android:30" });
       expect(isRequired(offer)).toBe(false);
     }
     // Up to date: nothing at all.
-    expect(offerFor({ platform: "android", build: 30 }, min)).toBeNull();
+    expect(offerFor({ platform: "android", build: 30, channel: "store" }, min)).toBeNull();
   });
 
   it("treats an invalid or absent minBuild exactly as today", () => {
     for (const minBuild of [31, 0, "x", 2.5, undefined]) {
-      const offer = offerFor({ platform: "android", build: 9 }, parseLatest({ android: { build: 30, minBuild, url: APK } }));
+      const offer = offerFor({ platform: "android", build: 9, channel: "store" }, parseLatest({ android: { store: { build: 30, minBuild, url: PLAY } } }));
+      expect(offer).toEqual({ kind: "store", url: PLAY, target: "android:30" });
+      expect(isRequired(offer)).toBe(false);
+    }
+  });
+
+  it("never requires an update from a preview route, whatever minBuild it carries", () => {
+    for (const android of [{ build: 30, minBuild: 25, url: APK }, { preview: { build: 30, minBuild: 25, url: APK } }]) {
+      const offer = offerFor({ platform: "android", build: 9, channel: "preview" }, parseLatest({ android }));
       expect(offer).toEqual({ kind: "store", url: APK, target: "android:30" });
       expect(isRequired(offer)).toBe(false);
     }
+  });
+});
+
+describe("store routing", () => {
+  const store = (build: number, os: "ios" | "android" = "ios") => ({ platform: os, build, channel: "store" }) as const;
+
+  it("reads only the build-time value \"preview\" as a preview; anything else, or nothing, is the store", () => {
+    expect(channelOf("preview")).toBe("preview");
+    for (const v of [undefined, null, "", "store", "Preview", " preview", "testflight", "apk", true, 1]) expect(channelOf(v)).toBe("store");
+  });
+
+  it("never offers a store build the preview route, however high its build", () => {
+    expect(offerFor(store(20), parseLatest({ ios: { build: 99, url: TESTFLIGHT } }))).toBeNull();
+    expect(offerFor(store(20, "android"), parseLatest({ android: { preview: { build: 99, url: APK } } }))).toBeNull();
+    // A lower or equal store build beside a higher preview: still nothing.
+    expect(offerFor(store(20), parseLatest({ ios: { build: 99, url: TESTFLIGHT, store: { build: 20, url: APP_STORE } } }))).toBeNull();
+    // A running value with no channel at all counts as a store build.
+    expect(offerFor({ platform: "ios", build: 20 } as unknown as Parameters<typeof offerFor>[0], parseLatest({ ios: { build: 99, url: TESTFLIGHT } }))).toBeNull();
+  });
+
+  it("offers a store build nothing while its store entry is absent, staged, a prerelease or unreadable", () => {
+    for (const ios of [
+      { build: 99, url: TESTFLIGHT },
+      { build: 99, url: TESTFLIGHT, store: null },
+      { store: { build: 21, url: APP_STORE, staged: true } },
+      { store: { build: 21, url: APP_STORE, staged: "rollout" } },
+      { store: { build: 21, url: APP_STORE, prerelease: true } },
+      { store: { build: 21, version: "1.5.0-beta", url: APP_STORE } },
+      { store: { build: "21a", url: APP_STORE } },
+      { store: [21, APP_STORE] },
+    ]) {
+      expect(offerFor(store(20), parseLatest({ ios })), JSON.stringify(ios)).toBeNull();
+    }
+    expect(offerFor(store(20), null)).toBeNull();
+  });
+
+  it("offers a store build a higher store build at the official listing", () => {
+    expect(offerFor(store(20), parseLatest({ ios: { build: 99, url: TESTFLIGHT, store: { build: 21, version: "1.4.0", url: APP_STORE } } }))).toEqual({ kind: "store", url: APP_STORE, target: "ios:21", version: "1.4.0" });
+    expect(offerFor(store(9, "android"), parseLatest({ android: { build: 99, url: APK, store: { build: 12, url: PLAY, staged: false } } }))).toEqual({ kind: "store", url: PLAY, target: "android:12" });
+  });
+
+  it("rejects a store entry whose link isn't that platform's official listing", () => {
+    for (const url of [TESTFLIGHT, APK, PLAY, "http://apps.apple.com/app/id1", "https://apps.apple.com.example.com/app", "https://apps.apple.com@example.com/app", "https://apps.apple.com:8443/app", "https://example.com/apps.apple.com", "itms-apps://apps.apple.com/app/id1"]) {
+      expect(parseLatest({ ios: { store: { build: 21, url } } })?.ios.store, url).toBeNull();
+      expect(offerFor(store(20), parseLatest({ ios: { store: { build: 21, url } } })), url).toBeNull();
+    }
+    for (const url of [APK, APP_STORE, "https://play.google.com.example.com/x", "http://play.google.com/store/apps/details?id=x"]) {
+      expect(parseLatest({ android: { store: { build: 12, url } } })?.android.store, url).toBeNull();
+    }
+  });
+
+  it("keeps a preview build exactly as today, from a flat or a nested preview, and never sends it to the store route", () => {
+    const flat = parseLatest({ ios: { build: 21, url: TESTFLIGHT } });
+    const nested = parseLatest({ ios: { preview: { build: 21, url: TESTFLIGHT }, store: { build: 30, url: APP_STORE } } });
+    for (const latest of [flat, nested]) expect(offerFor({ platform: "ios", build: 20, channel: "preview" }, latest)).toEqual(OFFER);
+    expect(offerFor({ platform: "ios", build: 21, channel: "preview" }, nested)).toBeNull();
+    // Old builds read the flat fields, so a store route added beside them leaves those builds' preview untouched.
+    expect(parseLatest({ ios: { build: 21, url: TESTFLIGHT, store: { build: 30, url: APP_STORE } } })?.ios).toEqual({ store: { build: 30, url: APP_STORE }, preview: { build: 21, url: TESTFLIGHT } });
   });
 });
 
@@ -223,7 +300,7 @@ describe("Check for updates", () => {
   const answering =
     (body: unknown, ok = true): Get =>
     async () => ({ ok, json: async () => body });
-  const ios = { running: { platform: "ios", build: 20 } as const, source: "https://dandelist.knightaiav.com/latest.json" };
+  const ios = { running: { platform: "ios", build: 20, channel: "preview" } as const, source: "https://dandelist.knightaiav.com/latest.json" };
   const heard = () => {
     const offers: Offer[] = [];
     return { offers, stop: onManualOffer((o) => offers.push(o)) };
@@ -242,7 +319,7 @@ describe("Check for updates", () => {
   it("says this is the latest when nothing is newer, and hands the prompt nothing", async () => {
     const { offers, stop } = heard();
     try {
-      expect(await checkNow({ ...ios, running: { platform: "ios", build: 21 } }, answering(LATEST))).toBe("none");
+      expect(await checkNow({ ...ios, running: { platform: "ios", build: 21, channel: "preview" } }, answering(LATEST))).toBe("none");
       expect(offers).toEqual([]);
     } finally {
       stop();

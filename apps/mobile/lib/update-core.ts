@@ -7,17 +7,27 @@
  * One file says what is newest: latest.json, served with the web app from apps/mobile/public, so publishing it is a
  * web deploy and never an API release:
  *
- *   { "ios": { "build": 21, "url": "<TestFlight's public link now, the App Store later>" },
- *     "android": { "build": 14, "url": "<the APK>" },
+ *   { "ios": { "build": 21, "url": "<TestFlight's public link>",
+ *              "store": { "build": 20, "version": "1.4.0", "url": "https://apps.apple.com/app/id..." } },
+ *     "android": { "build": 14, "url": "<the APK>",
+ *                  "store": { "build": 12, "url": "https://play.google.com/store/apps/details?id=..." } },
  *     "web": { "version": "<written by scripts/deploy-web.mjs>" } }
  *
- * Raise a phone's build (and its url) only once that build can be installed from the url: a TestFlight build after
- * Apple's beta review, an APK once it is uploaded. scripts/deploy-web.mjs writes web.version, the commit the deployed
- * bundle was built from, which the bundle itself carries as EXPO_PUBLIC_WEB_VERSION.
+ * Each phone platform has two routes, and a build reads only its own (its channel, set at build time by
+ * EXPO_PUBLIC_UPDATE_CHANNEL; see update.native.ts). A preview build (TestFlight, the sideloaded APK) reads the
+ * preview route: today's flat build and url, or a nested "preview" object. A store build (App Store, Google Play)
+ * reads only "store", whose url must be its platform's official listing (apps.apple.com, play.google.com), so a
+ * retail install is never sent to TestFlight or a sideload because a preview build is higher. A missing channel
+ * counts as store. Builds already installed read the flat fields, so keep the preview there and add "store" beside it.
  *
- * A phone entry may also carry two optional fields. "version" is the name people see ("1.4.0"), and the prompt names
- * it. "minBuild" is the lowest build that may keep running without updating: a phone below it gets "Update required",
- * with no Later. Leave minBuild out unless the owner has authorized it for that release.
+ * Raise a route's build (and its url) only once that build can be installed from the url: a TestFlight build after
+ * Apple's beta review, an APK once it is uploaded, a store build once that store serves it to everyone. A store entry
+ * marked "staged" or "prerelease", or naming a version that isn't digits and dots, is not offered. scripts/deploy-web.mjs
+ * writes web.version, the commit the deployed bundle was built from, which the bundle carries as EXPO_PUBLIC_WEB_VERSION.
+ *
+ * An entry may also carry two optional fields. "version" is the name people see ("1.4.0"), and the prompt names it.
+ * "minBuild", honoured only in a "store" route, is the lowest build that may keep running without updating: a store
+ * build below it gets "Update required", with no Later. Leave minBuild out unless the owner has authorized it.
  *
  * A phone whose own build is lower than its platform's entry is offered the url; a web page whose bundle version
  * differs from web.version is offered a reload. The check runs once a visit: at launch, and when the app comes back
@@ -28,21 +38,35 @@
 
 export type Os = "ios" | "android";
 
-/** What runs here: a phone's build number, or the commit the web bundle was built from. */
-export type Running = { platform: Os; build: number } | { platform: "web"; version: string };
+/** Where a phone's build was installed from: the official store, or a preview (TestFlight, the sideloaded APK). */
+export type Channel = "store" | "preview";
+
+/** A build's channel from its build-time value: only "preview" is a preview. Anything else, or nothing, is the store. */
+export function channelOf(v: unknown): Channel {
+  return v === "preview" ? "preview" : "store";
+}
+
+/** What runs here: a phone's build number and channel, or the commit the web bundle was built from. */
+export type Running = { platform: Os; build: number; channel: Channel } | { platform: "web"; version: string };
 
 export interface StoreEntry {
   build: number;
   url: string;
   /** The version people see ("1.4.0"), when latest.json gives a valid one. */
   version?: string;
-  /** The lowest build that may keep running without updating, when latest.json gives a valid one. */
+  /** The lowest build that may keep running without updating: only ever in a store route, when valid. */
   minBuild?: number;
 }
 
+/** One phone platform's routes: the official store listing, and the preview (TestFlight or the APK). */
+export interface Routes {
+  store: StoreEntry | null;
+  preview: StoreEntry | null;
+}
+
 export interface Latest {
-  ios: StoreEntry | null;
-  android: StoreEntry | null;
+  ios: Routes;
+  android: Routes;
   web: { version: string } | null;
 }
 
@@ -86,37 +110,56 @@ export function versionName(v: unknown): string | null {
   return s.length <= VERSION_MAX && VERSION.test(s) ? s : null;
 }
 
-function storeEntry(v: unknown): StoreEntry | null {
-  if (!v || typeof v !== "object") return null;
-  const { build, url, version, minBuild } = v as Record<string, unknown>;
+/** The only links a store build may be offered: its platform's official listing, over https, with no port or login. */
+export const LISTING: Readonly<Record<Os, RegExp>> = {
+  ios: /^https:\/\/apps\.apple\.com(?:\/[^\s"'<>\\]*)?$/i,
+  android: /^https:\/\/play\.google\.com(?:\/[^\s"'<>\\]*)?$/i,
+};
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+/** A staged or prerelease marker: present with any value but false. */
+const marked = (v: unknown) => v !== undefined && v !== false;
+
+function routeEntry(v: unknown, route: Channel, os: Os): StoreEntry | null {
+  if (!isObject(v)) return null;
+  const { build, url, version, minBuild, staged, prerelease } = v;
   const b = buildNumber(build);
   if (b === null || typeof url !== "string" || !HTTPS.test(url.trim())) return null;
   const entry: StoreEntry = { build: b, url: url.trim() };
   const name = versionName(version);
+  if (route === "store") {
+    // Only a build that store already serves, at its official listing. A version like "1.5.0-beta" is a prerelease.
+    if (!LISTING[os].test(entry.url) || marked(staged) || marked(prerelease) || (version !== undefined && !name)) return null;
+    // A minimum above the entry's own build could never be met from its url, so it counts as no minimum.
+    const min = buildNumber(minBuild);
+    if (min !== null && min <= b) entry.minBuild = min;
+  }
   if (name) entry.version = name;
-  // A minimum above the entry's own build could never be met from its url, so it counts as no minimum.
-  const min = buildNumber(minBuild);
-  if (min !== null && min <= b) entry.minBuild = min;
   return entry;
+}
+
+/** A platform's routes. Today's flat entry is the preview, so builds already installed keep reading what they read. */
+function routes(v: unknown, os: Os): Routes {
+  if (!isObject(v)) return { store: null, preview: null };
+  return { store: routeEntry(v.store, "store", os), preview: routeEntry("preview" in v ? v.preview : v, "preview", os) };
 }
 
 /**
  * latest.json as data. An entry without a whole build and an https link is left out, and so is a web entry without a
  * version, so an empty url means that platform is never asked. An invalid version or minBuild is dropped on its own,
- * leaving the entry as it would be without it.
+ * leaving the entry as it would be without it, except in a store route, where an invalid version means a prerelease.
  */
 export function parseLatest(raw: unknown): Latest | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const o = raw as Record<string, unknown>;
-  const web = o.web && typeof o.web === "object" ? (o.web as Record<string, unknown>).version : undefined;
-  return { ios: storeEntry(o.ios), android: storeEntry(o.android), web: typeof web === "string" && web.trim() ? { version: web.trim() } : null };
+  if (!isObject(raw)) return null;
+  const web = isObject(raw.web) ? raw.web.version : undefined;
+  return { ios: routes(raw.ios, "ios"), android: routes(raw.android, "android"), web: typeof web === "string" && web.trim() ? { version: web.trim() } : null };
 }
 
 /**
- * The update to offer, if any. A phone is offered only a strictly higher build of its own platform, never an equal or
- * older one, and the update is required only while its build is below the entry's minBuild. The web is offered any
- * other version, because a reload can only fetch what is deployed, unless this tab already reloaded for that version
- * (`tried`) and still runs the old bundle.
+ * The update to offer, if any. A phone is offered only a strictly higher build from its own platform's route for its
+ * own channel, never an equal or older one: a store build never sees the preview route. The update is required only
+ * on a store build below the store route's minBuild. The web is offered any other version, because a reload can only
+ * fetch what is deployed, unless this tab already reloaded for that version (`tried`) and still runs the old bundle.
  */
 export function offerFor(running: Running, latest: Latest | null, tried: string | null = null): Offer | null {
   if (!latest) return null;
@@ -125,11 +168,12 @@ export function offerFor(running: Running, latest: Latest | null, tried: string 
     const target = `web:${v}`;
     return v && v !== running.version && target !== tried ? { kind: "reload", target } : null;
   }
-  const entry = latest[running.platform];
+  const channel = channelOf(running.channel);
+  const entry = latest[running.platform][channel];
   if (!entry || entry.build <= running.build) return null;
   const offer: StoreOffer = { kind: "store", url: entry.url, target: `${running.platform}:${entry.build}` };
   if (entry.version) offer.version = entry.version;
-  if (entry.minBuild !== undefined && running.build < entry.minBuild) offer.required = true;
+  if (channel === "store" && entry.minBuild !== undefined && running.build < entry.minBuild) offer.required = true;
   return offer;
 }
 

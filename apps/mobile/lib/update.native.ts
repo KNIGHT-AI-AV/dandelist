@@ -1,7 +1,7 @@
 import { requireOptionalNativeModule } from "expo";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { Linking, Platform } from "react-native";
-import { buildNumber, type Running, type Updater } from "./update-core";
+import { buildNumber, channelOf, type Running, type Updater } from "./update-core";
 
 export * from "./update-core";
 
@@ -21,16 +21,24 @@ function installedBuild(): number | null {
   return buildNumber(app?.nativeBuildVersion ?? (Platform.OS === "ios" ? Constants.platform?.ios?.buildNumber : null));
 }
 
+/**
+ * Where this binary is meant to be installed from, fixed when it is built: EXPO_PUBLIC_UPDATE_CHANNEL=preview for a
+ * TestFlight or sideloaded APK build (eas.json's "apk" profile sets it), anything else or nothing for an App Store or
+ * Google Play build. A store build reads only latest.json's store route, so it is never sent to TestFlight or an APK.
+ * Never submit a preview build for store review: build the store binary without the preview value.
+ */
+const CHANNEL = channelOf(process.env.EXPO_PUBLIC_UPDATE_CHANNEL);
+
 function running(): Running | null {
   // Development builds and Expo Go have their own build numbers; only release builds are asked.
   if (__DEV__ || Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return null;
   const os = Platform.OS;
   if (os !== "ios" && os !== "android") return null;
   const build = installedBuild();
-  return build === null ? null : { platform: os, build };
+  return build === null ? null : { platform: os, build, channel: CHANNEL };
 }
 
-/** Phones: their own build against their platform's entry, and the store link (TestFlight for now, or the APK). */
+/** Phones: their own build against their platform's route for their channel: the store listing, or TestFlight/the APK. */
 export const updater: Updater = {
   running: running(),
   source: `${WEB_URL}/latest.json`,
