@@ -119,7 +119,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
     return()=>clearInterval(timer);
   },[membership.checkedAt,busy,tasks.length,route,protection,help]);
   const dismiss=()=>{
-    const shown=display;setDisplay(null);setMessage(null);
+    const shown=display??(inline?{surface:"S4" as const}:null);setDisplay(null);setInline(null);setMessage(null);
     if(shown?.surface==="S17")resume();
     if(shown)void membership.record(shown.surface,"dismissed");
     if(route==="/membership")router.replace("/wishes");

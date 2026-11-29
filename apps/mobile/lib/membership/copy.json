@@ -125,6 +125,7 @@
   "trialFinalBanner": "This is the last day of your trial. It ends on {date}.",
   "keepChat": "Keep this conversation",
   "conciergeKept": "Your conversation stays. You can return when the allowance resets.",
+  "conciergeUnavailable": "I couldn't answer just now. Try again.",
   "previewFirst": "S1: first priced wish",
   "previewLast": "S3: last research",
   "previewSuccess": "S5: after success",

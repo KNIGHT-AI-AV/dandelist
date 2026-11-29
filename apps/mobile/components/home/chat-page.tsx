@@ -307,7 +307,7 @@ export function ChatPage() {
           if(late)clearTimeout(late);
           const blockedSession=session.current;
           const handled=await membershipRef.current.handle(e,{kind:"concierge",title:next.action.type==="message"?next.action.text:copy.concierge,resume:()=>{void (async()=>{if(blockedSession&&session.current!==blockedSession)await delivery.open(blockedSession,setSession);if(session.current!==blockedSession)return;queue.current.unshift(next);void pump();})();},free:()=>{},intent:{type:"concierge",action:next.action,sessionId:blockedSession,echo:next.echo}});
-          if(!handled)push({id:nextId(),kind:"agent",text:friendly(e,"I couldn't answer just now. Try again."),fresh:true});
+          if(!handled)push({id:nextId(),kind:"agent",text:friendly(e,copy.conciergeUnavailable),fresh:true});
         }else if (sid && lostConnection(e)) void delivery.recover(sid);
         else {
           haptic.error();

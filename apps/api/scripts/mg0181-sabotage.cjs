@@ -38,6 +38,7 @@ mobile('reminders-empty','apps/mobile/lib/reminders.ts','if(at.getTime()<reset&&
 mobile('reminders-null','apps/mobile/lib/reminders.ts','if(!membership)return false;','if(!membership)return true;','lib/reminders.test.ts','MG181 a missing membership');
 mobile('reminders-expiry','apps/mobile/lib/reminders.ts','if(end&&at.getTime()>=Date.parse(end))return false;','if(false&&end&&at.getTime()>=Date.parse(end))return false;','lib/reminders.test.ts','MG181 .*verified access exists');
 mobile('S4-compact',ui,'surface==="S4"&&seenLimit.current','false&&seenLimit.current',provider,'MG181 concierge limit');
+mobile('S4-free-close','apps/mobile/components/membership/limit-sheet.tsx','ui.dismiss();pending.free();','pending.free();',surface,'MG181 keeping a compact conversation');
 mobile('S4-transport','apps/mobile/lib/dream.ts','status:res.status,code:body?.code,resetAt:body?.resetAt','status:res.status,code:undefined,resetAt:undefined','lib/membership/remaining-wiring.test.ts','MG181 concierge preserves');
 mobile('S1-saved','apps/mobile/lib/adopt.ts','if (!alreadyHas(deps.have(), wish) && !(await deps.add(wish).then(() => true, () => false))) return;','if (!alreadyHas(deps.have(), wish)) await deps.add(wish).catch(()=>{});','lib/adopt-welcome.test.ts','MG181 first kept');
 mobile('reduced-motion','apps/mobile/components/membership/inline-surfaces.tsx','...(reduced?{}:','...(false?{}:',surface,'MG181 S5 uses');
