@@ -21,7 +21,8 @@ export async function admitMembership(deps:MembershipDeps,c:Context<{Variables:A
   if(!/^[a-zA-Z0-9_-]{8,100}$/.test(request))throw new MembershipError("invalid");
   const service=membershipService(deps),userId=c.get("userId");
   const token=randomUUID(),fingerprint=membershipFingerprint(kind,body);
-  const result=await service.admit(userId,kind,request,fingerprint,token);
+  const pickDay=kind==="pick"&&body&&typeof body==="object"&&"day" in body?String(body.day):undefined;
+  const result=await service.admit(userId,kind,request,fingerprint,token,pickDay);
   if(result==="admitted"){
     bindMembershipAdmission(deps.db,{userId,request,token,owned:true});
     return;

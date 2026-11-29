@@ -380,7 +380,7 @@ export function pickRoutes(deps: AgentDeps) {
     const wishes = (await db.query<{ name: string; kind: string }>("select name, kind from wishes where user_id = $1 order by created_at desc limit $2", [userId, WISHES_READ])).rows;
     if (!wishes.length) return c.json({ pick: null });
 
-    await admitMembership(deps,c,"pick",{utcDay:now.toISOString().slice(0,10)},`pick_${now.toISOString().slice(0,10)}`);
+    await admitMembership(deps,c,"pick",{day},`pick_${day}`);
 
     const id = await claim(userId, day, now);
     if (!id) {

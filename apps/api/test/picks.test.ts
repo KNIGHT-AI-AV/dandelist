@@ -125,13 +125,29 @@ async function enableMembership() {
   await db.exec("create table test_clock(at timestamptz); create function test_now() returns timestamptz language sql as $$select at from test_clock$$");
   await db.query("insert into test_clock values($1)", [clock.toISOString()]);
   await db.exec("alter table entitlement_hunts alter column admitted_at set default test_now()");
-  for (const file of ["032_entitlements.sql", "035_free_tier.sql", "036_spend_tier.sql"]) {
+  for (const file of ["032_entitlements.sql", "035_free_tier.sql", "036_spend_tier.sql", "040_pick_day.sql"]) {
     const sql = await readFile(new URL(`../sql/${file}`, import.meta.url), "utf8");
     for (const fn of sql.match(/create (?:or replace )?function[\s\S]*?\$\$;/g) ?? [])
       await db.exec(fn.replace("create function", "create or replace function").replaceAll("clock_timestamp()", "test_now()"));
   }
   entitlementsEnabled = true; rebuild();
 }
+
+it.each(["free", "member"])("client pick day admission charges each day for %s", async tier => {
+  const ada = await signIn(); await addWish(ada.token, "A summer on the lake"); await enableMembership();
+  if (tier === "member") await db.query("select entitlement_apply_event($1,'web','sub_days','evt_days','sub_days',$2,'active',$3,$4,false,null,null,null)",
+    [ada.id, "com.knightaiav.dandelist.premium.monthly", "2026-11-29T00:00:00Z", clock.toISOString()]);
+  const days = ["2026-10-28", "2026-10-29", "2026-10-30"];
+  const statuses = [];
+  for (const [i, day] of days.entries()) {
+    answers.push({ ...RIVA, title: ["A Leica camera", "A Kyoto visit", "A sailing course"][i] });
+    statuses.push((await call("POST", "/picks/today", ada.token, { day })).status);
+  }
+  expect(statuses).toEqual(tier === "free" ? [200, 429, 429] : [200, 200, 200]);
+  const rows = (await db.query<{request_id:string}>("select request_id from entitlement_hunts where user_id=$1 order by request_id", [ada.id])).rows;
+  expect(rows.map(r => r.request_id)).toEqual((tier === "free" ? days.slice(0,1) : days).map(day => `pick_${day}`));
+  expect((await call("POST", "/picks/today", ada.token, { day: days[0] })).status).toBe(200);
+});
 
 const call = async (method: string, path: string, token: string | null, body?: unknown) =>
   app.request(path, {
@@ -446,7 +462,7 @@ describe("today's pick", () => {
   it.each([false, true])("takes over a pick a request left unfinished (membership %s)", async flag => {
     if (flag) await enableMembership();
     const { token, id } = await signIn();
-    if (flag) await new EntitlementService(db, {enabled: true}).admit(id, "pick", "pick_2026-10-29", (await import("../src/membership")).membershipFingerprint("pick", {utcDay:"2026-10-29"}));
+    if (flag) await new EntitlementService(db, {enabled: true}).admit(id, "pick", "pick_2026-10-29", (await import("../src/membership")).membershipFingerprint("pick", {day:"2026-10-29"}));
     await addWish(token, "Riva boat");
     await db.query("insert into daily_picks (user_id, day, status, created_at, updated_at) values ($1, '2026-10-29', 'making', $2, $2)", [id, new Date(clock.getTime() - 60_000).toISOString()]);
     expect((await today(token)).body).toEqual({ pick: null, pending: true });
@@ -467,6 +483,7 @@ describe("today's pick", () => {
 });
 
 it("MG0177 weekly pick quota returns 429 and keeps the cached pick readable",async()=>{
+  await enableMembership();
   const ada=await signIn(),service=new EntitlementService(db,{enabled:true});await service.admit(ada.id,"pick","pick_quota_fixture","a".repeat(64));
   app=createApp({db,mailer:{sendCode:async()=>{}},jwtSecret:"test-secret-that-is-at-least-32-chars-long",codePepper:"test-pepper-16-chars",now:()=>clock,webOrigins:[],meta:{apiKey:"test",fetch:fakeMeta},webFetch:fakeWeb,archive:null,entitlementsEnabled:true});
   await call("POST","/wishes",ada.token,{name:"A boat",kind:"buy",upfrontCents:100});

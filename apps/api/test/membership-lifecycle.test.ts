@@ -44,7 +44,7 @@ beforeAll(async () => {
   pg = new PGlite(); db = { query: (q, p) => pg.query(q, p) as never, exec: q => pg.exec(q) }; await migrate(db);
   await db.exec("create table test_clock(at timestamptz);insert into test_clock values('2026-11-28T20:00Z');create function test_now() returns timestamptz language sql as $$select at from test_clock$$");
   // Move only this disposable database's clock. All admission/start/release/pool SQL remains production SQL.
-  for (const file of ["032_entitlements.sql", "035_free_tier.sql", "036_spend_tier.sql"]) {
+  for (const file of ["032_entitlements.sql", "035_free_tier.sql", "036_spend_tier.sql", "040_pick_day.sql"]) {
     const sql = await readFile(new URL(`../sql/${file}`, import.meta.url), "utf8");
     for (const fn of sql.match(/create (?:or replace )?function[\s\S]*?\$\$;/g) ?? [])
       await db.exec(fn.replace("create function", "create or replace function").replaceAll("clock_timestamp()", "test_now()"));
@@ -188,7 +188,7 @@ describe("F1 pre-dispatch refusals", () => {
 
 it.each([false, true])("a stale making pick recovers its unstarted admission (preparation failure %s)", async preparationFailure => {
   const key = "pick_2026-11-28";
-  await service.admit(userId, "pick", key, membershipFingerprint("pick", {utcDay:"2026-11-28"}), randomUUID());
+  await service.admit(userId, "pick", key, membershipFingerprint("pick", {day:"2026-11-28"}), randomUUID());
   await db.query("insert into daily_picks(user_id,day,status,attempts,created_at,updated_at)values($1,'2026-11-28','making',1,$2,$2)", [userId, new Date(clock.getTime()-3*60_000).toISOString()]);
   if (preparationFailure) setup.transport!.quote = () => { throw Error("Synthetic preparation error"); };
   await finish(await call("/picks/today", {day:"2026-11-28"}));
@@ -204,7 +204,7 @@ it.each([false, true])("a stale making pick recovers its unstarted admission (pr
 
 it("a duplicate pick cannot bind a different request that replaced its released admission", async () => {
   const key="pick_2026-11-28", original=randomUUID(), replacement=randomUUID();
-  await service.admit(userId,"pick",key,membershipFingerprint("pick",{utcDay:"2026-11-28"}),original);
+  await service.admit(userId,"pick",key,membershipFingerprint("pick",{day:"2026-11-28"}),original);
   const spy=vi.spyOn(db,"query").mockImplementation(async <T>(q:string,p?:unknown[])=>{
     if(q.startsWith("select admission_token from entitlement_hunts")) {
       await pg.query("select entitlement_release($1,$2,$3)",[userId,key,original]);
