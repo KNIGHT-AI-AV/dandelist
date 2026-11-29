@@ -6,7 +6,9 @@ import { usePageShown } from "../../components/home/pager";
 import type { PageId } from "../pager";
 
 /** Ring pages stay mounted offscreen and beneath detail modals; neither is a visible placement. */
-export function useMembershipPage(page:PageId){return usePageShown(page)===true&&usePathname()==="/wishes";}
+// Both hooks run on every render: a short-circuit here skipped usePathname whenever the page was hidden, which broke
+// React's hook order and blanked the app on the list-to-Settings switch (42c7fea web regression, 2026-11-29).
+export function useMembershipPage(page:PageId){const shown=usePageShown(page),pathname=usePathname();return shown===true&&pathname==="/wishes";}
 
 /** Keep only an acknowledged display, never an entitlement or a cached eligibility decision. */
 export function useSurface(surface:SurfaceId,{active=true,identity="",notBefore=0}:{active?:boolean;identity?:string;notBefore?:number}={}){
