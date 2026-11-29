@@ -4,6 +4,8 @@ const root=path.resolve(__dirname,'../../..'),logs=path.resolve(process.argv[2])
 const plants=[];
 const add=(name,file,from,to,test,selector)=>plants.push({name,file,from,to,app:'mobile',test,selector});
 add("R3-1-local-clear","apps/mobile/lib/membership/state.ts",'status:MembershipStatus=value?"valid":"unknown"','status:MembershipStatus=value?"valid":"off"',"components/home/reminders-membership.test.tsx","R3-1 local background");
+add("R3-2-lost-request","apps/mobile/components/home/reminders.tsx",'const plan=()=>{planning.current.requested=true;flush();};','const plan=()=>{if(!answer())return;planning.current.requested=true;flush();};',"components/home/reminders-membership.test.tsx","R3-2 .*unchanged fields");
+add("R3-2-offline-off","apps/mobile/components/home/reminders.tsx",'planning.current.definitive==="off"','planning.current.definitive==="valid"',"components/home/reminders-membership.test.tsx","R3-2 flag off");
 const chosen=plants.filter(p=>!process.argv[3]||new RegExp(process.argv[3]).test(p.name));if(!chosen.length)throw Error('No plants');
 const originals=new Map(chosen.map(p=>[p.file,fs.readFileSync(path.join(root,p.file))])),results=[];
 function run(p,suffix){const r=spawnSync(process.execPath,[path.join(root,'node_modules/vitest/vitest.mjs'),'run',p.test,'-t',p.selector,'--maxWorkers=1','--minWorkers=1','--cache=false'],{cwd:path.join(root,'apps',p.app),encoding:'utf8',env:{...process.env,NO_COLOR:'1'}});const output=(r.stdout||'')+(r.stderr||'');fs.writeFileSync(path.join(logs,`${p.name}-${suffix}.log`),output);return {status:r.status,nonempty:/[1-9]\d* passed/.test(output),assertion:/AssertionError/.test(output)};}
