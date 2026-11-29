@@ -135,6 +135,13 @@ export class StripeBilling {
   }
   private async apply(eventId: string, eventAt: number, sub: Subscription, override?: EntitlementState) {
     const mapping = (await this.db.query<{ user_id: string; deleting: boolean }>("select b.user_id,b.deleting from billing_customers b join users u on u.id=b.user_id where b.customer_id=$1", [id(sub.customer)])).rows[0];
+    // This Stripe account also sells other products. An expired/deleting customer map still binds Dandelist;
+    // so does a previously verified subscription (including the minimal post-deletion cancellation queue).
+    const lines = sub.items?.data;
+    const dandelistPrice = Array.isArray(lines) && lines.some(line => [this.settings.monthlyPrice, this.settings.yearlyPrice].includes(line.price?.id));
+    const known = !mapping && (await this.db.query(`select 1 from entitlement_purchases where platform='web' and external_key=$1
+      union all select 1 from billing_pending_cancellations where subscription_id=$1 limit 1`, [sub.id])).rows.length > 0;
+    if (!mapping && !known && !dandelistPrice && Array.isArray(lines) && !sub.items.has_more && lines.every(line => typeof line.price?.id === "string")) return false;
     const userId = mapping?.deleting ? undefined : mapping?.user_id;
     if (!/^sub_[a-z0-9_]+$/i.test(sub.id) || sub.items.has_more || sub.items.data.length !== 1) throw new Error("stripe_subscription_shape");
     const line = sub.items.data[0]!;

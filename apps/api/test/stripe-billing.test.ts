@@ -303,6 +303,38 @@ it("unknown events return 200 with no state or provider activity", async () => {
   expect((await postEvent(event("synthetic.unknown", {}))).status).toBe(200); expect(calls).toHaveLength(0);
   expect((await db.query("select * from entitlement_events")).rows).toHaveLength(0);
 });
+
+it.each(["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted", "invoice.paid", "invoice.payment_failed", "charge.refunded", "checkout.session.completed"])("F4 foreign %s is acknowledged with no writes or queue", async type => {
+  subscription.items.data[0]!.price.id = "price_other_product";
+  const writes = vi.spyOn(db, "query");
+  const object = type.startsWith("customer.subscription") ? subscription : type.startsWith("invoice") ? invoice() : type === "charge.refunded"
+    ? { customer: "cus_fixture", refunded: true, amount: 1000, amount_refunded: 1000, payment_intent: "pi_foreign" }
+    : { id: "cs_foreign", mode: "subscription", customer: "cus_fixture", subscription: "sub_fixture", client_reference_id: "foreign" };
+  expect((await postEvent(event(type, object))).status).toBe(200);
+  expect(writes.mock.calls.filter(([q]) => /\b(insert|update|delete|billing_apply_stripe_event)\b/i.test(q))).toEqual([]);
+  writes.mockRestore();
+  for (const table of ["entitlement_events", "entitlement_purchases", "entitlements", "billing_pending_cancellations", "billing_customers"]) expect((await db.query(`select * from ${table}`)).rows).toEqual([]);
+  expect(calls.every(c => c.method === "GET")).toBe(true);
+});
+it.each(["live", "deleting", "historical"])("F4 %s Dandelist customer with foreign price still fails loudly", async state => {
+  await mapped();
+  if (state === "deleting") await db.query("update billing_customers set deleting=true where user_id=$1", [a]);
+  if (state === "historical") await purchased("web", "expired");
+  subscription.items.data[0]!.price.id = "price_other_product";
+  expect((await postEvent(event("customer.subscription.updated"))).status).toBe(400);
+});
+it.each(["quantity", "shape"])("F4 mapped Dandelist %s anomaly still fails loudly", async anomaly => {
+  await mapped();
+  if (anomaly === "quantity") subscription.items.data[0]!.quantity = 2;
+  else subscription.items.data.push(structuredClone(subscription.items.data[0]!));
+  expect((await postEvent(event("customer.subscription.updated"))).status).toBe(400);
+});
+it.each(["purchase", "deletion_queue"])("F4 known %s with lost mapping remains Dandelist-bound", async history => {
+  if (history === "purchase") await purchased("web", "expired");
+  else await db.query("insert into billing_pending_cancellations values('sub_fixture')");
+  subscription.items.data[0]!.price.id = "price_other_product";
+  expect((await postEvent(event("customer.subscription.updated"))).status).toBe(400);
+});
 it("full refund remains revoked through ordinary updates of the refunded period, with recovery only for a new paid period", async () => {
   await mapped(); await postEvent(event("customer.subscription.created"));
   await postEvent(event("charge.refunded", { id: "ch_fixture", customer: "cus_fixture", payment_intent: "pi_fixture", refunded: true, amount: 999, amount_refunded: 999 }, instant + 1));
