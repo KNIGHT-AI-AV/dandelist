@@ -82,7 +82,7 @@ describe("today's pick on the list", () => {
 
 it("R3-3 past photo is the latest actual past pick for only the current sign-in",()=>{
   const owner={account:"teaser-owner",at:101};
-  for(const [id,day] of [["teaser-old","2026-11-25"],["teaser-recent","2026-11-27"],["teaser-today","2026-11-28"],["teaser-future","2026-11-29"]])rememberPick({...pick,id:id!,day:day!,photo:{url:id!}},owner);
+  for(const [id,day] of [["teaser-old","2026-11-25"],["teaser-recent","2026-11-27"],["teaser-today","2026-11-28"],["teaser-future","2026-11-29"]])rememberPick({...pick,id:id!,day:day!,photo:{url:id!,source:"synthetic local fixture"}},owner);
   expect(pastPickPhoto(owner,"2026-11-28")).toBe("teaser-recent");
   expect(pastPickPhoto({...owner,at:102},"2026-11-28")).toBeUndefined();expect(pastPickPhoto(null,"2026-11-28")).toBeUndefined();
 });

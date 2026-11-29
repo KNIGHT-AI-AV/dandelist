@@ -1,4 +1,5 @@
 import { expect,it } from "vitest";
+import { URL } from "node:url";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import type { Wish } from "../wishes";

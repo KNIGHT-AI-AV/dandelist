@@ -45,7 +45,7 @@ it.each(["free","trial","member"] as const)("R3-1 local background clear after a
 
 function WithLifecycle(){
   const snapshot=useMembership({lifetime:true});
-  return createElement(MembershipContext.Provider,{value:snapshot as UI},createElement(Reminders));
+  return createElement(MembershipContext.Provider,{value:snapshot as unknown as UI},createElement(Reminders));
 }
 const emit=async(state:string)=>{await act(async()=>{for(const listener of h.listeners)listener(state);});};
 async function start(value:Membership|null){
@@ -62,7 +62,7 @@ it.each(["404","offline"])("R3-2 flag off foreground waits for %s then replaces 
   await emit("active");expect(h.replace).not.toHaveBeenCalled();
   await act(async()=>{if(result==="404")resolve(new Response(null,{status:404}));else reject(Error("synthetic offline"));});
   expect(h.replace).toHaveBeenCalledOnce();expect(h.replace.mock.calls[0]![0]).toEqual(legacyPlan(inputs()));
-  h.replace.mockClear();await act(async()=>vi.advanceTimersByTimeAsync(120000));expect(h.replace).not.toHaveBeenCalled();
+  h.replace.mockClear();await act(async()=>{await vi.advanceTimersByTimeAsync(120000);});expect(h.replace).not.toHaveBeenCalled();
 });
 it.each(["free","trial","member"] as const)("R3-2 %s foreground with unchanged fields replaces exactly once after valid 200",async tier=>{
   const value=membership(tier);await start(value);await emit("background");expect(h.replace).not.toHaveBeenCalled();
