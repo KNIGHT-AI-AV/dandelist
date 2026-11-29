@@ -78,8 +78,8 @@ add('B-trial-G7','apps/api/src/billing/routes.ts','if (options.membership && !op
 add('B-trial-flag-off','apps/api/src/billing/routes.ts','if (options.membership && !options.available?.())','if (!options.available?.())','api','test/billing-routes.test.ts','starts one fixed web');
 
 mobile('R2-config','apps/mobile/metro.config.js','process.env.DANDELIST_LOCAL_JUNCTIONS === "1"','true','lib/membership/production.test.tsx','R2 default Metro');
-mobile('R2-sheet-width',frame,'Platform.OS==="web"?560:layout.column','Platform.OS==="web"?960:layout.column',surfaceTests,'R2 desktop web sheets');
-mobile('R2-card-width','apps/mobile/components/membership/member-card.tsx','maxWidth:420','maxWidth:960',surfaceTests,'R2 .*identity card');
+mobile('R2-sheet-width',frame,'560/zoom()','560',surfaceTests,'R2 desktop web sheets');
+mobile('R2-card-width','apps/mobile/components/membership/member-card.tsx','maxWidth:420/scale','maxWidth:420',surfaceTests,'R2 identity and welcome trace');
 mobile('R2-welcome-footer','apps/mobile/components/membership/member-welcome.tsx','welcome footer="none"','welcome footer="sales"',surfaceTests,'R2 S17');
 mobile('R2-return-footer','apps/mobile/components/membership/return-status.tsx','footer="none"','footer="sales"',surfaceTests,'R2 return confirmed');
 mobile('R2-return-body','apps/mobile/components/membership/return-status.tsx','state==="confirmed"?copy.returnConfirmedBody','state==="confirmed"?copy.returnBody',surfaceTests,'R2 return confirmed');

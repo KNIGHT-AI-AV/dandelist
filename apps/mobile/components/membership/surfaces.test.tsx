@@ -5,9 +5,10 @@ import { THEMES,type,THEME_ORDER } from "../../lib/palette";
 import type { Membership } from "../../lib/membership/state";
 import { copy,localDate } from "../../lib/membership/words";
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
-const h=vi.hoisted(()=>({platform:"web",reduced:false,fontScale:1,theme:"emerald",ui:{value:null as Membership|null,inline:null as unknown,open:vi.fn(),portal:vi.fn()},close:vi.fn(),buy:vi.fn(),portal:vi.fn(),next:vi.fn()}));
+const h=vi.hoisted(()=>({platform:"web",zoom:1,reduced:false,fontScale:1,theme:"emerald",ui:{value:null as Membership|null,inline:null as unknown,open:vi.fn(),portal:vi.fn()},close:vi.fn(),buy:vi.fn(),portal:vi.fn(),next:vi.fn()}));
 vi.mock("react-native",()=>({Platform:{get OS(){return h.platform;}},useWindowDimensions:()=>({fontScale:h.fontScale,height:844}),Text:"Text",View:"View",Pressable:"Pressable",ScrollView:"ScrollView",Modal:"Modal",StyleSheet:{absoluteFill:{},flatten:(s:unknown)=>s},Animated:{View:"AnimatedView",Value:class{constructor(public value:number){}setValue(n:number){this.value=n;}interpolate(v:{outputRange:number[]}){return v.outputRange.at(-1);}},timing:()=>({start(){},stop(){}}),spring:()=>({start(){},stop(){}})}}));
 vi.mock("expo-blur",()=>({BlurView:"BlurView"}));
+vi.mock("../../lib/viewport",()=>({zoom:()=>h.zoom}));
 vi.mock("expo-router",()=>({router:{push:vi.fn()}}));
 vi.mock("../../lib/motion",()=>({ease:{sheet:{}},spring:{settle:{},snap:{}},step:{staggerMs:50},haptic:{success:vi.fn(),select:vi.fn()},native:false,useReducedMotion:()=>h.reduced,usePress:()=>({scale:1})}));
 vi.mock("../../lib/theme",async()=>{const tokens=await import("../../lib/palette");return {...tokens,usePalette:()=>tokens.THEMES[h.theme as keyof typeof tokens.THEMES].palette};});
@@ -29,7 +30,7 @@ const render=async(node:ReturnType<typeof createElement>)=>act(async()=>{root=cr
 const text=()=>JSON.stringify(root.toJSON());
 const sheet=async(m=base(),surface:"S4"|"S8"|"S17"="S8")=>render(createElement(MembershipSheet,{membership:m,display:{surface,...(surface==="S4"?{pending:{kind:"hunt" as const,title:copy.previewWish,resume:h.next,free:h.next}}:{})},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));
 const buttons=()=>root.root.findAll(n=>n.type==="Button" as never);
-beforeEach(()=>{h.platform="web";h.reduced=false;h.fontScale=1;h.theme="emerald";h.ui.value=null;h.ui.inline=null;vi.clearAllMocks();});
+beforeEach(()=>{h.platform="web";h.zoom=1;h.reduced=false;h.fontScale=1;h.theme="emerald";h.ui.value=null;h.ui.inline=null;vi.clearAllMocks();});
 afterEach(async()=>{if(root)await act(async()=>root.unmount());});
 it("G6 rendered paywall has close first, Not now, free path, Terms, Privacy, equal plans and no toggle",async()=>{
   await sheet();
@@ -78,9 +79,9 @@ it.each(THEME_ORDER)("%s rendered text uses the membership palette",async theme=
 it.each(["waiting","confirmed","timeout"] as const)("return %s keeps close first and offers calm retry only on timeout",async state=>{await render(createElement(ReturnStatus,{state,onClose:h.close,onRetry:h.next}));expect(root.root.findAll(n=>n.type==="Pressable" as never)[0]!.props.testID).toBe("membership-close");expect(buttons().some(n=>n.props.label===copy.retry)).toBe(state==="timeout");});
 it("S17 acknowledges membership and continues the action",async()=>{await sheet({...base(),tier:"member",state:"active"},"S17");expect(text()).toContain(copy.welcomeTitle);expect(text()).not.toMatch(/\$|Choose yearly/);await act(async()=>buttons().find(n=>n.props.label===copy.continue)!.props.onPress());expect(h.next).toHaveBeenCalledTimes(1);});
 it("S17 close uses dismissal rather than the Continue event",async()=>{await sheet({...base(),tier:"member",state:"active"},"S17");await act(async()=>root.root.findByProps({testID:"membership-close"}).props.onPress());expect(h.close).toHaveBeenCalledTimes(1);expect(h.next).not.toHaveBeenCalled();});
-it("R2 desktop web sheets have a centered 560 px cap",async()=>{
-  await sheet();const style=root.root.findByProps({testID:"membership-frame"}).props.style;
-  expect(style).toMatchObject({width:"100%",maxWidth:560,alignSelf:"center"});
+it.each([1,1.42,1.67,1.75])("R2 desktop web sheets have a centered 560 px cap at page zoom %s",async scale=>{
+  h.zoom=scale;await sheet();const style=root.root.findByProps({testID:"membership-frame"}).props.style;
+  expect(style).toMatchObject({width:"100%",maxWidth:560/scale,alignSelf:"center"});expect(style.maxWidth*scale).toBeCloseTo(560);
 });
 it.each(["free","trial","member"] as const)("R2 %s identity card has a centered 420 px cap and grows for Dynamic Type",async tier=>{
   const membership={...base(),tier};await render(createElement(MemberCardView,{membership}));
@@ -128,4 +129,10 @@ it.each([["hunt",8,10,"8 of 10 researched wishes left"],["concierge",52,60,"52 o
 it("R2 staff allowance with a null cap remains visible",async()=>{
   const membership=base();membership.allowances.hunt={used:0,left:null,cap:null,resetAt:"2026-12-01T00:00:00Z"};
   await render(createElement(AllowanceMeterView,{membership}));expect(text()).toContain("researched wishes: staff allowance");
+});
+it.each([1.42,1.67,1.75])("R2 identity and welcome trace caps compensate for page zoom %s",async scale=>{
+  h.zoom=scale;await sheet({...base(),tier:"member",state:"active"},"S17");
+  const card=root.root.findByProps({testID:"member-identity-card"}).props.style;
+  expect(card.maxWidth*scale).toBeCloseTo(420);expect(card.minHeight*scale).toBeCloseTo(200);
+  expect(root.root.findByProps({testID:"member-welcome-trace"}).parent!.props.style.maxWidth*scale).toBeCloseTo(420);
 });

@@ -3,6 +3,7 @@ import { Animated,Platform,Pressable,ScrollView,Text,View,useWindowDimensions,ty
 import { ease,native,spring,useReducedMotion } from "../../lib/motion";
 import { fonts,layout,radius,type,usePalette } from "../../lib/theme";
 import { copy } from "../../lib/membership/words";
+import { zoom } from "../../lib/viewport";
 import { Icon,QuietButton } from "../lux";
 export const SheetFocus=createContext(false);
 
@@ -16,7 +17,7 @@ export function Frame({children,onClose,welcome=false,compact=false,footer="clos
   const {height}=useWindowDimensions();
   useEffect(()=>{if(focus&&Platform.OS==="web")close.current?.focus();},[focus]);
   const body=<Motion welcome={welcome}><View style={{paddingHorizontal:24,paddingBottom:24,gap:16}}>{children}{footer==="sales"?<><QuietButton label={copy.notNow} onPress={onClose}/><Text style={[type.footnote,{color:p.membershipMuted}]}>{copy.freePath}</Text></>:footer==="close"?<QuietButton label={copy.dismiss} onPress={onClose}/>:null}</View></Motion>;
-  return <View testID="membership-frame" style={{width:"100%",maxWidth:Platform.OS==="web"?560:layout.column,maxHeight:focus?(compact?height*0.65:height-32):undefined,backgroundColor:p.membershipBg,borderRadius:radius.sheet,borderWidth:1,borderColor:p.hair,overflow:"hidden",alignSelf:"center"}}>
+  return <View testID="membership-frame" style={{width:"100%",maxWidth:Platform.OS==="web"?560/zoom():layout.column,maxHeight:focus?(compact?height*0.65:height-32):undefined,backgroundColor:p.membershipBg,borderRadius:radius.sheet,borderWidth:1,borderColor:p.hair,overflow:"hidden",alignSelf:"center"}}>
     {/* First in source, focus and screen-reader order. Never waits for the entrance animation. */}
     <Pressable ref={close} testID="membership-close" accessibilityRole="button" accessibilityLabel={copy.close} onPress={onClose} style={{minHeight:layout.control.icon,minWidth:layout.control.icon,alignSelf:"flex-start",alignItems:"center",justifyContent:"center",marginLeft:12,marginTop:12}}><Icon name="close" color={p.membershipInk}/></Pressable>
     {focus?<ScrollView keyboardShouldPersistTaps="handled" style={{flexShrink:1}}>{body}</ScrollView>:body}
