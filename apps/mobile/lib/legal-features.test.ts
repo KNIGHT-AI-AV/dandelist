@@ -33,6 +33,7 @@ const continuity=()=>{
   expect(h.documents?.[1]?.sections).toContainEqual({id:"chat-continuity-terms",heading:copy.legal.termsHeading,body:copy.legal.termsBody});
   expect(JSON.stringify(root?.toJSON())).toContain(copy.legal.privacyHeading);
   expect(h.documents?.[0]?.sections.slice(0,PRIVACY.length)).toEqual(PRIVACY);
+  expect(h.documents?.[1]?.updated).toBe(TERMS_UPDATED);
 };
 it("server on shows the continuity sections in the legal page without a client flag",async()=>{request.mockResolvedValueOnce(Response.json({chatContinuity:true}));await mount();continuity();});
 it("server off shows today's text and dates exactly",async()=>{await mount();today();});

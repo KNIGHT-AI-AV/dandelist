@@ -7,6 +7,6 @@ import copy from "./copy.json";
 export function legalDocuments(historyEnabled=DRAFT_FEATURES.MODEL_HISTORY_ENABLED):LegalDocument[]{
   return [
     {id:"privacy",title:"Privacy",updated:PRIVACY_UPDATED,sections:historyEnabled?[...PRIVACY,{id:"chat-continuity",heading:copy.legal.privacyHeading,body:[CHAT_CONTINUITY_PRIVACY,...copy.legal.privacyBody.slice(1)]}]:PRIVACY},
-    {id:"terms",title:"Terms",updated:historyEnabled?copy.legal.updated:TERMS_UPDATED,sections:historyEnabled?[...TERMS,{id:"chat-continuity-terms",heading:copy.legal.termsHeading,body:copy.legal.termsBody}]:TERMS},
+    {id:"terms",title:"Terms",updated:TERMS_UPDATED,sections:historyEnabled?[...TERMS,{id:"chat-continuity-terms",heading:copy.legal.termsHeading,body:copy.legal.termsBody}]:TERMS},
   ];
 }
