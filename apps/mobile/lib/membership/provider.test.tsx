@@ -44,7 +44,7 @@ beforeEach(()=>{
     throw Error("unexpected local request");
   });
 });
-afterEach(async()=>{await act(async()=>root?.unmount());root=null;vi.useRealTimers();});
+afterEach(async()=>{await act(async()=>root?.unmount());root=null;vi.useRealTimers();vi.unstubAllGlobals();});
 it.each(["composer","research","settings","chrome","membership","return"])("200 gate suppresses every connected %s entry on 404",async _place=>{h.status=404;await mount();expect(ui.value).toBeNull();await act(async()=>{expect(await ui.open()).toBe(false);});expect(sheets()).toHaveLength(0);expect(h.api.mock.calls.filter(([p])=>String(p).includes("billing"))).toHaveLength(0);});
 it.each(["required","checking","failed","none"])("consent %s performs no membership, event or billing work",async consent=>{h.consent=consent;await mount();expect(ui.value).toBeNull();expect(h.api).not.toHaveBeenCalled();});
 it("signed out has no new surface or network work",async()=>{h.owner=null;await mount();expect(ui.value).toBeNull();expect(h.api).not.toHaveBeenCalled();});
@@ -125,5 +125,13 @@ it("MG181 a sheet revokes an acknowledged S5 so it cannot return after dismiss",
 it.each(["retake","concierge","pick"] as const)("MG181 member mark opening focuses %s after acknowledgement",async kind=>{h.route="/membership";h.value={...base(),surfaces:["S6","S8"]};await mount();await act(async()=>expect(await ui.open("S6",undefined,kind)).toBe(true));expect(sheets()[0]!.props.display).toMatchObject({surface:"S6",focus:kind});expect(events()).toContainEqual({surface:"S6",action:"opened"});});
 it.each(["S11","S15"] as const)("MG181 deliberate %s works before the automatic window with an opened acknowledgement",async id=>{h.route="/membership";h.value={...fixture(id),surfaces:[]};await mount();await act(async()=>expect(await ui.open(id)).toBe(true));expect(sheets()[0]!.props.display.surface).toBe(id);expect(events()).toContainEqual({surface:id,action:"opened"});});
 it.each(["ios","android"] as const)("MG181 S15 %s billing cannot lead to a web plan change",async platform=>{h.route="/membership";h.value=fixture("S15");h.value.billing!.platform=platform;await mount();expect(ui.permits?.("S15",true)).toBe(false);await act(async()=>{expect(await ui.open("S15")).toBe(false);});expect(events()).toHaveLength(0);});
+it("MG181 web typing in ordinary fields suppresses every new surface and releases after blur",async()=>{
+  const listeners=new Map<string,()=>void>(),doc={activeElement:null as {matches(s:string):boolean}|null,addEventListener:(name:string,fn:()=>void)=>listeners.set(name,fn),removeEventListener:(name:string)=>listeners.delete(name)};
+  vi.stubGlobal("document",doc);h.route="/membership";h.probe="S3";h.value=fixture("S3");h.consume=true;await mount();expect(probeVisible).toBe(true);
+  await act(async()=>{doc.activeElement={matches:s=>s.includes("textarea")};listeners.get("focusin")!();});expect(probeVisible).toBe(false);
+  await act(async()=>{listeners.get("focusout")!();});expect(probeVisible).toBe(false);
+  await act(async()=>{doc.activeElement=null;listeners.get("focusout")!();});expect(probeVisible).toBe(true);expect(events().filter(e=>e.action==="shown")).toHaveLength(1);
+});
+it("MG181 an already focused ordinary text field prevents automatic invitations on mount",async()=>{const listeners=new Map<string,()=>void>();vi.stubGlobal("document",{activeElement:{matches:(s:string)=>s.includes("textarea")},addEventListener:(name:string,fn:()=>void)=>listeners.set(name,fn),removeEventListener:(name:string)=>listeners.delete(name)});h.route="/wishes";h.value=fixture("S7");await mount();expect(sheets()).toHaveLength(0);expect(events()).toHaveLength(0);});
 it("MG181 concierge limit uses an acknowledged compact form on the second attempt",async()=>{h.route="/membership";await mount();const action={...pending(),kind:"concierge" as const};await act(async()=>{await ui.open("S4",action);});expect(sheets()[0]!.props.display.pending.kind).toBe("concierge");await act(async()=>ui.dismiss());await act(async()=>{await ui.open("S4",action);});expect(ui.inline?.kind).toBe("concierge");expect(sheets()).toHaveLength(0);expect(events().filter(e=>e.surface==="S4"&&e.action==="opened")).toHaveLength(2);await act(async()=>ui.dismiss());expect(ui.inline).toBeNull();expect(events().filter(e=>e.surface==="S4"&&e.action==="dismissed")).toHaveLength(2);});
 

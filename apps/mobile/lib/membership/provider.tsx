@@ -43,6 +43,20 @@ export function MembershipProvider({children}:{children:ReactNode}){
   const current=()=>latest.current.owner&&currentSignIn()===latest.current.session?latest.current.membership.read():{value:null,checkedAt:0};
   const begin=useMemo(()=>(kind:Suppression)=>{const release=schedule.begin(kind);tick(n=>n+1);return()=>{release();tick(n=>n+1);};},[schedule]);
   const protect=useMemo(()=>()=>{protectedCount.current++;setProtection(protectedCount.current);let active=true;return()=>{if(active){active=false;protectedCount.current--;setProtection(protectedCount.current);}};},[]);
+  useEffect(()=>{
+    if(Platform.OS!=="web"||!owner||typeof document==="undefined")return;
+    const doc=document;let release:(()=>void)|null=null,live=true;
+    const update=()=>{
+      if(!live)return;
+      const el=doc.activeElement;
+      const typing=!!el?.matches('textarea,input:not([type]),input[type="text"],input[type="search"],input[type="email"],input[type="tel"],input[type="url"],input[type="password"],input[type="number"],[contenteditable]:not([contenteditable="false"]),[role="textbox"]')&&!el.matches('[readonly],[disabled]');
+      if(typing&&!release)release=begin("typing");
+      if(!typing&&release){release();release=null;}
+    };
+    const afterFocus=()=>queueMicrotask(update);
+    doc.addEventListener("focusin",update,true);doc.addEventListener("focusout",afterFocus,true);update();
+    return()=>{live=false;doc.removeEventListener("focusin",update,true);doc.removeEventListener("focusout",afterFocus,true);release?.();};
+  },[owner,begin]);
   useEffect(()=>{setDisplay(null);setInline(null);setMessage(null);pending.current=null;welcome.current=false;seenLimit.current=false;automaticSeen.current.clear();automaticAttempt.current.clear();},[owner,session]);
   useEffect(()=>{if(owner)void membership.refresh();},[route]);
   useEffect(()=>tasks.length?begin("hunt"):undefined,[tasks.length,begin]);

@@ -12,6 +12,7 @@ mobile('G1-protected','apps/mobile/lib/membership/schedule.ts','if(/(?:^|\\/)','
 mobile('G2-members',gate,'if(m.tier!=="free"&&','if(false&&m.tier!=="free"&&',provider,'MG181 G2 never sells');
 for(const kind of ['hunt','typing','reveal','welcome','concierge','purchase','restore'])mobile(`G3-${kind}`,'apps/mobile/lib/membership/schedule.ts','const token=Symbol(kind);',`if(kind==="${kind}")return ()=>{};const token=Symbol(kind);`,'lib/membership/schedule.test.ts',`G3 suppresses ${kind}`);
 mobile('G3-inline',ui,'return permitted()&&Date.now()','return true&&Date.now()',provider,'MG181 .*suppresses during typing');
+mobile('G3-web-fields',ui,'if(typing&&!release)release=begin("typing");','if(typing&&!release)release=()=>{};',provider,'MG181 web typing in ordinary fields');
 mobile('G3-settle','apps/mobile/lib/membership/schedule.ts','this.clock()+2000','this.clock()','lib/membership/schedule.test.ts','G3 reveal settles');
 mobile('G6-close','apps/mobile/components/membership/frame.tsx','{/* First in source','<QuietButton label={copy.notNow} onPress={onClose}/>{/* First in source',surface,'MG181 .*reuses the sales footer');
 mobile('G6-not-now','apps/mobile/components/membership/frame.tsx','label={copy.notNow}','label={copy.dismiss}',surface,'MG181 .*reuses the sales footer');
