@@ -5,7 +5,7 @@ import { STRIPE_VERSION, StripeError, type StripeTransport, verifyStripeSignatur
 
 export type WebPlan = "monthly" | "yearly";
 export const BILLING_TERMS_VERSION = "dandelist-membership-2026-11-28";
-export interface StripeSettings { monthlyPrice: string; yearlyPrice: string; webOrigin: string; webhookSecret: string }
+export interface StripeSettings { monthlyPrice: string; yearlyPrice: string; portalConfiguration: string; webOrigin: string; webhookSecret: string }
 interface Price { id: string; active: boolean; currency: string; unit_amount: number; recurring?: { interval: string; interval_count: number }; type: string }
 interface Subscription {
   id: string; customer: string | { id: string }; status: string; cancel_at_period_end: boolean; ended_at?: number | null;
@@ -126,7 +126,7 @@ export class StripeBilling {
     this.on();
     const customer = (await this.db.query<{ customer_id: string }>("select customer_id from billing_customers where user_id=$1 and not deleting", [userId])).rows[0]?.customer_id;
     if (!customer) throw new BillingRefusal("no_customer");
-    const session = await this.transport.request<{ url: string }>("POST", "/v1/billing_portal/sessions", { customer, return_url: `${this.settings.webOrigin}/membership/return` });
+    const session = await this.transport.request<{ url: string }>("POST", "/v1/billing_portal/sessions", { customer, return_url: `${this.settings.webOrigin}/membership/return`, configuration: this.settings.portalConfiguration });
     return { url: session.url };
   }
   private async subscription(subId: string) {

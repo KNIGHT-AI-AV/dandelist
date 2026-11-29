@@ -26,6 +26,7 @@ const schema = z.object({
   STRIPE_WEBHOOK_SECRET: optional,
   STRIPE_MONTHLY_PRICE_ID: optional,
   STRIPE_YEARLY_PRICE_ID: optional,
+  STRIPE_PORTAL_CONFIGURATION_ID: optional,
   BILLING_WEB_ORIGIN: optional,
   BILLING_INTERNAL_TOKEN: optional,
   BILLING_APPLE_BUNDLE_ID: optional,
@@ -84,11 +85,12 @@ export function readEnv(source: Record<string, string | undefined> = process.env
     throw new Error("Billing sandbox transport is development-only");
   }
   if (env.ENTITLEMENTS_ENABLED) {
-    const stripe = [env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET, env.STRIPE_MONTHLY_PRICE_ID, env.STRIPE_YEARLY_PRICE_ID, env.BILLING_WEB_ORIGIN];
+    const stripe = [env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET, env.STRIPE_MONTHLY_PRICE_ID, env.STRIPE_YEARLY_PRICE_ID, env.STRIPE_PORTAL_CONFIGURATION_ID, env.BILLING_WEB_ORIGIN];
     if ((production || stripe.some(Boolean)) && !stripe.every(Boolean)) throw new Error("Stripe settings required with membership enabled");
     if (stripe.every(Boolean)) {
       if (!/^rk_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_SECRET_KEY!) || !/^whsec_[a-zA-Z0-9]+$/.test(env.STRIPE_WEBHOOK_SECRET!) ||
-        !/^price_[a-zA-Z0-9]+$/.test(env.STRIPE_MONTHLY_PRICE_ID!) || !/^price_[a-zA-Z0-9]+$/.test(env.STRIPE_YEARLY_PRICE_ID!) || env.STRIPE_MONTHLY_PRICE_ID === env.STRIPE_YEARLY_PRICE_ID) throw new Error("Invalid Stripe billing configuration");
+        !/^price_[a-zA-Z0-9]+$/.test(env.STRIPE_MONTHLY_PRICE_ID!) || !/^price_[a-zA-Z0-9]+$/.test(env.STRIPE_YEARLY_PRICE_ID!) ||
+        !/^bpc_[a-zA-Z0-9]+$/.test(env.STRIPE_PORTAL_CONFIGURATION_ID!) || env.STRIPE_MONTHLY_PRICE_ID === env.STRIPE_YEARLY_PRICE_ID) throw new Error("Invalid Stripe billing configuration");
       const origin = new URL(env.BILLING_WEB_ORIGIN!);
       if (origin.origin !== env.BILLING_WEB_ORIGIN || origin.username || origin.password || (origin.protocol !== "https:" && (production || origin.protocol !== "http:" || origin.hostname !== "localhost"))) throw new Error("Invalid billing web origin");
     }

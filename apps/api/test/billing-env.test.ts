@@ -13,7 +13,7 @@ it("only explicit development opt-in mounts the sandbox transport", () => {
   expect(readEnv({ ...fixture, BILLING_SANDBOX_ENABLED: "1" }).BILLING_SANDBOX_ENABLED).toBe(true);
   expect(readEnv({ ...fixture, BILLING_SANDBOX_ENABLED: "0" }).BILLING_SANDBOX_ENABLED).toBe(false);
 });
-const stripe = { STRIPE_SECRET_KEY: "rk_test_synthetic", STRIPE_WEBHOOK_SECRET: "whsec_synthetic", STRIPE_MONTHLY_PRICE_ID: "price_month", STRIPE_YEARLY_PRICE_ID: "price_year", BILLING_WEB_ORIGIN: "https://web.fixture.invalid" };
+const stripe = { STRIPE_SECRET_KEY: "rk_test_synthetic", STRIPE_WEBHOOK_SECRET: "whsec_synthetic", STRIPE_MONTHLY_PRICE_ID: "price_month", STRIPE_YEARLY_PRICE_ID: "price_year", STRIPE_PORTAL_CONFIGURATION_ID: "bpc_dandelist", BILLING_WEB_ORIGIN: "https://web.fixture.invalid" };
 it.each(Object.keys(stripe))("membership production fails closed without %s", key => {
   const source: Record<string, string | undefined> = { ...fixture, ...stripe, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1" }; delete source[key];
   expect(() => readEnv(source)).toThrow("Stripe settings required");
@@ -22,16 +22,21 @@ it("membership production starts with complete Stripe settings and no store sett
   const env = readEnv({ ...fixture, ...stripe, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1" });
   expect(env.ENTITLEMENTS_ENABLED).toBe(true);
   const configured = configureBilling(env, { query: async () => { throw Error("startup DB forbidden"); }, exec: async () => {} }, { sendCode: async () => {} });
-  expect(configured.billing?.stripe).toBeDefined(); expect(configured.billing?.apple).toBe(false); expect(configured.billing?.google).toBe(false);
+  expect(configured.billing?.stripe?.settings.portalConfiguration).toBe(stripe.STRIPE_PORTAL_CONFIGURATION_ID);
+  expect(configured.billing?.apple).toBe(false); expect(configured.billing?.google).toBe(false);
 });
 it("flag off requires no billing settings and constructs no providers even with stale invalid settings", () => {
-  const env = readEnv({ ...fixture, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "0", BILLING_WEB_ORIGIN: "not-a-url", STRIPE_SECRET_KEY: "not-a-key", BILLING_GOOGLE_SERVICE_ACCOUNT_JSON: "not-json" });
+  const env = readEnv({ ...fixture, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "0", BILLING_WEB_ORIGIN: "not-a-url", STRIPE_SECRET_KEY: "not-a-key", STRIPE_PORTAL_CONFIGURATION_ID: "not-a-portal", BILLING_GOOGLE_SERVICE_ACCOUNT_JSON: "not-json" });
   expect(configureBilling(env, {} as never, {} as never)).toEqual({});
+});
+it.each([undefined, "", "bpc_", "pcfg_other", "bpc_bad-id", "bpc_bad_id"])("enabled development billing refuses missing or malformed portal configuration: %s", portal => {
+  expect(() => readEnv({ ...fixture, ...stripe, ENTITLEMENTS_ENABLED: "1", STRIPE_PORTAL_CONFIGURATION_ID: portal })).toThrow();
 });
 it.each([
   { STRIPE_SECRET_KEY: "sk_test_synthetic" }, { BILLING_WEB_ORIGIN: "http://web.fixture.invalid" },
   { BILLING_WEB_ORIGIN: "https://web.fixture.invalid/path" }, { BILLING_WEB_ORIGIN: "https://name:password@web.fixture.invalid" },
   { STRIPE_YEARLY_PRICE_ID: "price_month" }, { STRIPE_WEBHOOK_SECRET: "invalid" }, { BILLING_INTERNAL_TOKEN: "short" },
+  { STRIPE_PORTAL_CONFIGURATION_ID: "bpc_" }, { STRIPE_PORTAL_CONFIGURATION_ID: "price_wrong" },
 ])("production refuses invalid billing configuration: %j", patch => {
   expect(() => readEnv({ ...fixture, ...stripe, ...patch, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1" })).toThrow();
 });

@@ -14,7 +14,7 @@ import { signAccess } from "../src/tokens";
 let lite: PGlite, db: Db, a: string, b: string, token: string, otherToken: string, app: ReturnType<typeof createApp>, billing: StripeBilling, service: EntitlementService;
 let instant: number, failCancel: boolean, failCheckout: boolean, pricePatch: Record<string, unknown>;
 const secret = "synthetic-webhook-secret", jwtSecret = "fixture-secret-over-32-characters-long", pepper = "fixture-pepper-over-16";
-const settings = { monthlyPrice: "price_month", yearlyPrice: "price_year", webhookSecret: secret, webOrigin: "https://web.fixture.invalid" };
+const settings = { monthlyPrice: "price_month", yearlyPrice: "price_year", portalConfiguration: "bpc_dandelist", webhookSecret: secret, webOrigin: "https://web.fixture.invalid" };
 const calls: { method: string; path: string; fields: Record<string, string>; key?: string }[] = [];
 const sessions = new Map<string, { id: string; url: string; status: string; expires_at: number }>();
 let subscription: ReturnType<typeof sub>;
@@ -231,9 +231,13 @@ it.each([{ unit_amount: 1000 }, { currency: "eur" }, { recurring: { interval: "w
 });
 it("portal serves only the caller's mapped customer and remains available without AI", async () => {
   await mapped(); await mapped(b, "cus_other"); rebuild(true, false);
-  expect((await call("/me/billing/portal")).status).toBe(200); expect(calls.at(-1)?.fields).toEqual({ customer: "cus_fixture", return_url: settings.webOrigin + "/membership/return" });
-  expect((await call("/me/billing/portal", undefined, otherToken)).status).toBe(200); expect(calls.at(-1)?.fields.customer).toBe("cus_other");
-  expect((await call("/me/billing/portal", { customer: "cus_other" })).status).toBe(400);
+  expect((await call("/me/billing/portal")).status).toBe(200); expect(calls.at(-1)?.fields).toEqual({ customer: "cus_fixture", return_url: settings.webOrigin + "/membership/return", configuration: settings.portalConfiguration });
+  expect((await call("/me/billing/portal", undefined, otherToken)).status).toBe(200); expect(calls.at(-1)?.fields).toEqual({ customer: "cus_other", return_url: settings.webOrigin + "/membership/return", configuration: settings.portalConfiguration });
+});
+it.each(["customer", "return_url", "configuration"])("portal rejects client-supplied %s before provider I/O", async key => {
+  await mapped();
+  expect((await call("/me/billing/portal", { [key]: "foreign" })).status).toBe(400);
+  expect(calls).toHaveLength(0);
 });
 it("portal never creates a customer for an unmapped account", async () => {
   expect((await call("/me/billing/portal")).status).toBe(409); expect(calls).toHaveLength(0);
