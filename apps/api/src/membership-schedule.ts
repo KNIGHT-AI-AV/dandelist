@@ -30,6 +30,13 @@ export async function scheduleSnapshot(db: Db, userId: string, membership: Membe
 }
 
 export function surfaceCycle(s: ScheduleSnapshot, surface: Surface): string|null {
+  if (surface === "S17") {
+    if (s.membership.tier === "trial") return s.entitlement.trial_started_at ? `trial:${stamp(s.entitlement.trial_started_at)}` : null;
+    if (s.membership.tier !== "member") return null;
+    const purchase = s.purchases.filter(p => ["active","grace"].includes(p.state) && p.platform === s.entitlement.platform)
+      .sort((a,b) => time(b.event_at)-time(a.event_at))[0];
+    return purchase ? `purchase:${purchase.platform}:${purchase.external_key}` : null;
+  }
   if (surface === "S11" || surface === "S12") return stamp(s.entitlement.trial_started_at);
   if (surface === "S13") {
     const ends = s.purchases.filter(p => p.upsell_paid || p.state==="active" || p.state==="grace").map(p => p.state === "revoked" ? Math.min(time(p.expires_at),time(p.event_at)) : time(p.expires_at));
@@ -58,7 +65,7 @@ export function eligibleSurfaces(s: ScheduleSnapshot, now: number, available: bo
   const lapse = surfaceCycle(s,"S13");
   const month = new Date(now).toISOString().slice(0,7);
   return SURFACES.filter(surface => {
-    if (paid && !(["S11","S15","S16"] as Surface[]).includes(surface)) return false;
+    if (paid && !(["S11","S15","S16","S17"] as Surface[]).includes(surface)) return false;
     if (INTERRUPTIVE.includes(surface) && !sheetAllowed) return false;
     switch(surface) {
       case "S1": return s.priced>=1 && !seen("S1");
@@ -71,7 +78,10 @@ export function eligibleSurfaces(s: ScheduleSnapshot, now: number, available: bo
       case "S13": return onOpen && s.membership.tier==="free" && lapse!==null && now-time(lapse)>=30*DAY && !seen("S13",lapse);
       case "S15": return s.membership.tier==="member" && s.purchases.some(p => p.product===PRODUCTS.monthly && p.state==="active" && time(p.expires_at)>now && p.upsell_renewals>=2) && !seen("S15");
       case "S16": return s.membership.state==="grace";
-      case "S17": return false; // G2's explicit exception list excludes this UI acknowledgement in Job 3.
+      case "S17": {
+        const cycle = surfaceCycle(s,"S17");
+        return paid && cycle !== null && !events.some(e => e.surface === "S17" && ["shown","opened"].includes(e.action) && e.cycle === cycle);
+      }
       default: return true;
     }
   });
@@ -80,11 +90,12 @@ export function eligibleSurfaces(s: ScheduleSnapshot, now: number, available: bo
 export async function recordUpsell(db: Db, userId: string, s: ScheduleSnapshot, surface: Surface|null, action: UpsellAction, now: number, available: boolean): Promise<string> {
   if (!s.consent || !available) return "unavailable";
   const allowed = eligibleSurfaces(s,now,available);
+  if (surface === "S17" && ["shown","opened"].includes(action) && !allowed.includes("S17")) return "ineligible";
   // 'opened' is the user-initiated display acknowledgement; do not also send 'shown'. G1/G2/G7 still apply.
   if (action === "opened") {
     const paidOpened=(surface==="S11"&&s.membership.tier==="trial") ||
       (surface==="S15"&&s.membership.tier==="member"&&s.purchases.some(p=>p.product===PRODUCTS.monthly&&p.state==="active"&&time(p.expires_at)>now)) ||
-      (surface==="S16"&&s.membership.state==="grace");
+      (surface==="S16"&&s.membership.state==="grace") || (surface==="S17"&&allowed.includes("S17"));
     if (s.membership.tier !== "free" && !paidOpened) return "ineligible";
   } else if (action === "shown" && !allowed.includes(surface!)) return "ineligible";
   if (action === "dismissed" || action === "converted") {

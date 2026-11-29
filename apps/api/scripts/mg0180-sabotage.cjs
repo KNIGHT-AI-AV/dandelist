@@ -15,6 +15,13 @@ add('A1-history', stripe, '!mapping && !known && !dandelistPrice', '!mapping && 
 add('A1-verified-deletion', stripe, '!known && !dandelistPrice &&', '!known &&', 'api', 'test/stripe-billing.test.ts', 'unmapped verified subscription queues');
 add('A1-quantity', stripe, 'if (!plan || line.quantity !== 1)', 'if (!plan)', 'api', 'test/stripe-billing.test.ts', 'F4 mapped Dandelist quantity');
 
+const policy = 'apps/api/src/membership-schedule.ts';
+add('A2-eligible', policy, 'return paid && cycle !== null &&', 'return false && paid && cycle !== null &&', 'api', 'test/upsell-schedule.test.ts', 'S17 acknowledges');
+add('A2-once', policy, '["shown","opened"].includes(e.action) && e.cycle === cycle', 'false && e.cycle === cycle', 'api', 'test/upsell-schedule.test.ts', 'S17 acknowledges');
+add('A2-cycle', policy, '`purchase:${purchase.platform}:${purchase.external_key}`', '`purchase`', 'api', 'test/upsell-schedule.test.ts', 'S17 trial replay');
+add('A2-free', policy, 'if (surface === "S17" && ["shown","opened"].includes(action)', 'if (false && surface === "S17" && ["shown","opened"].includes(action)', 'api', 'test/upsell-schedule.test.ts', 'S17 free accounts');
+add('A2-client', 'apps/mobile/lib/membership/state.ts', '["S11","S15","S16","S17"].includes(id)', '["S11","S15","S16"].includes(id)', 'mobile', 'lib/membership/state.test.ts', 'S17 verified welcome');
+
 const chosen = plants.filter(p => !process.argv[3] || new RegExp(process.argv[3]).test(p.name));
 if (!chosen.length) throw Error('No plants selected');
 const originals = new Map(chosen.map(p => [p.file, fs.readFileSync(path.join(root, p.file))]));

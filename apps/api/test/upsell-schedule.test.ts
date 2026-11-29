@@ -55,7 +55,7 @@ it("G1 no authentication or consent means no surface or event",async()=>{
 });
 it.each(["trial","member","grace"] as const)("G2 never sells other surfaces to %s",async t=>{
   await tier(t);await priced(2);await openReady();
-  const ids=await eligible();expect(ids.every(id=>["S11","S15","S16"].includes(id))).toBe(true);
+  const ids=await eligible();expect(ids.every(id=>["S11","S15","S16","S17"].includes(id))).toBe(true);
   expect((await request({surface:"S7",action:"opened"})).status).toBe(409);
 });
 it.each([DAY-1,DAY,7*DAY-1,7*DAY])("G4 rolling windows boundary %s",async ago=>{
@@ -100,8 +100,34 @@ it("S1 waits for successful kept research and shows once per account",async()=>{
   expect(await eligible()).not.toContain("S1");await priced();expect(await eligible()).toContain("S1");
   await event("S1","shown",8*DAY);expect(await eligible()).not.toContain("S1");
 });
-it("free static surfaces stay present and S17 is excluded by the explicit G2 ruling",async()=>{
+it("free static surfaces stay present and S17 waits for verification",async()=>{
   expect(await eligible()).toEqual(["S2","S4","S6","S8","S9","S14"]);
+});
+it.each(["trial","member","grace"] as const)("S17 acknowledges verified %s once per cycle for either display action",async t=>{
+  await tier(t);expect(await eligible()).toContain("S17");
+  const cycle=surfaceCycle(await snapshot(),"S17");expect(cycle).not.toBeNull();
+  expect((await request({surface:"S17",action:t==="trial"?"shown":"opened"})).status).toBe(204);
+  expect(await eligible()).not.toContain("S17");
+  expect((await request({surface:"S17",action:"opened"})).status).toBe(409);
+  expect((await request({surface:"S17",action:"shown"})).status).toBe(409);
+  expect((await snapshot()).events.filter(e=>e.surface==="S17")).toHaveLength(1);
+});
+it("S17 trial replay and paid renewals do not create a welcome; a new purchase does",async()=>{
+  await tier("trial");await request({surface:"S17",action:"shown"});
+  await new EntitlementService(db,{enabled:true}).startTrial(user,"web");expect(await eligible()).not.toContain("S17");
+  await tier("member");expect(await eligible()).toContain("S17");await request({surface:"S17",action:"opened"});
+  await db.query("update entitlement_purchases set expires_at=expires_at+interval '1 month',event_at=event_at+interval '1 day' where user_id=$1",[user]);
+  expect(await eligible()).not.toContain("S17");
+  await db.query("select entitlement_apply_event($1,'web','sub_new_purchase','evt_new_purchase','sub_new_purchase',$2,'active',$3,$4,false,null,null,null)",[user,PRODUCTS.annual,new Date(now+60*DAY).toISOString(),new Date(now+2*DAY).toISOString()]);
+  expect(await eligible()).toContain("S17");
+});
+it("S17 concurrent claims acknowledge a verified purchase once across devices",async()=>{
+  await tier("member");const s=await snapshot();
+  expect((await Promise.all([recordUpsell(db,user,s,"S17","shown",now,true),recordUpsell(db,user,s,"S17","opened",now,true)])).sort()).toEqual(["recorded","stale"]);
+});
+it("S17 free accounts cannot manufacture a welcome by opening it",async()=>{
+  expect((await request({surface:"S17",action:"opened"})).status).toBe(409);
+  expect((await snapshot()).events).toEqual([]);
 });
 it("G4 one sheet per 24 hours allows the exact daily boundary",async()=>{
   await openReady();await event("S1","shown",DAY-1);expect(await eligible()).not.toContain("S7");

@@ -38,6 +38,10 @@ it.each([null,{tier:"other"},{...membership(),surfaces:["S18"]},{...membership()
   const s=new MembershipState();s.setOwner("a",async()=>Response.json(payload));await s.refresh();expect(s.read().value).toBeNull();
 });
 it("state transport failure leaves no offers",async()=>{const s=new MembershipState();s.setOwner("a",async()=>{throw Error("synthetic");});await s.refresh();expect(s.read().value).toBeNull();});
+it.each(["trial","member"])("S17 verified welcome is accepted for %s without accepting sales surfaces",async tier=>{
+  const s=new MembershipState();s.setOwner("a",async()=>Response.json({...membership(),tier,state:tier==="trial"?"trialing":"active",surfaces:["S17"]}));
+  await s.refresh();expect(s.read().value?.surfaces).toEqual(["S17"]);
+});
 it("app opens are cold start or return at 30-minute boundary",async()=>{
   const f=api(),s=new MembershipState();s.setOwner("a",f);await s.focus(0);await s.focus(1);
   s.background(100);await s.focus(100+30*60_000-1);

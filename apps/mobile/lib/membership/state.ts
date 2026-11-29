@@ -25,7 +25,7 @@ function parse(value:unknown):Membership|null {
     const a=v.allowances?.[kind];
     if(!a || !Number.isSafeInteger(a.used) || a.used<0 || ![a.left,a.cap].every(n=>n===null||(Number.isSafeInteger(n)&&n>=0)) || typeof a.resetAt!=="string" || !Number.isFinite(Date.parse(a.resetAt)))return null;
   }
-  if(v.tier!=="free" && v.surfaces.some(id=>!["S11","S15","S16"].includes(id)))return null;
+  if(v.tier!=="free" && v.surfaces.some(id=>!["S11","S15","S16","S17"].includes(id)))return null;
   if((v.tier==="trial"&&v.state!=="trialing") || (v.tier==="member"&&!["active","grace"].includes(v.state)) || (v.tier==="free"&&!["none","expired","revoked"].includes(v.state)))return null;
   return v;
 }
