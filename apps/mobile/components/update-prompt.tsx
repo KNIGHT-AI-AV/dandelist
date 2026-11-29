@@ -24,23 +24,23 @@ const CARD_WIDTH = 360;
 const COPY = {
   store: { title: "A new version is out", line: "Update to get it. Your list stays just as it is.", go: "Update" },
   reload: { title: "A new version is out", line: "Reload to get it. Your list stays just as it is.", go: "Reload" },
-  // UNCLEANED: must go through aitextclean.com Copy Output before release
+  // CLEANED via aitextclean Copy Output 2026-11-29, provenance knight-reports/dandelist/update-notices-clean/provenance.json
   storeNamed: (version: string) => `Update to get version ${version}. Your list stays just as it is.`,
-  // UNCLEANED: must go through aitextclean.com Copy Output before release
+  // CLEANED via aitextclean Copy Output 2026-11-29, provenance knight-reports/dandelist/update-notices-clean/provenance.json
   required: { title: "Update required", line: "Update to keep using Dandelist. Your list stays just as it is.", go: "Update" },
-  // UNCLEANED: must go through aitextclean.com Copy Output before release
+  // CLEANED via aitextclean Copy Output 2026-11-29, provenance knight-reports/dandelist/update-notices-clean/provenance.json
   requiredNamed: (version: string) => `Update to version ${version} to keep using Dandelist. Your list stays just as it is.`,
 } as const;
 
 /** Settings' "Check for updates" row (components/home/settings-page.tsx) and the note under it after a check. */
 export const CHECK_COPY = {
-  // UNCLEANED: must go through aitextclean.com Copy Output before release
+  // CLEANED via aitextclean Copy Output 2026-11-29, provenance knight-reports/dandelist/update-notices-clean/provenance.json
   action: "Check for updates",
-  // UNCLEANED: must go through aitextclean.com Copy Output before release
+  // CLEANED via aitextclean Copy Output 2026-11-29, provenance knight-reports/dandelist/update-notices-clean/provenance.json
   checking: "Checking now",
-  // UNCLEANED: must go through aitextclean.com Copy Output before release
+  // CLEANED via aitextclean Copy Output 2026-11-29, provenance knight-reports/dandelist/update-notices-clean/provenance.json
   latest: "You have the latest version",
-  // UNCLEANED: must go through aitextclean.com Copy Output before release
+  // CLEANED via aitextclean Copy Output 2026-11-29, provenance knight-reports/dandelist/update-notices-clean/provenance.json
   failed: "Couldn't check right now",
 } as const;
 
