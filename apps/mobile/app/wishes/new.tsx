@@ -35,6 +35,7 @@ import { amountSteps, photoOnly, startAmount, wholeCents } from "../../lib/worth
 import { AmountPicker, PricelessPrice, glyphFor } from "../../components/worth";
 import { AllowanceMeter } from "../../components/membership/allowance-meter";
 import { LimitNotice } from "../../components/membership/limit-sheet";
+import { LastResearchNote,AfterSuccessCard } from "../../components/membership/inline-surfaces";
 import { useMembershipUI,useMembershipTask,type PendingResearch } from "../../lib/membership/ui";
 import { takeWish } from "../../lib/membership/continuation";
 
@@ -358,6 +359,7 @@ export default function NewWish() {
             <QuietButton label="Enter it yourself" onPress={() => router.push("/wishes/manual")} style={{ alignSelf: "flex-start" }} />
         </KeyboardScroll>
         <KeyboardDock onHeight={setAskDock}>
+          <LastResearchNote/>
           <PrimaryButton
             label="Hunt for it"
             busyLabel="Reading your wish..."
@@ -445,6 +447,7 @@ export default function NewWish() {
               <Rise delay={LAND_AT.statement}>
                 <Statement item={asItem(option)} years={result.horizonYears} monthlyHint={option.recurring.map((r) => r.label).join(", ")} />
               </Rise>
+              {!revealing&&run?.status==="done"?<AfterSuccessCard key={run.id} resultKey={run.id}/>:null}
               {result.options.length > 1 ? (
                 <Rise delay={LAND_AT.options}>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 2 }}>

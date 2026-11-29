@@ -13,6 +13,7 @@ import { layout, radius, space, type, usePalette, useType } from "../../lib/them
 import { useWishes } from "../../lib/wishes";
 import { AgentDot, Eyebrow, Glass, IconButton, Photo, PrimaryButton, QuietButton, Shade } from "../lux";
 import { Presence } from "./presence";
+import { PickTeaser } from "../membership/inline-surfaces";
 
 /** A request still waiting after this shows "Finding today's pick" in the Dandy's corner. */
 const SLOW_MS = 800;
@@ -41,6 +42,7 @@ function useTodayPick() {
   // undefined until read from the device.
   const [hidden, setHidden] = useState<string | null | undefined>(undefined);
   const [noted, setNoted] = useState(false);
+  const [checked,setChecked]=useState<string|null>(null);
   const persona = useRef(dandy.persona);
   persona.current = dandy.persona;
   const userId = auth.status === "signedIn" ? (auth.user?.id ?? null) : null;
@@ -72,10 +74,12 @@ function useTodayPick() {
     if (!owner || status !== "ready" || !hasWish) return;
     const me = owner;
     const key = `${me.account}:${day}`;
+    const checkKey=`${me.account}:${me.at}:${day}`;
     const known = seen.get(key);
     if (known) {
       rememberPick(known, me);
       setHeld({ pick: known, owner: me });
+      setChecked(checkKey);
       return;
     }
     let live = true;
@@ -107,6 +111,7 @@ function useTodayPick() {
       } catch {
         // No pick today is a fine answer; the next open asks again.
       }
+      if(live)setChecked(checkKey);
       done();
     };
     void ask();
@@ -128,6 +133,7 @@ function useTodayPick() {
 
   return {
     day,
+    checked:!!owner&&checked===`${owner.account}:${owner.at}:${day}`,
     pick,
     noted,
     visible: hidden !== undefined && showsPick(pick, day, hidden) && !wasPickAdded(pick.id) && !wasPickSkipped(pick.id),
@@ -285,6 +291,7 @@ export function TodayCards() {
   const s = useTodayPick();
   return (
     <>
+      {s.checked&&!s.visible&&s.pick?.day!==s.day?<PickTeaser day={s.day}/>:null}
       <Presence show={s.visible}>{s.pick ? <PickCard pick={s.pick} noted={s.noted} onOpen={s.open} onAdd={s.add} onSkip={s.skip} onClose={s.close} /> : null}</Presence>
       {notifier.available ? <AskCard hold={s.visible} /> : null}
     </>

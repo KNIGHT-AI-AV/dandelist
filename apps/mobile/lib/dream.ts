@@ -51,17 +51,17 @@ export function nameForApi(name: string | undefined): string | undefined {
  * Sends one action and streams the Dandy's events back as they happen. Returns the session id. The Dandy's
  * personality and name go with it, so it speaks in its own voice and introduces itself by name.
  */
-export async function dreamTurn(apiStream: ApiStream, sessionId: string | null, action: DreamAction, onEvent: (e: Numbered) => void, opts: { signal?: AbortSignal; name?: string; after?: number } = {}): Promise<string | null> {
+export async function dreamTurn(apiStream: ApiStream, sessionId: string | null, action: DreamAction, onEvent: (e: Numbered) => void, opts: { signal?: AbortSignal; name?: string; after?: number;requestKey?:string } = {}): Promise<string | null> {
   const res = await apiStream("/dream/turn", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream",...(opts.requestKey?{"Idempotency-Key":opts.requestKey}:{}) },
     // This app follows the event log after a turn, so the server may run slow work as jobs beside it.
     body: JSON.stringify({ sessionId, action, persona: currentPersona(), name: nameForApi(opts.name), follow: true, ...(opts.after !== undefined ? { after: opts.after } : {}) }),
     signal: opts.signal,
   });
   if (!res.ok || !res.body) {
-    const body = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(body?.error ?? "I couldn't answer just now. Try again.");
+    const body = (await res.json().catch(() => null)) as { error?: string;code?:string;resetAt?:string } | null;
+    throw Object.assign(new Error(body?.error ?? "I couldn't answer just now. Try again."),{status:res.status,code:body?.code,resetAt:body?.resetAt});
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();

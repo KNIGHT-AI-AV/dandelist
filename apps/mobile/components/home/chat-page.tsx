@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router,useLocalSearchParams } from "expo-router";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, AppState, Keyboard, Platform, Pressable, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -48,7 +48,11 @@ import { useSuggestions } from "../../lib/suggestions";
 import { fonts, layout, radius, space, type, usePalette } from "../../lib/theme";
 import { useWishes } from "../../lib/wishes";
 import { useChatInbox, useHome } from "./bridge";
-import { useMembershipTask } from "../../lib/membership/ui";
+import { useMembershipUI,useMembershipTask } from "../../lib/membership/ui";
+import { copy } from "../../lib/membership/words";
+import { LimitNotice } from "../membership/limit-sheet";
+import { MemberMark } from "../membership/inline-surfaces";
+import { takeChat } from "../../lib/membership/continuation";
 import { useTopRoom } from "./chrome";
 import { usePager } from "./pager";
 import { usePageSize } from "../../lib/page-size";
@@ -110,6 +114,9 @@ function rowsOf(feed: FeedItem[]): Row[] {
  * header's History lists them all, to reopen or delete.
  */
 export function ChatPage() {
+  const membershipParams=useLocalSearchParams<{membershipResume?:string}>();
+  const membership=useMembershipUI(),membershipRef=useRef(membership);
+  membershipRef.current=membership;
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const { width } = usePageSize();
@@ -260,6 +267,7 @@ export function ChatPage() {
     // The turn's stream carries what running jobs show while it's open, starting with what the app missed; nothing else
     // shows events until it ends (review of #134).
     const turn = delivery.beginTurn();
+    const releaseMembership=membershipRef.current.begin("concierge");
     if (next.echo) {
       pinned.current = true;
       push({ id: nextId(), kind: "you", text: next.echo });
@@ -281,7 +289,7 @@ export function ChatPage() {
     };
     try {
       // The stream begins with anything the app missed since the last number it saw.
-      const sid = await dreamTurn(auth.apiStream, session.current, next.action, onEvent, { signal: ctrl.signal, name: dandyRef.current.name, ...(session.current ? { after: turn.after } : {}) });
+      const sid = await dreamTurn(auth.apiStream, session.current, next.action, onEvent, { signal: ctrl.signal, name: dandyRef.current.name,requestKey:membershipRef.current.key(), ...(session.current ? { after: turn.after } : {}) });
       if (gen.current === mine) {
         if (sid) setSession(sid);
         // The turn is done but its jobs work on: follow them from here.
@@ -291,13 +299,23 @@ export function ChatPage() {
       if (gen.current === mine && !ctrl.signal.aborted) {
         const sid = session.current;
         // The server finishes the turn with the phone gone: catch up on it instead of asking for it again.
-        if (sid && lostConnection(e)) void delivery.recover(sid);
+        const refusal=e as {status?:number;code?:string};
+        if(Platform.OS==="web"&&(refusal.code?.startsWith("allowance_")||refusal.status===409&&["duplicate","conflict"].includes(refusal.code??""))){
+          releaseMembership();
+          busyRef.current=false;setBusy(false);setQuiet(false);
+          if(task){endTask(task);task=null;}
+          if(late)clearTimeout(late);
+          const blockedSession=session.current;
+          const handled=await membershipRef.current.handle(e,{kind:"concierge",title:next.action.type==="message"?next.action.text:copy.concierge,resume:()=>{void (async()=>{if(blockedSession&&session.current!==blockedSession)await delivery.open(blockedSession,setSession);if(session.current!==blockedSession)return;queue.current.unshift(next);void pump();})();},free:()=>{},intent:{type:"concierge",action:next.action,sessionId:blockedSession,echo:next.echo}});
+          if(!handled)push({id:nextId(),kind:"agent",text:friendly(e,"I couldn't answer just now. Try again."),fresh:true});
+        }else if (sid && lostConnection(e)) void delivery.recover(sid);
         else {
           haptic.error();
           push({ id: nextId(), kind: "agent", text: friendly(e, "I couldn't answer just now. Try again."), fresh: true });
         }
       }
     } finally {
+      releaseMembership();
       if (late) clearTimeout(late);
       if (task) endTask(task);
       if (running.current === ctrl) running.current = null;
@@ -418,6 +436,15 @@ export function ChatPage() {
       setReady(true);
     })();
   }, [auth.status, refreshHistory, openSession]);
+
+  // A verified same-tab checkout hands the exact blocked turn back once, into its original conversation.
+  const membershipResumed=useRef(false);
+  useEffect(()=>{
+    if(!ready||membershipParams.membershipResume!=="concierge"||membershipResumed.current||!membership.value||membership.value.tier==="free")return;
+    membershipResumed.current=true;router.setParams({membershipResume:undefined});
+    const intent=takeChat(auth.user?.id??"");if(!intent)return;
+    void (async()=>{if(intent.sessionId&&session.current!==intent.sessionId)await openSession(intent.sessionId);if(intent.sessionId&&session.current!==intent.sessionId)return;if(!intent.sessionId&&session.current)startNew();send(intent.action,intent.echo);})();
+  },[ready,membershipParams.membershipResume,membership.value,openSession,send,startNew,auth.user?.id]);
 
   // Messages sent before the chat knew its conversation go now, in order.
   useEffect(() => {
@@ -605,6 +632,8 @@ export function ChatPage() {
         onContentSizeChange={onContentSize}
         contentContainerStyle={{ paddingTop: space[16], paddingBottom: dockRoom(dock, insets.bottom), paddingHorizontal: gutter, gap: space[12], width: "100%", maxWidth: layout.column + 2 * gutter, alignSelf: "center" }}
       >
+        <MemberMark kind="concierge"/>
+        <LimitNotice kind="concierge"/>
         {empty && ready && !opening ? <Greeting dandy={dandy} items={suggestions.items} loading={suggestions.loading} onPick={submit} /> : null}
         {rows.map((r, i) => (
           <Fragment key={r.key}>

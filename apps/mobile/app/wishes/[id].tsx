@@ -30,6 +30,7 @@ import { useMoney } from "../../lib/currency";
 import { MAIN } from "../../lib/landmark";
 import { savedGlyph } from "../../components/worth";
 import { useMembershipTask,useMembershipProtection } from "../../lib/membership/ui";
+import { AfterSuccessCard } from "../../components/membership/inline-surfaces";
 
 const HERO = 470;
 /** How far the title block rises onto the photo, into its shade. */
@@ -307,6 +308,7 @@ export default function WishDetail() {
           </Animated.View>
 
           {/* Why it matters to them, in their own words (saved as they type). */}
+          {settled&&a?.runId&&!worth?<AfterSuccessCard key={a.runId} resultKey={a.runId}/>:null}
           <Animated.View style={enter(2)}>
             <WishNote key={w.id} wish={w} onReveal={(dy) => scroller.current?.scrollTo({ y: Math.max(0, scrollTop.current + dy), animated: true })} />
           </Animated.View>

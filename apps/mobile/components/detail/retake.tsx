@@ -10,6 +10,7 @@ import { useWishes, type Wish } from "../../lib/wishes";
 import { ErrorLine, QuietButton } from "../lux";
 import { AllowanceMeter } from "../membership/allowance-meter";
 import { LimitNotice } from "../membership/limit-sheet";
+import { MemberMark } from "../membership/inline-surfaces";
 import { useMembershipUI,useMembershipTask,type PendingResearch } from "../../lib/membership/ui";
 
 /**
@@ -58,6 +59,7 @@ export function RetakePhoto({ wish, onBusy,resume=false,onResumed }: { wish: Wis
     <View style={{ alignItems: "flex-start", gap: layout.stack.tight }}>
       <AllowanceMeter kind="retake"/>
       <LimitNotice kind="retake"/>
+      <MemberMark kind="retake"/>
       <QuietButton label={busy ? "Finding a better photo..." : "Retake photo"} onPress={() => void go()} />
       {error ? <ErrorLine>{error}</ErrorLine> : null}
     </View>

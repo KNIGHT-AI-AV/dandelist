@@ -12,6 +12,7 @@
  *   the picks will wait, and nothing more comes until it opens again.
  */
 
+import type { Membership } from "./membership/state";
 export type ReminderKind = "pick" | "nudge" | "pause";
 
 export interface ReminderPrefs {
@@ -96,6 +97,8 @@ export function settle(planned: { id: string; kind: ReminderKind; at: string }[]
 }
 
 export interface PlanInput {
+  /** Fresh server membership; null plans no pick notifications. */
+  membership:Membership|null;
   now: Date;
   prefs: ReminderPrefs;
   delivered: Delivered[];
@@ -113,17 +116,30 @@ export function planReminders(input: PlanInput): Planned[] {
   const { now, prefs, delivered, dandyName } = input;
   const horizon = now.getTime() + QUIET_AFTER_MS;
   const out: Planned[] = [];
+  const membership=input.membership,windows=new Set<number>();
+  const pickExists=(at:Date)=>{
+    if(!membership)return false;
+    const end=membership.tier==="trial"?membership.billing?.trialEndsAt:membership.tier==="member"?membership.billing?.expiresAt:null;
+    if(end&&at.getTime()>=Date.parse(end))return false;
+    const a=membership.allowances.pick,reset=Date.parse(a.resetAt);
+    if(a.cap===0||!Number.isFinite(reset))return false;
+    if(at.getTime()<reset&&a.left===0)return false;
+    if(membership.tier!=="free"||a.cap===null)return true;
+    const window=at.getTime()<reset?0:1+Math.floor((at.getTime()-reset)/(7*DAY_MS));
+    if(windows.has(window))return false;
+    windows.add(window);return true;
+  };
 
   if (prefs.daily) {
     const days = picksSlowed(delivered) ? SLOW_DAYS : [1, 2, 3, 4, 5, 6, 7];
     for (const d of days) {
       const at = onDay(now, d, prefs.hour, prefs.minute);
-      if (at.getTime() < horizon) out.push({ id: `pick-${dayKey(at)}`, kind: "pick", at, title: PICK_TITLE, body: pickBody(dandyName), passive: true });
+      if (at.getTime() < horizon&&pickExists(at)) out.push({ id: `pick-${dayKey(at)}`, kind: "pick", at, title: PICK_TITLE, body: pickBody(dandyName), passive: true });
     }
     // A week without an open: one note at the first pick time past it, and nothing after.
     for (let d = 7; d <= 8; d++) {
       const at = onDay(now, d, prefs.hour, prefs.minute);
-      if (at.getTime() >= horizon) {
+      if (at.getTime() >= horizon&&membership&&membership.tier!=="free"&&pickExists(at)) {
         out.push({ id: `pause-${dayKey(at)}`, kind: "pause", at, title: null, body: PAUSE_BODY, passive: true });
         break;
       }

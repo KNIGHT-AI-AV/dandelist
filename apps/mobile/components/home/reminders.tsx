@@ -7,6 +7,8 @@ import { notifier } from "../../lib/notifications";
 import { EMPTY_REMINDERS, loadReminders, updateReminders, useReminderState } from "../../lib/reminder-state";
 import { mayNotify, planReminders, settle, type ReminderKind } from "../../lib/reminders";
 import { useWishes } from "../../lib/wishes";
+import { useMembershipUI } from "../../lib/membership/ui";
+import { currentSignIn } from "../../lib/auth";
 
 /**
  * Keeps the phone's notifications planned (lib/reminders.ts): on every app open, start and coming back to the front,
@@ -21,6 +23,7 @@ export function Reminders() {
 const ROUTE: Record<ReminderKind, "/wishes" | "/wishes/new"> = { pick: "/wishes", pause: "/wishes", nudge: "/wishes/new" };
 
 function Planner() {
+  const membership=useMembershipUI().value;
   const auth = useAuth();
   const { wishes, status } = useWishes();
   const dandy = useDandy();
@@ -28,14 +31,16 @@ function Planner() {
   const lastWishAt = useMemo(() => wishes.reduce((m, w) => Math.max(m, Date.parse(w.createdAt) || 0), 0), [wishes]);
   // One plan at a time; a change while one runs plans once more after it.
   const queue = useRef<Promise<void>>(Promise.resolve());
-  const live = useRef({ lastWishAt, name: dandy.name });
-  live.current = { lastWishAt, name: dandy.name };
+  const owner=auth.user?.id,session=currentSignIn();
+  const live = useRef({ lastWishAt, name: dandy.name,membership,owner,session });
+  live.current = { lastWishAt, name: dandy.name,membership,owner,session };
 
   const ready = auth.status === "signedIn" && status === "ready";
   const plan = () => {
     queue.current = queue.current.then(async () => {
       try {
         const now = new Date();
+        const atOwner=live.current.owner,atSession=live.current.session;
         const s = await loadReminders();
         // The tap that opened the app counts once: the phone keeps answering with it until another one.
         const opened = await notifier.openedBy();
@@ -45,8 +50,9 @@ function Planner() {
         const permission = await notifier.permission();
         const plan =
           s.ask?.answer === "yes" && mayNotify(permission)
-            ? planReminders({ now, prefs: s.prefs, delivered, lastWishAt: live.current.lastWishAt ? new Date(live.current.lastWishAt) : null, nudgesSent, dandyName: live.current.name, random: Math.random })
+            ? planReminders({ now,membership:live.current.membership, prefs: s.prefs, delivered, lastWishAt: live.current.lastWishAt ? new Date(live.current.lastWishAt) : null, nudgesSent, dandyName: live.current.name, random: Math.random })
             : [];
+        if(live.current.owner!==atOwner||currentSignIn()!==atSession)return;
         await notifier.replace(plan);
         await updateReminders((x) => ({ ...x, planned: plan.map((p) => ({ id: p.id, kind: p.kind, at: p.at.toISOString() })), delivered, tapped: [], nudgesSent, openedBy: opened?.id ?? x.openedBy }));
       } catch (e) {
@@ -59,7 +65,7 @@ function Planner() {
   useEffect(() => {
     if (ready) plan();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, lastWishAt, dandy.name, prefs, ask?.answer]);
+  }, [ready, lastWishAt, dandy.name, prefs, ask?.answer,JSON.stringify(membership)]);
   useEffect(() => {
     const sub = AppState.addEventListener("change", (s) => s === "active" && ready && plan());
     return () => sub.remove();

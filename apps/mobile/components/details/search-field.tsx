@@ -3,6 +3,7 @@ import { Animated, Platform, Pressable, TextInput, View } from "react-native";
 import { usePress } from "../../lib/motion";
 import { layout, radius, space, type, usePalette } from "../../lib/theme";
 import { Glass, Icon } from "../lux";
+import { useMembershipTask } from "../../lib/membership/ui";
 
 /** The row's 16 pt slot for the magnifier, which is drawn at 18 so it keeps the size of the drawn glyph before it. */
 const SLOT = 16;
@@ -11,6 +12,7 @@ const SLOT = 16;
 export function SearchField({ value, onChangeText, placeholder }: { value: string; onChangeText(v: string): void; placeholder: string }) {
   const p = usePalette();
   const [focused, setFocused] = useState(false);
+  useMembershipTask("typing",focused);
   const input = useRef<TextInput>(null);
   const press = usePress(0.94);
   return (

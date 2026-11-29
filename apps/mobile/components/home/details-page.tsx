@@ -18,6 +18,7 @@ import { TIER_LABEL, TIER_RANK } from "../../lib/words";
 import { counted } from "../../lib/worth";
 import { useTopRoom } from "./chrome";
 import { usePageSize } from "../../lib/page-size";
+import { PlanLine } from "../membership/inline-surfaces";
 
 /** The tiers in scale order: Must have, Would love, Someday. */
 const TIERS = (Object.keys(TIER_RANK) as WishTier[]).sort((a, b) => TIER_RANK[a] - TIER_RANK[b]);
@@ -157,6 +158,7 @@ export function DetailsPage() {
             {status === "ready" && !visible.length ? <Text style={[type.callout, { color: p.ink2 }]}>Your wishes appear here once you add them.</Text> : null}
           </View>
         )}
+        <PlanLine/>
       </ScrollView>
 
     </View>

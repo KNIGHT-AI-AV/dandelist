@@ -42,6 +42,7 @@ interface Adoption {
   save(state: WelcomeState | null): Promise<void>;
   toWishes(state: WelcomeState): NewWish[];
   price(text: string): Promise<FirstWish | null>;
+  priced?():Promise<unknown>;
 }
 
 /** Checkpoint completed research before saving it; remove wishes only after the account has them. */
@@ -54,6 +55,7 @@ export async function adoptWelcome(kept: WelcomeState, deps: Adoption): Promise<
       const saved = await deps.add(list[i]!).then(() => true, () => false);
       if (!saved) return;
     }
+    if(list[i]!.details?.agent?.runId)await deps.priced?.();
     kept = withoutAdopted(kept, keys[i]!);
     await deps.save(adoptionDone(kept) ? null : kept);
   }
@@ -64,6 +66,7 @@ export async function adoptWelcome(kept: WelcomeState, deps: Adoption): Promise<
     await deps.save(kept);
     const wish = deps.toWishes(kept)[0]!;
     if (!alreadyHas(deps.have(), wish) && !(await deps.add(wish).then(() => true, () => false))) return;
+    if(priced?.option&&priced.runId)await deps.priced?.();
     kept = withoutAdopted(kept, "wish");
     await deps.save(adoptionDone(kept) ? null : kept);
   }

@@ -37,6 +37,9 @@ import { GrowingCards, useCardLabel } from "./growing-cards";
 import { usePager } from "./pager";
 import { useHomeRemovals } from "./removals";
 import { usePageSize } from "../../lib/page-size";
+import { useMembershipUI } from "../../lib/membership/ui";
+import { BillingBanner,YearlyInvitation } from "../membership/inline-surfaces";
+import { TrialBanner } from "../membership/trial-timeline";
 
 type Api = ReturnType<typeof useAuth>["api"];
 
@@ -47,17 +50,19 @@ type Api = ReturnType<typeof useAuth>["api"];
  * is not written twice. A first wish that couldn't be priced before sign-in is priced now, as the welcome promised.
  */
 function useAdoptWelcome(ready: boolean, add: ReturnType<typeof useWishes>["add"], wishes: Wish[], api: Api) {
+  const membership=useMembershipUI();
   const started = useRef(false);
   const have = useRef(wishes);
   have.current = wishes;
   useEffect(() => {
     if (!ready || started.current) return;
     started.current = true;
+    const release=membership.begin("welcome");
     void (async () => {
       const kept = await loadWelcome();
       if (!kept?.kept) return;
-      await adoptWelcome(kept, { have: () => have.current, add, save: saveWelcome, toWishes, price: (text) => priceFirstWish(api, text) });
-    })().catch(() => {}); // Storage failure leaves the existing checkpoint for the next mount.
+      await adoptWelcome(kept, { have: () => have.current, add, save: saveWelcome, toWishes, priced:membership.refresh,price: async text => {const end=membership.begin("hunt");try{return await priceFirstWish(api,text);}finally{end();}} });
+    })().catch(() => {}).finally(release); // Storage failure leaves the existing checkpoint for the next mount.
   }, [ready, add, api]);
 }
 
@@ -258,6 +263,9 @@ export function ListPage() {
           </Rise>
           {/* Today's pick, and the ask about notifications, at the head of the list. */}
           <TodayCards />
+          <TrialBanner/>
+          <BillingBanner/>
+          <YearlyInvitation/>
           <Presence show={visible.length > 1} appear={0}>
             <SortBar sort={sort} />
           </Presence>
