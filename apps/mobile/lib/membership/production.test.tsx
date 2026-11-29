@@ -3,6 +3,7 @@ import { act,create } from "react-test-renderer";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { URL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { afterEach,expect,it,vi } from "vitest";
 import copy from "./copy.json";
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
@@ -45,8 +46,10 @@ it("R2 junction adapters require explicit opt-in and only replace the web router
   expect(resolve({},"expo-router/_ctx","ios")).toBe("stock-resolution");expect(resolve({},"other","web")).toBe("stock-resolution");
   expect(readFileSync(new URL("../../scripts/membership-preview.cjs",import.meta.url),"utf8")).toContain("DANDELIST_LOCAL_JUNCTIONS:'1'");
 });
-it("all membership copy is explicitly UNCLEANED, fixed and free of unsupported claims or urgency",()=>{
-  expect(copy.status).toBe("UNCLEANED");
+it("all membership copy has matching receipts or stays UNCLEANED before Part B, without unsupported claims or urgency",()=>{
+  const {verify}=createRequire(import.meta.url)("../../../../scripts/copy-clean/core.mjs");
+  const result=verify(fileURLToPath(new URL("../../../../",import.meta.url)));
+  expect(copy.status).toBe(result.status);
   for(const [key,text] of Object.entries(copy)){expect(typeof text).toBe("string");if(key!=="status")expect(text).not.toMatch(/!|unlimited|live web|image generation|voice|limited time|popular|countdown/i);}
 });
 

@@ -9,7 +9,7 @@ import copy from "./drafts/copy.json";
 const h=vi.hoisted(()=>({clientHistory:false,documents:undefined as LegalDocument[]|undefined}));
 vi.mock("./auth",()=>({API_URL:"https://public.fixture.invalid/"}));
 vi.mock("./drafts/features",()=>({DRAFT_FEATURES:{get MODEL_HISTORY_ENABLED(){return h.clientHistory;},ENTITLEMENTS_ENABLED:false}}));
-vi.mock("expo-router",()=>({useLocalSearchParams:()=>({})}));
+vi.mock("expo-router",()=>({useLocalSearchParams:()=>({}),Redirect:({href}:{href:unknown})=>createElement("Redirect",{href})}));
 vi.mock("@dandelist/catalogue",()=>({entries:[]}));
 vi.mock("react-native",()=>({Text:"Text",View:"View"}));
 vi.mock("./theme",()=>({layout:{stack:{section:24,base:16}},type:{},usePalette:()=>({}),useType:()=>({})}));
@@ -75,4 +75,29 @@ it.each([false,true])("renders the direct-Claude pilot disclosure with history=%
   expect(visible).not.toContain("When Meta can't take more");expect(visible).not.toContain("recording goes to Meta");
   expect(visible).not.toContain("when a different AI service answers");
   expect(h.documents?.[0]?.updated).toBe(PRIVACY_UPDATED);
+});
+
+it.each([false,true])("MG182 legal membership facts remain visible with history=%s",async history=>{
+  h.clientHistory=history;await mount();
+  const visible=JSON.stringify(root?.toJSON());
+  for(const fact of [
+    "Creating an account is free.","3 researched wishes and 10 concierge messages a month","one pick a week and no photo retakes",
+    "20 researched wishes a month","200 concierge messages a month","15 photo retakes a month","one pick a day",
+    "UTC calendar month","Unused allowances do not carry over.","$9.99 a month or $59.99 a year","in US dollars",
+    "web trial lasts 14 days and needs no payment method","Nothing is charged","one trial per account",
+    "Paid plans renew automatically at the billed price until cancelled.","You can cancel at any time.","Access continues to the end of the paid period",
+    "Cancelling membership deletes nothing","Settings, then Manage membership","Apple's subscription settings","Google Play subscriptions",
+    "Apple's refund process","Google Play's refund process","requests are reviewed case by case","EU or UK","within 14 days","through Help",
+    "7 to 30 days","automatically cancels a web subscription","processed by Stripe","Knight AI+AV",
+    "at least 3 years","SHA-256 hash","no automatic deletion","kept until you delete your account","income, comfort or savings",
+  ])expect(visible).toContain(fact);
+  expect(visible).not.toMatch(/unlimited/i);
+});
+it("MG182 old Terms and Privacy routes still reach the shared legal documents",async()=>{
+  const {default:TermsRoute}=await import("../app/terms");const {default:PrivacyRoute}=await import("../app/privacy");
+  for(const [Route,section] of [[TermsRoute,"terms"],[PrivacyRoute,"privacy"]] as const){
+    await act(async()=>{root=create(createElement(Route));});
+    expect(root!.root.find(node=>String(node.type)==="Redirect").props.href).toEqual({pathname:"/legal",params:{section}});
+    await act(async()=>root?.unmount());root=undefined;
+  }
 });

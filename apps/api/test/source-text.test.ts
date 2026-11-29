@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import { MUST_SAY } from "../src/dream/agent";
 
@@ -11,6 +12,12 @@ const files = (dir: string): string[] =>
   });
 
 describe("the API's source text", () => {
+  it("has complete matching membership receipts, or explicitly stays UNCLEANED before Part B", () => {
+    const { verify } = createRequire(import.meta.url)("../../../scripts/copy-clean/core.mjs");
+    const result = verify(join(__dirname, "../../.."));
+    expect(["UNCLEANED", "CLEANED"]).toContain(result.status);
+    expect(result.count).toBeGreaterThan(0);
+  });
   // A script that edits source through an escaping language can write "\b" as a backspace byte: the must-say test in
   // dream/agent.ts held four of them and could never match (found 2026-11-03).
   it("holds no control characters other than tab and line ends", () => {
