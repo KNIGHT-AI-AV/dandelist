@@ -15,6 +15,16 @@ it("MG0197 removes both plugin microphone declarations and blocks merged Android
   expect(config.android.blockedPermissions).toContain("android.permission.RECORD_AUDIO");
 });
 
+it("blocks unused Android overlay, dump and biometric permissions from dependency manifests", () => {
+  const config = JSON.parse(readFileSync(resolve(__dirname, "../../app.json"), "utf8")).expo;
+  expect(config.android.blockedPermissions).toEqual(expect.arrayContaining([
+    "android.permission.SYSTEM_ALERT_WINDOW",
+    "android.permission.DUMP",
+    "android.permission.USE_BIOMETRIC",
+    "android.permission.USE_FINGERPRINT",
+  ]));
+});
+
 it("MG0197 direct native and web recorder callers cannot request recording or deliver clips", async () => {
   const getUserMedia = vi.fn();
   vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
