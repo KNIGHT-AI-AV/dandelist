@@ -7,7 +7,7 @@ export type Kind=keyof Membership["allowances"];
 export interface PendingResearch {kind:Kind;title:string;resume():void;free():void;intent?:Continuation;resetAt?:string;information?:boolean}
 export interface Display {surface:SurfaceId;pending?:PendingResearch;focus?:Kind;information?:boolean;billedBy?:string}
 export interface UI {
-  value:Membership|null;checkedAt:number;status?:MembershipStatus;display:Display|null;inline:PendingResearch|null;busy:boolean;message:string|null;
+  value:Membership|null;checkedAt:number;status?:MembershipStatus;revalidating?:boolean;display:Display|null;inline:PendingResearch|null;busy:boolean;message:string|null;
   refresh():Promise<Membership|null>;open(surface?:SurfaceId,pending?:PendingResearch,focus?:Kind):Promise<boolean>;
   scope?:string;permits?(surface:SurfaceId,acknowledged?:boolean):boolean;
   claim?(surface:SurfaceId):Promise<boolean>;dismissSurface?(surface:SurfaceId):void;

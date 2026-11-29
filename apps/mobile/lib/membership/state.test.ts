@@ -94,3 +94,16 @@ it("navigation remounts do not become cold app opens after 30 minutes of foregro
   await act(async()=>{root=create(createElement(Probe));});
   expect(mocks.api.mock.calls.filter(([path])=>path.endsWith("events"))).toHaveLength(0);
 });
+
+it.each([404,500,"error","invalid"])("R2-2 keeps a valid read while pending, then removes it on %s",async result=>{
+  const f=api(),s=new MembershipState();s.setOwner("a",f);await s.refresh();const original=s.read().value;
+  let resolve!:(r:Response)=>void,reject!:(e:Error)=>void;f.mockImplementationOnce(()=>new Promise((a,b)=>{resolve=a;reject=b;}));
+  const pending=s.refresh();expect(s.read().value).toBe(original);expect(s.read().revalidating).toBe(true);
+  expect(await s.record("S8","opened")).toBe(false);expect(s.read().value).toBe(original);
+  if(result==="error")reject(Error("synthetic"));else resolve(result==="invalid"?Response.json({}):new Response(null,{status:result as number}));
+  await pending;expect(s.read().value).toBeNull();expect(s.read().revalidating).toBe(false);
+});
+it("R2-2 a timeout removes the retained read even if transport ignores abort",async()=>{
+  vi.useFakeTimers();const f=api(),s=new MembershipState();s.setOwner("a",f);await s.refresh();f.mockImplementationOnce(()=>new Promise(()=>{}));
+  const pending=s.refresh();expect(s.read().value).not.toBeNull();await vi.advanceTimersByTimeAsync(15000);await pending;expect(s.read()).toMatchObject({value:null,status:"error"});
+});

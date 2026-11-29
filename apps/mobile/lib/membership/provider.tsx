@@ -68,7 +68,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
   useEffect(()=>{if(!owner)return;const timer=setInterval(()=>{if(!claim.current&&!purchase.current)void membership.refresh();},25000);return()=>clearInterval(timer);},[owner,membership.refresh]);
   const allowed=(surface:SurfaceId,acknowledged=false,manual=false)=>{
     const m=current();
-    return permitted()&&Date.now()-m.checkedAt>=0&&Date.now()-m.checkedAt<30000&&surfaceAllowed(m.value,surface,Platform.OS==="web",acknowledged,manual);
+    return (acknowledged||!m.revalidating)&&permitted()&&Date.now()-m.checkedAt>=0&&Date.now()-m.checkedAt<30000&&surfaceAllowed(m.value,surface,Platform.OS==="web",acknowledged,manual);
   };
   const claimSurface=async(surface:SurfaceId)=>{
     if(claim.current||display||!allowed(surface))return false;
@@ -97,7 +97,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
   const open=async(surface:SurfaceId="S8",action?:PendingResearch,focus?:Kind)=>{
     if(surface==="S4"&&!permitted())await new Promise(resolve=>setTimeout(resolve,2250));
     const before=current();
-    if(claim.current||!before.value||!permitted())return false;
+    if(claim.current||before.revalidating||!before.value||!permitted())return false;
     if(Date.now()-before.checkedAt>=30000){await membership.refresh();return false;}
     if(surface!=="S4"&&surface!=="S8"&&!(allowed(surface,false,true)||acknowledged.current.has(surface)&&allowed(surface,true)))return false;
     claim.current=true;const at=session,atRoute=route;
@@ -147,7 +147,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
   useEffect(()=>{if(display?.surface!=="S17")return;const timer=setTimeout(()=>continueWelcome(),2400);return()=>clearTimeout(timer);},[display]);
   const buy=async(plan:Plan,trial=false)=>{
     const m=current().value;
-    if(Platform.OS!=="web"||purchase.current||!m||!canSell(m)||!permitted()||display?.pending?.information||display?.information)return;
+    if(Platform.OS!=="web"||purchase.current||current().revalidating||!m||!canSell(m)||!permitted()||display?.pending?.information||display?.information)return;
     purchase.current=true;setBusy(true);setMessage(null);const release=begin("purchase"),at=session;
     let verified=false;
     try{
@@ -167,7 +167,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
     if(verified)await confirmed();
   };
   const portal=async()=>{
-    if(Platform.OS!=="web"||purchase.current||!current().value||!permitted()||current().value?.billing?.platform!=="web")return;
+    if(Platform.OS!=="web"||purchase.current||current().revalidating||!current().value||!permitted()||current().value?.billing?.platform!=="web")return;
     purchase.current=true;setBusy(true);const release=begin("purchase"),at=session;
     try{const result=await billing.portal();if(currentSignIn()!==at)return;if(result.kind==="redirect")redirectBilling(result.url);else setMessage(copy.billingUnavailable);}
     finally{release();purchase.current=false;setBusy(false);}
@@ -184,7 +184,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
   const value=owner&&schedule.canPresent({...context(),protectedScreen:!!help||protection>0})?membership.value:null;
   // G3 suppresses sheets, but never hides the informational allowance meter during an ordinary task.
   const visible=owner&&!help&&!protection&&!/(?:^|\/)(legal|terms|privacy|export|delete|sign-out|help|report)(?:\/|$)/.test(route)?membership.value:null;
-  const ui:UI={value:visible,checkedAt:membership.checkedAt,status:membership.status,display,inline,busy,message,scope:`${owner}:${session}:${route}:${presentation}`,permits:(id,ack)=>!display&&allowed(id,ack),claim:claimSurface,dismissSurface:id=>{void membership.record(id,"dismissed");},refresh:membership.refresh,open,begin,protect,key:()=>current().value?actionKey():undefined,handle,purchase:buy,portal,dismiss,confirmed};
+  const ui:UI={value:visible,checkedAt:membership.checkedAt,status:membership.status,revalidating:membership.revalidating,display,inline,busy,message,scope:`${owner}:${session}:${route}:${presentation}`,permits:(id,ack)=>!display&&allowed(id,ack),claim:claimSurface,dismissSurface:id=>{void membership.record(id,"dismissed");},refresh:membership.refresh,open,begin,protect,key:()=>current().value?actionKey():undefined,handle,purchase:buy,portal,dismiss,confirmed};
   return <MembershipContext.Provider value={ui}>{children}{value&&display?<MembershipOverlay membership={value} display={display} photo={wishes.find(w=>w.details.agent?.imageUrl)?.details.agent?.imageUrl} busy={busy} message={message} onClose={dismiss} onPurchase={buy} onPortal={portal} onContinue={continueWelcome}/>:null}</MembershipContext.Provider>;
 }
 

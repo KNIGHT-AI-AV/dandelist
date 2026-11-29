@@ -16,7 +16,7 @@ export interface Membership {
   billing?:{platform:"web"|"ios"|"android"|null;plan:"monthly"|"yearly"|null;expiresAt:string|null;trialEndsAt:string|null;cancelAtPeriodEnd:boolean};
 }
 export type MembershipStatus="off"|"pending"|"valid"|"error";
-export interface MembershipSnapshot { value:Membership|null; checkedAt:number; status:MembershipStatus }
+export interface MembershipSnapshot { value:Membership|null; checkedAt:number; status:MembershipStatus; revalidating:boolean }
 interface AppOpenSession { opened:boolean; backgroundAt:number|null }
 // Process lifetime, shared across hook mounts and navigation. This is neither persisted nor sent as an ID.
 const appOpenSession:AppOpenSession={opened:false,backgroundAt:null};
@@ -38,7 +38,7 @@ function parse(value:unknown):Membership|null {
 
 /** One owner/session per store. Never persist offers, and discard late responses after owner or request changes. */
 export class MembershipState {
-  private snapshot:MembershipSnapshot={value:null,checkedAt:0,status:"off"};
+  private snapshot:MembershipSnapshot={value:null,checkedAt:0,status:"off",revalidating:false};
   private listeners=new Set<()=>void>();
   private request=0;
   private owner:string|null=null;
@@ -46,7 +46,7 @@ export class MembershipState {
   constructor(private opens:AppOpenSession={opened:false,backgroundAt:null}) {}
   readonly read=()=>this.snapshot;
   readonly subscribe=(listener:()=>void)=>{this.listeners.add(listener);return ()=>{this.listeners.delete(listener);};};
-  private publish(value:Membership|null,checkedAt=0,status:MembershipStatus=value?"valid":"off"){this.snapshot={value,checkedAt,status};this.listeners.forEach(l=>l());}
+  private publish(value:Membership|null,checkedAt=0,status:MembershipStatus=value?"valid":"off"){this.snapshot={value,checkedAt,status,revalidating:status==="pending"};this.listeners.forEach(l=>l());}
   setOwner(owner:string|null,api:Api|null){
     if(owner!==this.owner){this.request++;this.owner=owner;this.publish(null);}
     this.api=api;
@@ -55,15 +55,17 @@ export class MembershipState {
   async refresh():Promise<Membership|null>{
     const api=this.api,owner=this.owner,seq=++this.request;
     if(!owner||!api)return null;
-    this.publish(null,0,"pending");
-    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),15000);
+    this.publish(this.snapshot.value,this.snapshot.checkedAt,"pending");
+    const abort=new AbortController();
+    let timer:ReturnType<typeof setTimeout>;
+    const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{abort.abort();reject(new Error("Membership timeout"));},15000);});
     try{
-      const res=await api("/me/membership",{signal:abort.signal});
+      const res=await Promise.race([api("/me/membership",{signal:abort.signal}),timeout]);
       const value=res.status===200?parse(await res.json()):null;
       if(seq===this.request && owner===this.owner)this.publish(value,value?Date.now():0,value?"valid":res.status===404?"off":"error");
       return seq===this.request && owner===this.owner?value:null;
     }catch{if(seq===this.request && owner===this.owner)this.publish(null,0,"error");}
-    finally{clearTimeout(timer);}
+    finally{clearTimeout(timer!);}
     return null;
   }
   background(now=Date.now()){if(this.opens.backgroundAt===null)this.opens.backgroundAt=now;this.clear();}
@@ -78,9 +80,10 @@ export class MembershipState {
     if(owner===this.owner)await this.refresh();
   }
   async record(surface:SurfaceId,action:"shown"|"dismissed"|"converted"|"opened"):Promise<boolean>{
+    if(this.snapshot.revalidating)return false;
     const api=this.api,owner=this.owner,seq=++this.request;
     if(!owner||!api)return false;
-    this.publish(null,0,"pending");
+    this.publish(this.snapshot.value,this.snapshot.checkedAt,"pending");
     try{
       const res=await api("/me/membership/events",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({surface,action})});
       if(owner!==this.owner||seq!==this.request)return false;

@@ -136,3 +136,14 @@ it("MG181 an already focused ordinary text field prevents automatic invitations 
 it.each(["S5","S10"] as const)("MG181 acknowledged %s remains deliberately openable after automatic eligibility is consumed",async id=>{h.route="/membership";h.probe=id;h.value={...fixture(id),surfaces:[id,"S8"]};h.consume=true;await mount();expect(probeVisible).toBe(true);expect(ui.value?.surfaces).not.toContain(id);await act(async()=>{expect(await ui.open(id,undefined,id==="S5"?"hunt":"pick")).toBe(true);});expect(sheets()[0]!.props.display.surface).toBe(id);expect(events()).toContainEqual({surface:id,action:"opened"});});
 it("MG181 concierge limit uses an acknowledged compact form on the second attempt",async()=>{h.route="/membership";await mount();const action={...pending(),kind:"concierge" as const};await act(async()=>{await ui.open("S4",action);});expect(sheets()[0]!.props.display.pending.kind).toBe("concierge");await act(async()=>ui.dismiss());await act(async()=>{await ui.open("S4",action);});expect(ui.inline?.kind).toBe("concierge");expect(sheets()).toHaveLength(0);expect(events().filter(e=>e.surface==="S4"&&e.action==="opened")).toHaveLength(2);await act(async()=>ui.dismiss());expect(ui.inline).toBeNull();expect(events().filter(e=>e.surface==="S4"&&e.action==="dismissed")).toHaveLength(2);});
 
+
+it.each([404,500,"error"])("R2-2 acknowledged display and membership content survive revalidation then disappear on %s",async result=>{
+  h.route="/membership";h.probe="S3";h.value=fixture("S3");h.consume=true;await mount();expect(probeVisible).toBe(true);
+  const previous=ui.value;let resolve!:(r:Response)=>void,reject!:(e:Error)=>void;
+  h.api.mockImplementationOnce(()=>new Promise((a,b)=>{resolve=a;reject=b;}));let pending!:Promise<Membership|null>;
+  await act(async()=>{pending=ui.refresh();});expect(ui.value).toBe(previous);expect(probeVisible).toBe(true);expect(ui.revalidating).toBe(true);
+  await act(async()=>{expect(await ui.claim?.("S8")).toBe(false);expect(await ui.open()).toBe(false);await ui.purchase("yearly");await ui.portal();});
+  expect(ui.value).toBe(previous);expect(h.api.mock.calls.some(([p])=>p.includes("billing"))).toBe(false);
+  await act(async()=>{if(result==="error")reject(Error("synthetic"));else resolve(new Response(null,{status:result as number}));await pending;});
+  expect(ui.value).toBeNull();expect(probeVisible).toBe(false);
+});
