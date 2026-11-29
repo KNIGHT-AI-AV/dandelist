@@ -2,13 +2,15 @@ import { createContext,useContext,useEffect } from "react";
 import type { Membership } from "./state";
 import type { Continuation } from "./continuation";
 import type { Plan } from "./checkout";
-import type { Suppression } from "./schedule";
+import type { Suppression,SurfaceId } from "./schedule";
 export type Kind=keyof Membership["allowances"];
 export interface PendingResearch {kind:Kind;title:string;resume():void;free():void;intent?:Continuation;resetAt?:string;information?:boolean}
-export interface Display {surface:"S4"|"S8"|"S17";pending?:PendingResearch;information?:boolean;billedBy?:string}
+export interface Display {surface:SurfaceId;pending?:PendingResearch;focus?:Kind;information?:boolean;billedBy?:string}
 export interface UI {
   value:Membership|null;checkedAt:number;display:Display|null;inline:PendingResearch|null;busy:boolean;message:string|null;
-  refresh():Promise<Membership|null>;open(surface?:"S4"|"S8",pending?:PendingResearch):Promise<boolean>;
+  refresh():Promise<Membership|null>;open(surface?:SurfaceId,pending?:PendingResearch,focus?:Kind):Promise<boolean>;
+  scope?:string;permits?(surface:SurfaceId,acknowledged?:boolean):boolean;
+  claim?(surface:SurfaceId):Promise<boolean>;dismissSurface?(surface:SurfaceId):void;
   begin(kind:Suppression):()=>void;protect():()=>void;key():string|undefined;
   handle(error:unknown,pending:PendingResearch):Promise<boolean>;
   purchase(plan:Plan,trial?:boolean):Promise<void>;portal():Promise<void>;dismiss():void;confirmed():Promise<void>;

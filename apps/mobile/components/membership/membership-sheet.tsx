@@ -16,17 +16,25 @@ import { MemberCardView } from "./member-card";
 import { MemberWelcome } from "./member-welcome";
 import { PlanCards } from "./plan-cards";
 import { MembershipHero } from "./hero";
+import { TrialTimelineView } from "./trial-timeline";
+import { YearlyCardView } from "./inline-surfaces";
 export interface SheetProps {membership:Membership;display:Display;busy?:boolean;message?:string|null;photo?:string;celebrate?:boolean;onClose():void;onPurchase(plan:Plan,trial?:boolean):void;onPortal():void;onContinue():void}
 export function MembershipSheet({membership:m,display,busy=false,message,photo,celebrate=false,onClose,onPurchase,onPortal,onContinue}:SheetProps){
   const p=usePalette(),[plan,setPlan]=useState<Plan>("yearly"),web=Platform.OS==="web";
+  if(!web&&!["S4","S8","S11","S17"].includes(display.surface))return null;
+  if(m.tier!=="free"&&!["S4","S8","S11","S15","S16","S17"].includes(display.surface))return null;
   if(display.surface==="S17")return <MemberWelcome membership={m} celebrate={celebrate} onContinue={onContinue} onClose={onClose}/>;
   const sales=web&&canSell(m)&&!display.pending?.information&&!display.information;
+  if(display.surface==="S11")return <Frame onClose={onClose}><TrialTimelineView membership={m}/></Frame>;
+  if(display.surface==="S15"&&web&&m.tier==="member"&&m.state==="active"&&m.billing?.plan==="monthly"&&m.billing.platform==="web"&&m.available===true)return <Frame footer="sales" onClose={onClose}><YearlyCardView onOpen={onPortal}/><MemberText muted style={type.footnote}>{copy.renewal}</MemberText></Frame>;
+  const invitation=display.surface==="S1"?copy.firstTitle:display.surface==="S7"?copy.weeklyTitle:display.surface==="S12"?copy.endedTitle:display.surface==="S13"?copy.winbackTitle:copy.title;
+  const subtitle=display.surface==="S12"?copy.endedBody:display.surface==="S13"?copy.winbackBody:copy.subtitle;
   return <Frame compact={display.surface==="S4"} footer={display.surface==="S4"?"none":sales?"sales":"close"} onClose={onClose}>
     {display.surface==="S4"?<><MemberText style={type.title1}>{copy.limitTitle}</MemberText>{display.pending?<LimitFacts membership={m} pending={{...display.pending,free:()=>{onClose();display.pending!.free();}}}/>:null}</>:sales?<>
       <MembershipHero photo={photo}/>
-      <Eyebrow style={{fontFamily:fonts.sansDisplay}}>{copy.membership}</Eyebrow><MemberText style={type.title1}>{copy.title}</MemberText><MemberText muted>{copy.subtitle}</MemberText>
+      <Eyebrow style={{fontFamily:fonts.sansDisplay}}>{copy.membership}</Eyebrow><MemberText style={type.title1}>{invitation}</MemberText><MemberText muted>{subtitle}</MemberText>
     </>:null}
-    {sales?<><Hairline/>{display.surface!=="S4"?<BenefitRows/>:null}<PlanCards plan={plan} onSelect={setPlan}/>
+    {sales?<><Hairline/>{display.surface!=="S4"?<BenefitRows focus={display.focus}/>:null}<PlanCards plan={plan} onSelect={setPlan}/>
       {m.trialEligible?<MemberText style={type.footnote}>{copy.trialTerms.replace("{price}",plan==="yearly"?copy.yearPrice:copy.monthPrice)}</MemberText>:null}
       <PrimaryButton commit accent wrap label={m.trialEligible?copy.trialStart:plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} busyLabel={copy.busy} busy={busy} onPress={()=>onPurchase(plan,m.trialEligible)}/>
       {m.trialEligible?<QuietButton label={plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} onPress={()=>{if(!busy)onPurchase(plan,false);}}/>:null}

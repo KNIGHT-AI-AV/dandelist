@@ -23,7 +23,7 @@ export function Frame({children,onClose,welcome=false,compact=false,footer="clos
     {focus?<ScrollView keyboardShouldPersistTaps="handled" style={{flexShrink:1}}>{body}</ScrollView>:body}
   </View>;
 }
-export function MemberText({children,muted=false,style}:{children:ReactNode;muted?:boolean;style?:ViewStyle|object}){
-  const p=usePalette();return <Text style={[type.callout,{color:muted?p.membershipMuted:p.membershipInk},style]}>{children}</Text>;
+export function MemberText({children,muted=false,style,accessibilityLabel}:{children:ReactNode;muted?:boolean;style?:ViewStyle|object;accessibilityLabel?:string}){
+  const p=usePalette();return <Text accessibilityLabel={accessibilityLabel} style={[type.callout,{color:muted?p.membershipMuted:p.membershipInk},style]}>{children}</Text>;
 }
 export function Mono({children}:{children:ReactNode}){return <MemberText style={{...type.figure15,fontFamily:fonts.figure}}>{children}</MemberText>;}
