@@ -28,6 +28,8 @@ beforeAll(async()=>{
   pg=new PGlite();db={query:(q,p)=>pg.query(q,p) as never,exec:q=>pg.exec(q)};await migrate(db);
   // A database-owned test clock, replacing only function bodies in this disposable database.
   await db.exec("create table test_clock(at timestamptz);insert into test_clock values('2026-11-28T20:00Z');create function test_now() returns timestamptz language sql as $$select at from test_clock$$;");
+  // Inserts must use the same clock as the functions, including after real UTC midnight passes the fixture date.
+  await db.exec("alter table entitlement_hunts alter column admitted_at set default test_now()");
   for(const file of ["032_entitlements.sql","035_free_tier.sql"]){
     const sql=await readFile(new URL(`../sql/${file}`,import.meta.url),"utf8");
     for(const fn of sql.match(/create (?:or replace )?function[\s\S]*?\$\$;/g)??[])await db.exec(fn.replace("create function","create or replace function").replaceAll("clock_timestamp()","test_now()"));
