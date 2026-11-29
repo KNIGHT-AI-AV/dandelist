@@ -21,12 +21,14 @@ mobile('G6-price','apps/mobile/components/membership/plan-cards.tsx','size={type
 mobile('G7-available',gate,'if(!m||m.available!==true)','if(!m)',provider,'MG181 .*suppresses during typing');
 mobile('G8-copy','apps/mobile/lib/membership/copy.json','"status": "UNCLEANED"','"status": "CLEANED"','lib/membership/production.test.tsx','all membership copy');
 mobile('native-sales',gate,'if(!web&&surface!=="S11"&&surface!=="S16")','if(false&&!web&&surface!=="S11"&&surface!=="S16")',provider,'MG181 .*native information only');
-mobile('claim-ack',ui,'return !!ack&&currentSignIn()===at','return true&&currentSignIn()===at',provider,'MG181 .*refused display claim');
+mobile('claim-ack',ui,'const ok=!!ack&&currentSignIn()===at','const ok=true&&currentSignIn()===at',provider,'MG181 .*refused display claim');
 mobile('lease-consumed',hook,'ui.permits?.(surface,true)','ui.permits?.(surface)',provider,'MG181 .*keeps the acknowledged display');
 mobile('dismiss-report',ui,'void membership.record(id,"dismissed");','/* reporting removed */',provider,'MG181 S10 dismissal');
 mobile('S5-delay',hook,'Date.now()<notBefore','false',provider,'MG181 S5 waits at least');
 mobile('S5-revoke',ui,'${route}:${presentation}','${route}',provider,'MG181 a sheet revokes');
 mobile('S6-focus',ui,'focus:focus??action?.kind','focus:undefined',provider,'MG181 member mark opening');
+mobile('shown-origin-open',ui,'||acknowledged.current.has(surface)&&allowed(surface,true)','',provider,'MG181 acknowledged .*remains deliberately openable');
+mobile('S6-pick-standing','apps/mobile/components/membership/inline-surfaces.tsx',':<MemberMarkView kind="pick" onPress={()=>void ui.open("S6",undefined,"pick")}/>',':null',surface,'MG181 the pick member mark remains');
 mobile('S9-offscreen',hook,'usePageShown(page)===true&&','true&&',surface,'MG181 offscreen Details');
 mobile('S9-covered',hook,'usePathname()==="/wishes"','true',surface,'MG181 offscreen Details');
 mobile('S10-local-dismiss',hook,'setHidden(key);ui.dismissSurface','setHidden(null);ui.dismissSurface',provider,'MG181 S10 dismissal');

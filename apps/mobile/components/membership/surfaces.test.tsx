@@ -26,7 +26,7 @@ const {AllowanceMeter,AllowanceMeterView}=await import("./allowance-meter");
 const {LimitNotice}=await import("./limit-sheet");
 const {WebPill}=await import("./web-pill");
 const {ReturnStatus}=await import("./return-status");
-const {AfterSuccessCardView,MemberMark,MemberMarkView,PlanLine,LastResearchNoteView,PlanLineView,LastResearchNote,PickTeaserView,YearlyCardView,BillingBannerView}=await import("./inline-surfaces");
+const {AfterSuccessCardView,MemberMark,MemberMarkView,PlanLine,LastResearchNoteView,PlanLineView,LastResearchNote,PickTeaser,PickTeaserView,YearlyCardView,BillingBannerView}=await import("./inline-surfaces");
 const {TrialTimelineView,TrialBannerView}=await import("./trial-timeline");
 const {CompactLimitView}=await import("./limit-sheet");
 const base=():Membership=>({tier:"free",state:"none",source:null,trialEligible:true,available:true,surfaces:["S2","S4","S8","S14"],billing:{platform:null,plan:null,expiresAt:null,trialEndsAt:null,cancelAtPeriodEnd:false},allowances:Object.fromEntries(["hunt","concierge","pick","retake"].map(k=>[k,{used:3,left:0,cap:3,resetAt:"2026-12-01T00:00:00Z"}])) as Membership["allowances"]});
@@ -181,3 +181,4 @@ it.each(["ios","android"])("MG181 raw sales views also fail closed on native %s"
 });
 it("MG181 keeping a compact conversation closes its notice and invokes the free action",async()=>{h.ui.value=base();h.ui.permits.mockReturnValue(true);h.ui.inline={kind:"concierge",title:"Synthetic kept message",resume:h.next,free:h.close};await render(createElement(LimitNotice,{kind:"concierge"}));await act(async()=>buttons().find(n=>n.props.label===copy.keepChat)!.props.onPress());expect(h.ui.dismiss).toHaveBeenCalledOnce();expect(h.close).toHaveBeenCalledOnce();});
 it.each(["ios","android"] as const)("MG181 web Settings keeps %s billing factual without a Stripe yearly offer",async platform=>{await render(createElement(MemberCardView,{membership:{...base(),tier:"member",state:"active",billing:{...base().billing!,platform,plan:"monthly"}},onPortal:h.portal,onYearly:h.next}));expect(text()).not.toContain(copy.switchYearly);expect(text()).not.toContain(copy.yearPrice);});
+it("MG181 the pick member mark remains after the daily teaser is dismissed",async()=>{h.ui.value=base();h.ui.permits.mockReturnValue(true);await render(createElement(PickTeaser,{day:"2026-11-28"}));expect(text()).toContain("A daily pick with membership.");await act(async()=>buttons().find(n=>n.props.label===copy.notNow)!.props.onPress());expect(text()).not.toContain("A daily pick with membership.");const mark=root.root.findByProps({testID:"member-mark-pick"});await act(async()=>mark.props.onPress());expect(h.ui.open).toHaveBeenCalledWith("S6",undefined,"pick");expect(h.ui.dismissSurface).toHaveBeenCalledWith("S10");});

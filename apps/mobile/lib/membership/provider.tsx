@@ -33,6 +33,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
   const [presentation,setPresentation]=useState(0);
   const automaticSeen=useRef(new Set<SurfaceId>());
   const automaticAttempt=useRef(new Map<SurfaceId,number>());
+  const acknowledged=useRef(new Set<SurfaceId>());
   const pending=useRef<PendingResearch|null>(null),welcome=useRef(false);
   const bound=useMemo(()=>bindToSignIn(auth.api,session),[auth.api,session]);
   const billing=useMemo(()=>billingService(bound,owner??"").web,[bound,owner]);
@@ -59,6 +60,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
   },[owner,begin]);
   useEffect(()=>{setDisplay(null);setInline(null);setMessage(null);pending.current=null;welcome.current=false;seenLimit.current=false;automaticSeen.current.clear();automaticAttempt.current.clear();},[owner,session]);
   useEffect(()=>{if(owner)void membership.refresh();},[route]);
+  useEffect(()=>{acknowledged.current.clear();},[owner,session,route]);
   useEffect(()=>tasks.length?begin("hunt"):undefined,[tasks.length,begin]);
   useEffect(()=>{if(help||protection){setDisplay(null);setInline(null);}},[help,protection]);
   // G3 token releases and the settle deadline must update inline surfaces as well as sheets.
@@ -73,7 +75,9 @@ export function MembershipProvider({children}:{children:ReactNode}){
     claim.current=true;const at=session,atRoute=latest.current.route,atOwner=latest.current.owner;
     try{
       const ack=await membership.record(surface,"shown");
-      return !!ack&&currentSignIn()===at&&latest.current.owner===atOwner&&latest.current.route===atRoute&&allowed(surface,true);
+      const ok=!!ack&&currentSignIn()===at&&latest.current.owner===atOwner&&latest.current.route===atRoute&&allowed(surface,true);
+      if(ok)acknowledged.current.add(surface);
+      return ok;
     }finally{claim.current=false;}
   };
   useEffect(()=>{
@@ -84,7 +88,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
     void (async()=>{
       if(await claimSurface(surface)){
         automaticSeen.current.add(surface);
-        setPresentation(n=>n+1);setDisplay({surface});
+        acknowledged.current.clear();setPresentation(n=>n+1);setDisplay({surface});
       }
     })();
     // record() clears the read during its request; the claim itself fences route and owner changes.
@@ -95,7 +99,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
     const before=current();
     if(claim.current||!before.value||!permitted())return false;
     if(Date.now()-before.checkedAt>=30000){await membership.refresh();return false;}
-    if(surface!=="S4"&&surface!=="S8"&&!allowed(surface,false,true))return false;
+    if(surface!=="S4"&&surface!=="S8"&&!(allowed(surface,false,true)||acknowledged.current.has(surface)&&allowed(surface,true)))return false;
     claim.current=true;const at=session,atRoute=route;
     try{
       const ack=await membership.record(surface,"opened");
@@ -103,7 +107,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
       if(surface!=="S4"&&surface!=="S8"&&!allowed(surface,true,true))return false;
       pending.current=action??null;setMessage(null);
       if(surface==="S4"&&seenLimit.current){setInline(action??null);setDisplay(null);return true;}
-      setPresentation(n=>n+1);setDisplay({surface,pending:action,focus:focus??action?.kind});
+      acknowledged.current.clear();setPresentation(n=>n+1);setDisplay({surface,pending:action,focus:focus??action?.kind});
       if(surface==="S4")seenLimit.current=true;
       return true;
     }finally{claim.current=false;}
@@ -124,7 +128,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
     welcome.current=true;
     const original=display;
     if(original&&original.surface!=="S17")await membership.record(original.surface,"converted");
-    if(current().value?.surfaces.includes("S17")&&permitted()&&await membership.record("S17","shown")&&current().value&&permitted())setDisplay({surface:"S17"});
+    if(current().value?.surfaces.includes("S17")&&permitted()&&await membership.record("S17","shown")&&current().value&&permitted()){acknowledged.current.clear();setPresentation(n=>n+1);setDisplay({surface:"S17"});}
     else resume();
   };
   useEffect(()=>{

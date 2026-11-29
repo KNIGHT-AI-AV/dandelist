@@ -54,8 +54,9 @@ export function PickTeaserView({membership,onOpen,onDismiss}:{membership:Members
   const p=usePalette();if(Platform.OS!=="web")return null;return <InlineCard id="surface-S10"><View accessible={false} importantForAccessibility="no-hide-descendants" style={{height:80,borderRadius:radius.sm,backgroundColor:p.track,opacity:0.5}}/><MemberMarkView kind="pick" onPress={onOpen}/><MemberText>{words(copy.pickTeaser,{date:localDate(membership.allowances.pick.resetAt)})}</MemberText><QuietButton label={copy.notNow} onPress={onDismiss}/></InlineCard>;
 }
 export function PickTeaser({day}:{day:string}){
-  const ui=useMembershipUI(),s=useSurface("S10",{identity:day,active:useMembershipPage("list")&&ui.value?.allowances.pick.left===0});
-  return s.visible&&ui.value?<PickTeaserView membership={ui.value} onOpen={()=>void ui.open("S10",undefined,"pick")} onDismiss={s.dismiss}/>:null;
+  const ui=useMembershipUI(),active=useMembershipPage("list")&&ui.value?.allowances.pick.left===0;
+  const mark=useSurface("S6",{identity:`pick:${day}`,active}),s=useSurface("S10",{identity:day,active});
+  return mark.visible&&ui.value?(s.visible?<PickTeaserView membership={ui.value} onOpen={()=>void ui.open("S10",undefined,"pick")} onDismiss={s.dismiss}/>:<MemberMarkView kind="pick" onPress={()=>void ui.open("S6",undefined,"pick")}/>):null;
 }
 export function YearlyCardView({onOpen}:{onOpen():void}){
   if(Platform.OS!=="web")return null;
