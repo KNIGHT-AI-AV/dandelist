@@ -9,6 +9,7 @@ fs.mkdirSync(logs, { recursive: true });
 const plants = [];
 const plant = (name, file, from, to, test, selector, app = 'api') => plants.push({ name, file, from, to, test, selector, app });
 plant('A1-client-day', 'apps/api/src/picks.ts', '{day},`pick_${day}`', '{utcDay:now.toISOString().slice(0,10)},`pick_${now.toISOString().slice(0,10)}`', 'picks', 'client pick day admission');
+plant('A2-deleting', 'apps/api/src/billing/stripe.ts', 'if (["active", "past_due", "incomplete", "trialing"].includes(sub.status))', 'if (!mapping && sub.metadata?.user_id && ["active", "past_due", "incomplete"].includes(sub.status))', 'stripe-billing', 'deletion race queues');
 const originals = new Map(plants.map(p => [p.file, fs.readFileSync(path.join(root, p.file))]));
 const results = [];
 function run(p, suffix) {

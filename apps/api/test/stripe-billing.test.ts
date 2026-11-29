@@ -348,6 +348,40 @@ it("webhooks never mutate subscriptions or money", async () => {
   await postEvent(event("charge.refunded", { id: "ch_fixture", customer: "cus_fixture", payment_intent: "pi_fixture", refunded: true, amount: 999, amount_refunded: 999 }));
   expect(calls.every(c => c.method === "GET")).toBe(true);
 });
+it.each(["active", "past_due", "incomplete", "trialing"])("deletion race queues verified checkout and subscription while users row exists: %s", async status => {
+  await billing.checkout(a, "monthly");
+  await purchased();
+  let release!: () => void, started!: () => void;
+  const waiting = new Promise<void>(r => { release = r; });
+  const cancelling = new Promise<void>(r => { started = r; });
+  const delayed: StripeTransport = { request: async <T>(method: "GET"|"POST"|"DELETE", path: string, fields?: Record<string,string>, key?: string): Promise<T> => {
+    if (method === "DELETE") { started(); await waiting; }
+    return request<T>(method, path, fields, key);
+  } };
+  const deleting = new StripeBilling(db, delayed, settings, true).prepareDeletion(a);
+  await cancelling;
+  subscription = sub({ id: "sub_racing", status });
+  const checkout = { id: [...sessions.values()][0]!.id, customer: "cus_fixture", client_reference_id: a, subscription: "sub_racing", mode: "subscription" };
+  try {
+    expect((await db.query("select 1 from users where id=$1", [a])).rows).toHaveLength(1);
+    for (const payload of [event("checkout.session.completed", checkout), event("customer.subscription.created")]) expect((await postEvent(payload)).status).toBe(200);
+    expect((await db.query("select 1 from billing_pending_cancellations where subscription_id='sub_racing'")).rows).toHaveLength(1);
+    expect(calls.filter(c => c.method !== "GET").slice(2).every(c => c.method !== "DELETE")).toBe(true);
+  } finally { release(); await deleting; }
+  await db.query("delete from users where id=$1", [a]);
+  expect(await billing.retryCancellations()).toEqual({ remaining: 0 });
+  expect(calls.some(c => c.method === "DELETE" && c.path === "/v1/subscriptions/sub_racing")).toBe(true);
+});
+it.each(["active", "past_due", "incomplete", "trialing"])("unmapped verified subscription queues even without account metadata: %s", async status => {
+  expect((await postEvent(event("customer.subscription.updated", sub({status})))).status).toBe(200);
+  expect((await db.query("select * from billing_pending_cancellations")).rows).toEqual([{subscription_id:"sub_fixture"}]);
+  expect(calls).toHaveLength(0);
+});
+it("checkout after completed deletion still queues a verified subscription", async () => {
+  await db.query("delete from users where id=$1", [a]);
+  expect((await postEvent(event("checkout.session.completed", {customer:"cus_fixture",subscription:"sub_fixture",mode:"subscription"}))).status).toBe(200);
+  expect((await db.query("select * from billing_pending_cancellations")).rows).toEqual([{subscription_id:"sub_fixture"}]);
+});
 it.each([false, true])("deletion cancels before account rows go, Stripe failure=%s retains only a durable ID and deidentifies consent", async failure => {
   await billing.checkout(a, "monthly"); await purchased(); failCancel = failure;
   const observe = vi.spyOn(db, "query");

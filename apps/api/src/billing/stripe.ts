@@ -134,7 +134,8 @@ export class StripeBilling {
     return this.transport.request<Subscription>("GET", `/v1/subscriptions/${subId}`);
   }
   private async apply(eventId: string, eventAt: number, sub: Subscription, override?: EntitlementState) {
-    const userId = (await this.db.query<{ user_id: string }>("select user_id from billing_customers where customer_id=$1 and not deleting", [id(sub.customer)])).rows[0]?.user_id;
+    const mapping = (await this.db.query<{ user_id: string; deleting: boolean }>("select b.user_id,b.deleting from billing_customers b join users u on u.id=b.user_id where b.customer_id=$1", [id(sub.customer)])).rows[0];
+    const userId = mapping?.deleting ? undefined : mapping?.user_id;
     if (!/^sub_[a-z0-9_]+$/i.test(sub.id) || sub.items.has_more || sub.items.data.length !== 1) throw new Error("stripe_subscription_shape");
     const line = sub.items.data[0]!;
     const plan = line.price.id === this.settings.monthlyPrice ? "monthly" : line.price.id === this.settings.yearlyPrice ? "yearly" : undefined;
@@ -144,8 +145,7 @@ export class StripeBilling {
     if (end <= start) throw new Error("stripe_subscription_period");
     // A Checkout may finish while deletion is in progress. Queue its verified membership ID for the later sweep.
     if (!userId) {
-      const account = sub.metadata?.user_id;
-      if (account && /^[0-9a-f-]{36}$/i.test(account) && !(await this.db.query("select 1 from users where id=$1", [account])).rows.length && ["active", "past_due", "incomplete"].includes(sub.status)) {
+      if (["active", "past_due", "incomplete", "trialing"].includes(sub.status)) {
         await this.db.query("insert into billing_pending_cancellations(subscription_id)values($1)on conflict do nothing", [sub.id]);
       }
       return false;
@@ -176,8 +176,7 @@ export class StripeBilling {
       if (obj.mode !== "subscription") return;
       subId = id(obj.subscription);
       const owner = (await this.db.query<{ user_id: string; checkout_id: string }>("select user_id,checkout_id from billing_customers where customer_id=$1", [id(obj.customer)])).rows[0];
-      if (!owner) return;
-      if (obj.client_reference_id !== owner.user_id || obj.id !== owner.checkout_id) throw new Error("stripe_checkout_binding");
+      if (owner && (obj.client_reference_id !== owner.user_id || obj.id !== owner.checkout_id)) throw new Error("stripe_checkout_binding");
     } else if (event.type === "charge.refunded") {
       if (obj.refunded !== true || !Number.isSafeInteger(obj.amount) || Number(obj.amount) <= 0 || obj.amount_refunded !== obj.amount) return;
       const intent = id(obj.payment_intent);
