@@ -15,7 +15,7 @@ export interface Membership {
   available?:boolean;
   billing?:{platform:"web"|"ios"|"android"|null;plan:"monthly"|"yearly"|null;expiresAt:string|null;trialEndsAt:string|null;cancelAtPeriodEnd:boolean};
 }
-export type MembershipStatus="off"|"pending"|"valid"|"error";
+export type MembershipStatus="off"|"unknown"|"pending"|"valid"|"error";
 export interface MembershipSnapshot { value:Membership|null; checkedAt:number; status:MembershipStatus; revalidating:boolean }
 interface AppOpenSession { opened:boolean; backgroundAt:number|null }
 // Process lifetime, shared across hook mounts and navigation. This is neither persisted nor sent as an ID.
@@ -43,7 +43,7 @@ function parse(value:unknown):Membership|null {
 
 /** One owner/session per store. Never persist offers, and discard late responses after owner or request changes. */
 export class MembershipState {
-  private snapshot:MembershipSnapshot={value:null,checkedAt:0,status:"off",revalidating:false};
+  private snapshot:MembershipSnapshot={value:null,checkedAt:0,status:"unknown",revalidating:false};
   private listeners=new Set<()=>void>();
   private request=0;
   private actionRefreshAt=-Infinity;
@@ -52,7 +52,7 @@ export class MembershipState {
   constructor(private opens:AppOpenSession={opened:false,backgroundAt:null},pending=false) {if(pending)this.snapshot={value:null,checkedAt:0,status:"pending",revalidating:true};}
   readonly read=()=>this.snapshot;
   readonly subscribe=(listener:()=>void)=>{this.listeners.add(listener);return ()=>{this.listeners.delete(listener);};};
-  private publish(value:Membership|null,checkedAt=0,status:MembershipStatus=value?"valid":"off"){this.snapshot={value,checkedAt,status,revalidating:status==="pending"};this.listeners.forEach(l=>l());}
+  private publish(value:Membership|null,checkedAt=0,status:MembershipStatus=value?"valid":"unknown"){this.snapshot={value,checkedAt,status,revalidating:status==="pending"};this.listeners.forEach(l=>l());}
   setOwner(owner:string|null,api:Api|null){
     if(owner!==this.owner){this.request++;this.owner=owner;this.publish(null);}
     this.api=api;

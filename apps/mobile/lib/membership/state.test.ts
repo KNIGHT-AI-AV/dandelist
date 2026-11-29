@@ -39,6 +39,12 @@ it.each([null,{tier:"other"},{...membership(),surfaces:["S18"]},{...membership()
   const s=new MembershipState();s.setOwner("a",async()=>Response.json(payload));await s.refresh();expect(s.read().value).toBeNull();
 });
 it("state transport failure leaves no offers",async()=>{const s=new MembershipState();s.setOwner("a",async()=>{throw Error("synthetic");});await s.refresh();expect(s.read().value).toBeNull();});
+it("R3-1 only a server 404 establishes off; local clears and owner/session changes are unknown",async()=>{
+  const s=new MembershipState();expect(s.read().status).toBe("unknown");s.setOwner("a:1",async()=>new Response(null,{status:404}));
+  expect(s.read().status).toBe("unknown");await s.refresh();expect(s.read().status).toBe("off");
+  s.clear();expect(s.read()).toMatchObject({value:null,status:"unknown",revalidating:false});
+  s.setOwner("a:2",api());expect(s.read().status).toBe("unknown");await s.recheck();expect(s.read().status).toBe("valid");
+});
 it.each(["trial","member"])("S17 verified welcome is accepted for %s without accepting sales surfaces",async tier=>{
   const s=new MembershipState();s.setOwner("a",async()=>Response.json({...membership(),tier,state:tier==="trial"?"trialing":"active",surfaces:["S17"]}));
   await s.refresh();expect(s.read().value?.surfaces).toEqual(["S17"]);
