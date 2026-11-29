@@ -5,7 +5,7 @@ vi.mock("./storage", () => ({
   getSecret: async (k: string) => store.get(k) ?? null,
   setSecret: async (k: string, v: string | null) => void (v === null ? store.delete(k) : store.set(k, v)),
 }));
-import { answerPick, fetchTodayPick, hiddenDay, hideForDay, knownPick, localDay, pickAdded, pickSkipped, rememberPick, sameOwner, showsPick, subscribePickAnswers, wasPickAdded, wasPickSkipped, type TodayPick } from "./picks";
+import { pastPickPhoto, answerPick, fetchTodayPick, hiddenDay, hideForDay, knownPick, localDay, pickAdded, pickSkipped, rememberPick, sameOwner, showsPick, subscribePickAnswers, wasPickAdded, wasPickSkipped, type TodayPick } from "./picks";
 
 const pick: TodayPick = { id: "p1", day: "2026-10-29", status: "ready", title: "Riva Aquariva Super", kind: "own", why: "It goes with the summers on the lake you wrote about.", summary: "", photo: null, createdAt: "2026-10-29T12:00:00.000Z" };
 
@@ -78,4 +78,11 @@ describe("today's pick on the list", () => {
     pickSkipped("p11");
     expect(heard).toBe(2);
   });
+});
+
+it("R3-3 past photo is the latest actual past pick for only the current sign-in",()=>{
+  const owner={account:"teaser-owner",at:101};
+  for(const [id,day] of [["teaser-old","2026-11-25"],["teaser-recent","2026-11-27"],["teaser-today","2026-11-28"],["teaser-future","2026-11-29"]])rememberPick({...pick,id:id!,day:day!,photo:{url:id!}},owner);
+  expect(pastPickPhoto(owner,"2026-11-28")).toBe("teaser-recent");
+  expect(pastPickPhoto({...owner,at:102},"2026-11-28")).toBeUndefined();expect(pastPickPhoto(null,"2026-11-28")).toBeUndefined();
 });

@@ -2,21 +2,23 @@ import { createElement } from "react";
 import { act,create,type ReactTestRenderer } from "react-test-renderer";
 import { afterEach,beforeEach,expect,it,vi } from "vitest";
 import { THEMES,type,THEME_ORDER } from "../../lib/palette";
+import type { Wish } from "../../lib/wishes";
 import type { Membership } from "../../lib/membership/state";
 import type { SurfaceId } from "../../lib/membership/schedule";
 import { copy,localDate } from "../../lib/membership/words";
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
-const h=vi.hoisted(()=>({platform:"web",zoom:1,reduced:false,fontScale:1,theme:"emerald",page:"list",route:"/wishes",ui:{value:null as Membership|null,inline:null as unknown,open:vi.fn(),portal:vi.fn(),scope:"owner:session",checkedAt:0,permits:vi.fn(),claim:vi.fn(),dismissSurface:vi.fn(),dismiss:vi.fn()},close:vi.fn(),buy:vi.fn(),portal:vi.fn(),next:vi.fn()}));
+const h=vi.hoisted(()=>({wishes:[] as Wish[],past:vi.fn(),api:vi.fn(),picksRequest:vi.fn(),platform:"web",zoom:1,reduced:false,fontScale:1,theme:"emerald",page:"list",route:"/wishes",ui:{value:null as Membership|null,inline:null as unknown,open:vi.fn(),portal:vi.fn(),scope:"owner:session",checkedAt:0,permits:vi.fn(),claim:vi.fn(),dismissSurface:vi.fn(),dismiss:vi.fn()},close:vi.fn(),buy:vi.fn(),portal:vi.fn(),next:vi.fn()}));
 vi.mock("react-native",()=>({Platform:{get OS(){return h.platform;}},PanResponder:{create:(p:object)=>({panHandlers:p})},useWindowDimensions:()=>({fontScale:h.fontScale,height:844}),Text:"Text",View:"View",Pressable:"Pressable",ScrollView:"ScrollView",Modal:"Modal",StyleSheet:{absoluteFill:{},flatten:(s:unknown)=>s},Animated:{View:"AnimatedView",Value:class{constructor(public value:number){}setValue(n:number){this.value=n;}interpolate(v:{outputRange:number[]}){return v.outputRange.at(-1);}},timing:()=>({start(){},stop(){}}),spring:()=>({start(){},stop(){}})}}));
 vi.mock("expo-blur",()=>({BlurView:"BlurView"}));
+vi.mock("expo-image",()=>({Image:"Image"}));
 vi.mock("../../lib/viewport",()=>({zoom:()=>h.zoom}));
 vi.mock("expo-router",()=>({usePathname:()=>h.route,router:{push:vi.fn()}}));
 vi.mock("../home/pager",()=>({usePageShown:(page:string)=>page===h.page}));
 vi.mock("../../lib/motion",()=>({ease:{sheet:{}},spring:{settle:{},snap:{}},step:{staggerMs:50},haptic:{success:vi.fn(),select:vi.fn()},native:false,useReducedMotion:()=>h.reduced,usePress:()=>({scale:1})}));
 vi.mock("../../lib/theme",async()=>{const tokens=await import("../../lib/palette");return {...tokens,usePalette:()=>tokens.THEMES[h.theme as keyof typeof tokens.THEMES].palette};});
-vi.mock("../../lib/wishes",()=>({useWishes:()=>({wishes:[]})}));
-vi.mock("../../lib/auth",()=>({useAuth:()=>({user:null}),currentSignIn:()=>1}));
-vi.mock("../../lib/picks",()=>({pastPickPhoto:()=>undefined}));
+vi.mock("../../lib/wishes",()=>({useWishes:()=>({wishes:h.wishes})}));
+vi.mock("../../lib/auth",()=>({useAuth:()=>({user:{id:"a"},api:h.api}),currentSignIn:()=>1}));
+vi.mock("../../lib/picks",()=>({pastPickPhoto:h.past,fetchTodayPick:h.picksRequest}));
 vi.mock("../../lib/sound",()=>({play:vi.fn()}));
 vi.mock("../../lib/membership/ui",()=>({useMembershipUI:()=>h.ui}));
 vi.mock("../lux",()=>({Eyebrow:(p:object)=>createElement("Text",p),Hairline:"Hairline",PrimaryButton:(p:object)=>createElement("Button",p),QuietButton:(p:object)=>createElement("Button",p),Photo:"Photo",Shade:"Shade",Grain:"Grain",Icon:"Icon"}));
@@ -41,7 +43,7 @@ const render=async(node:ReturnType<typeof createElement>)=>act(async()=>{root=cr
 const text=()=>JSON.stringify(root.toJSON());
 const sheet=async(m=base(),surface:"S4"|"S8"|"S17"="S8")=>render(createElement(MembershipSheet,{membership:m,display:{surface,...(surface==="S4"?{pending:{kind:"hunt" as const,title:"A Leica Q3",resume:h.next,free:h.next}}:{})},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));
 const buttons=()=>root.root.findAll(n=>n.type==="Button" as never);
-beforeEach(()=>{h.platform="web";h.zoom=1;h.reduced=false;h.fontScale=1;h.theme="emerald";h.page="list";h.route="/wishes";h.ui.value=null;h.ui.inline=null;vi.clearAllMocks();h.ui.permits.mockReturnValue(false);h.ui.claim.mockResolvedValue(true);});
+beforeEach(()=>{h.wishes=[];h.past.mockReset();h.platform="web";h.zoom=1;h.reduced=false;h.fontScale=1;h.theme="emerald";h.page="list";h.route="/wishes";h.ui.value=null;h.ui.inline=null;vi.clearAllMocks();h.ui.permits.mockReturnValue(false);h.ui.claim.mockResolvedValue(true);});
 afterEach(async()=>{if(root)await act(async()=>root.unmount());});
 it("G6 rendered paywall has close first, Not now, free path, Terms, Privacy, equal plans and no toggle",async()=>{
   await sheet();
@@ -213,11 +215,32 @@ it("V4 S11 uses the same InlineCard material as S16",async()=>{
 });
 it("V1 teaser composes a blurred photo, shade and grain without a skeleton",async()=>{
   await render(createElement(PickTeaserView,{membership:base(),photo:"data:image/png;base64,synthetic",onOpen:h.next,onDismiss:h.close}));
-  expect(root.root.findByType("Photo" as never).props.uri).toBe("data:image/png;base64,synthetic");expect(root.root.findByType("BlurView" as never).props.intensity).toBeGreaterThanOrEqual(90);expect(root.root.findAllByType("Shade" as never)).toHaveLength(1);expect(root.root.findAllByType("Grain" as never)).toHaveLength(1);
+  expect(root.root.findByType("Image" as never).props.source.uri).toBe("data:image/png;base64,synthetic");expect(root.root.findByType("BlurView" as never).props.intensity).toBeGreaterThanOrEqual(90);expect(root.root.findAllByType("Shade" as never)).toHaveLength(1);expect(root.root.findAllByType("Grain" as never)).toHaveLength(1);
 });
 it("R2-2 meters and Settings retain their rendered content during revalidation and disappear with no value",async()=>{
   h.ui.value=base();const node=createElement("Content",{},createElement(AllowanceMeter,{kind:"hunt"}),createElement(MemberCard));await render(node);
   const before=JSON.stringify((root.toJSON() as {children:unknown}).children);await act(async()=>root.update(createElement("Content",{revalidating:true},createElement(AllowanceMeter,{kind:"hunt"}),createElement(MemberCard))));
   expect(JSON.stringify((root.toJSON() as {children:unknown}).children)).toBe(before);expect(root.root.findAllByProps({testID:"membership-card-free"})).toHaveLength(1);
   h.ui.value=null;await act(async()=>root.update(createElement("Content",{},createElement(AllowanceMeter,{kind:"hunt"}),createElement(MemberCard))));expect(root.root.findAllByProps({testID:"membership-meter"})).toHaveLength(0);expect(root.root.findAllByProps({testID:"membership-card-free"})).toHaveLength(0);
+});
+
+it.each(["past","wish","none"])("R3-3 teaser source order: %s, with no picks lookup",async source=>{
+  h.ui.value=base();h.ui.permits.mockReturnValue(true);
+  const past="https://fixture.invalid/shown-past.jpg",wish="https://fixture.invalid/shown-wish.jpg";
+  if(source==="past")h.past.mockReturnValue(past);
+  if(source!=="none")h.wishes=[{tier:"must",details:{agent:{imageUrl:wish}}} as Wish];
+  await render(createElement(PickTeaser,{day:"2026-11-28"}));
+  expect(h.past).toHaveBeenCalledWith({account:"a",at:1},"2026-11-28");
+  const images=root.root.findAllByType("Image" as never);
+  if(source==="none"){expect(images).toHaveLength(0);expect(root.root.findAllByType("Atmosphere" as never)).toHaveLength(1);}
+  else expect(images[0]!.props.source.uri).toBe(source==="past"?past:wish);
+  expect(h.api).not.toHaveBeenCalled();expect(h.picksRequest).not.toHaveBeenCalled();
+});
+it("R3-3 failed teaser image uses atmosphere and a different URL can load",async()=>{
+  const node=(photo:string)=>createElement(PickTeaserView,{membership:base(),photo,onOpen:h.next,onDismiss:h.close});
+  await render(node("https://fixture.invalid/failed.jpg"));
+  await act(async()=>root.root.findByType("Image" as never).props.onError());
+  expect(root.root.findAllByType("Image" as never)).toHaveLength(0);expect(root.root.findAllByType("Atmosphere" as never)).toHaveLength(1);
+  await act(async()=>root.update(node("https://fixture.invalid/another.jpg")));
+  expect(root.root.findByType("Image" as never).props.source.uri).toBe("https://fixture.invalid/another.jpg");
 });
