@@ -24,6 +24,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("expo-router", () => ({ router: { push: (to: unknown) => void h.moves.push(["push", to]) } }));
 vi.mock("./presence", () => ({ Presence: ({ show, children }: { show: boolean; children?: ReactNode }) => (show ? createElement("Presence", null, children) : null) }));
+vi.mock("../membership/inline-surfaces",()=>({PickTeaser:"PickTeaser"}));
 vi.mock("../lux", () => ({
   AgentDot: "AgentDot",
   Eyebrow: passThrough("Eyebrow"),

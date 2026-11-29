@@ -16,15 +16,25 @@ import {
   type Delivered,
   type PlanInput,
 } from "./reminders";
+import type { Membership } from "./membership/state";
 
 // Local wall-clock dates in early October 2026, clear of every summer time change.
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 9, day, hour, minute);
 const DAY = 24 * 60 * 60 * 1000;
 /** A repeatable stream of numbers in [0, 1). */
 const seq = (seed: number) => () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
-const plan = (change: Partial<PlanInput> = {}) => planReminders({ now: at(5, 20), prefs: DEFAULT_PREFS, delivered: [], lastWishAt: null, nudgesSent: 0, dandyName: "Hugo", random: seq(7), ...change });
+const membership:Membership={tier:"member",state:"active",source:null,trialEligible:false,surfaces:[],allowances:Object.fromEntries(["hunt","concierge","retake","pick"].map(k=>[k,{used:0,cap:1,left:1,resetAt:at(6,0).toISOString()}])) as Membership["allowances"]};
+const plan = (change: Partial<PlanInput> = {}) => planReminders({ membership,now: at(5, 20), prefs: DEFAULT_PREFS, delivered: [], lastWishAt: null, nudgesSent: 0, dandyName: "Hugo", random: seq(7), ...change });
 const picks = (d: Delivered[] | undefined = undefined) => plan(d ? { delivered: d } : {}).filter((n) => n.kind === "pick");
 const delivered = (kind: Delivered["kind"], day: number, tapped = false, hour = 9): Delivered => ({ id: `${kind}-${day}`, kind, at: at(day, hour).toISOString(), tapped });
+
+const freeMembership=(left:number,reset=at(12,0)):Membership=>({...membership,tier:"free",state:"none",allowances:{...membership.allowances,pick:{used:1-left,cap:1,left,resetAt:reset.toISOString()}}});
+it("MG181 free reminders never invent daily picks while the weekly allowance is empty",()=>{const result=plan({membership:freeMembership(0)});expect(result.filter(n=>n.kind==="pick").map(n=>n.at.getDate())).toEqual([12]);expect(result.filter(n=>n.kind==="pause")).toHaveLength(0);});
+it("MG181 free reminders schedule at most one remaining pick in each server week",()=>{const result=plan({membership:freeMembership(1)}).filter(n=>n.kind==="pick");expect(result.map(n=>n.at.getDate())).toEqual([6,12]);});
+it("MG181 a missing membership read cancels all picks and pause notices",()=>{const result=plan({membership:null});expect(result.filter(n=>n.kind==="pick"||n.kind==="pause")).toHaveLength(0);expect(result.some(n=>n.kind==="nudge")).toBe(true);});
+it.each(["trial","member"] as const)("MG181 %s keeps daily picks only while its verified access exists",tier=>{const end=at(8,0).toISOString();const result=plan({membership:{...membership,tier,state:tier==="trial"?"trialing":"active",billing:{platform:"web",plan:"monthly",trialEndsAt:tier==="trial"?end:null,expiresAt:tier==="member"?end:null,cancelAtPeriodEnd:false}}});expect(result.filter(n=>n.kind==="pick").map(n=>n.at.getDate())).toEqual([6,7]);expect(result.filter(n=>n.kind==="pause")).toHaveLength(0);});
+it("MG181 zero-cap picks produce no pick notifications",()=>{const m=freeMembership(0);m.allowances.pick.cap=0;expect(plan({membership:m}).filter(n=>n.kind==="pick")).toHaveLength(0);});
+it("MG181 paid picks still obey untapped back-off",()=>{const result=plan({membership,delivered:[delivered("pick",2),delivered("pick",3),delivered("pick",4)]});expect(result.filter(n=>n.kind==="pick").map(n=>n.at.getDate())).toEqual([6,8,10]);});
 
 describe("today's pick notification", () => {
   it("comes each morning at the person's time for the week after an open, quietly", () => {

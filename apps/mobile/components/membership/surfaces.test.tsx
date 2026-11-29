@@ -3,13 +3,15 @@ import { act,create,type ReactTestRenderer } from "react-test-renderer";
 import { afterEach,beforeEach,expect,it,vi } from "vitest";
 import { THEMES,type,THEME_ORDER } from "../../lib/palette";
 import type { Membership } from "../../lib/membership/state";
+import type { SurfaceId } from "../../lib/membership/schedule";
 import { copy,localDate } from "../../lib/membership/words";
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
-const h=vi.hoisted(()=>({platform:"web",zoom:1,reduced:false,fontScale:1,theme:"emerald",ui:{value:null as Membership|null,inline:null as unknown,open:vi.fn(),portal:vi.fn()},close:vi.fn(),buy:vi.fn(),portal:vi.fn(),next:vi.fn()}));
-vi.mock("react-native",()=>({Platform:{get OS(){return h.platform;}},useWindowDimensions:()=>({fontScale:h.fontScale,height:844}),Text:"Text",View:"View",Pressable:"Pressable",ScrollView:"ScrollView",Modal:"Modal",StyleSheet:{absoluteFill:{},flatten:(s:unknown)=>s},Animated:{View:"AnimatedView",Value:class{constructor(public value:number){}setValue(n:number){this.value=n;}interpolate(v:{outputRange:number[]}){return v.outputRange.at(-1);}},timing:()=>({start(){},stop(){}}),spring:()=>({start(){},stop(){}})}}));
+const h=vi.hoisted(()=>({platform:"web",zoom:1,reduced:false,fontScale:1,theme:"emerald",page:"list",route:"/wishes",ui:{value:null as Membership|null,inline:null as unknown,open:vi.fn(),portal:vi.fn(),scope:"owner:session",checkedAt:0,permits:vi.fn(),claim:vi.fn(),dismissSurface:vi.fn()},close:vi.fn(),buy:vi.fn(),portal:vi.fn(),next:vi.fn()}));
+vi.mock("react-native",()=>({Platform:{get OS(){return h.platform;}},PanResponder:{create:(p:object)=>({panHandlers:p})},useWindowDimensions:()=>({fontScale:h.fontScale,height:844}),Text:"Text",View:"View",Pressable:"Pressable",ScrollView:"ScrollView",Modal:"Modal",StyleSheet:{absoluteFill:{},flatten:(s:unknown)=>s},Animated:{View:"AnimatedView",Value:class{constructor(public value:number){}setValue(n:number){this.value=n;}interpolate(v:{outputRange:number[]}){return v.outputRange.at(-1);}},timing:()=>({start(){},stop(){}}),spring:()=>({start(){},stop(){}})}}));
 vi.mock("expo-blur",()=>({BlurView:"BlurView"}));
 vi.mock("../../lib/viewport",()=>({zoom:()=>h.zoom}));
-vi.mock("expo-router",()=>({router:{push:vi.fn()}}));
+vi.mock("expo-router",()=>({usePathname:()=>h.route,router:{push:vi.fn()}}));
+vi.mock("../home/pager",()=>({usePageShown:(page:string)=>page===h.page}));
 vi.mock("../../lib/motion",()=>({ease:{sheet:{}},spring:{settle:{},snap:{}},step:{staggerMs:50},haptic:{success:vi.fn(),select:vi.fn()},native:false,useReducedMotion:()=>h.reduced,usePress:()=>({scale:1})}));
 vi.mock("../../lib/theme",async()=>{const tokens=await import("../../lib/palette");return {...tokens,usePalette:()=>tokens.THEMES[h.theme as keyof typeof tokens.THEMES].palette};});
 vi.mock("../../lib/sound",()=>({play:vi.fn()}));
@@ -24,13 +26,16 @@ const {AllowanceMeter,AllowanceMeterView}=await import("./allowance-meter");
 const {LimitNotice}=await import("./limit-sheet");
 const {WebPill}=await import("./web-pill");
 const {ReturnStatus}=await import("./return-status");
+const {AfterSuccessCardView,MemberMark,MemberMarkView,PlanLine,LastResearchNoteView,PlanLineView,LastResearchNote,PickTeaserView,YearlyCardView,BillingBannerView}=await import("./inline-surfaces");
+const {TrialTimelineView,TrialBannerView}=await import("./trial-timeline");
+const {CompactLimitView}=await import("./limit-sheet");
 const base=():Membership=>({tier:"free",state:"none",source:null,trialEligible:true,available:true,surfaces:["S2","S4","S8","S14"],billing:{platform:null,plan:null,expiresAt:null,trialEndsAt:null,cancelAtPeriodEnd:false},allowances:Object.fromEntries(["hunt","concierge","pick","retake"].map(k=>[k,{used:3,left:0,cap:3,resetAt:"2026-12-01T00:00:00Z"}])) as Membership["allowances"]});
 let root:ReactTestRenderer;
 const render=async(node:ReturnType<typeof createElement>)=>act(async()=>{root=create(node);});
 const text=()=>JSON.stringify(root.toJSON());
 const sheet=async(m=base(),surface:"S4"|"S8"|"S17"="S8")=>render(createElement(MembershipSheet,{membership:m,display:{surface,...(surface==="S4"?{pending:{kind:"hunt" as const,title:copy.previewWish,resume:h.next,free:h.next}}:{})},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));
 const buttons=()=>root.root.findAll(n=>n.type==="Button" as never);
-beforeEach(()=>{h.platform="web";h.zoom=1;h.reduced=false;h.fontScale=1;h.theme="emerald";h.ui.value=null;h.ui.inline=null;vi.clearAllMocks();});
+beforeEach(()=>{h.platform="web";h.zoom=1;h.reduced=false;h.fontScale=1;h.theme="emerald";h.page="list";h.route="/wishes";h.ui.value=null;h.ui.inline=null;vi.clearAllMocks();h.ui.permits.mockReturnValue(false);h.ui.claim.mockResolvedValue(true);});
 afterEach(async()=>{if(root)await act(async()=>root.unmount());});
 it("G6 rendered paywall has close first, Not now, free path, Terms, Privacy, equal plans and no toggle",async()=>{
   await sheet();
@@ -122,7 +127,7 @@ it.each(["hunt","concierge","pick","retake"] as const)("R2 zero-cap %s allowance
   const membership=base();membership.allowances[kind]={used:0,left:0,cap:0,resetAt:"2026-12-01T00:00:00Z"};
   await render(createElement(AllowanceMeterView,{membership,kind,onPress:h.next}));expect(root.toJSON()).toBeNull();
 });
-it.each([["hunt",8,10,"8 of 10 researched wishes left"],["concierge",52,60,"52 of 60 concierge messages left"],["pick",1,1,"1 of 1 today's picks left"],["retake",4,5,"4 of 5 photo retakes left"]] as const)("R2 %s meter uses lowercase benefit nouns",async(kind,left,cap,label)=>{
+it.each([["hunt",8,10,"8 of 10 researched wishes left"],["concierge",52,60,"52 of 60 concierge messages left"],["pick",1,1,"1 of 1 pick left today"],["retake",4,5,"4 of 5 photo retakes left"]] as const)("R2 %s meter uses lowercase benefit nouns",async(kind,left,cap,label)=>{
   const membership=base();membership.allowances[kind]={used:cap-left,left,cap,resetAt:"2026-12-01T00:00:00Z"};
   await render(createElement(AllowanceMeterView,{membership,kind,onPress:h.next}));expect(text()).toContain(label);expect(root.root.findByProps({testID:"membership-meter"}).props.accessibilityLabel).toBe(label);
 });
@@ -135,4 +140,42 @@ it.each([1.42,1.67,1.75])("R2 identity and welcome trace caps compensate for pag
   const card=root.root.findByProps({testID:"member-identity-card"}).props.style;
   expect(card.maxWidth*scale).toBeCloseTo(420);expect(card.minHeight*scale).toBeCloseTo(200);
   expect(root.root.findByProps({testID:"member-welcome-trace"}).parent!.props.style.maxWidth*scale).toBeCloseTo(420);
+});
+
+it.each(["S1","S7","S12","S13"] as SurfaceId[])("MG181 %s reuses the sales footer and close-first price hierarchy",async surface=>{
+  await render(createElement(MembershipSheet,{membership:base(),display:{surface},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));
+  const actions=root.root.findAll(n=>n.type==="Button" as never||n.type==="Pressable" as never);expect(actions[0]!.props.testID).toBe("membership-close");
+  for(const line of [copy.notNow,copy.freePath,copy.terms,copy.privacy])expect(text()).toContain(line);
+  const prices=root.root.findAll(n=>n.props.testID==="rendered-price"),sub=root.root.findByProps({testID:"price-breakdown"});expect(prices.every(n=>n.props.style.fontSize>sub.props.style[0].fontSize)).toBe(true);
+});
+it.each(["S1","S7","S12","S13"] as SurfaceId[])("MG181 %s renders nothing on native or for a member",async surface=>{
+  h.platform="ios";await render(createElement(MembershipSheet,{membership:base(),display:{surface},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));expect(root.toJSON()).toBeNull();
+  h.platform="web";await act(async()=>root.update(createElement(MembershipSheet,{membership:{...base(),tier:"member",state:"active"},display:{surface},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next})));expect(root.toJSON()).toBeNull();
+});
+it.each(["hunt","pick","concierge","retake"] as const)("MG181 feature focus highlights only %s",async focus=>{await render(createElement(MembershipSheet,{membership:base(),display:{surface:"S6",focus},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));const selected=root.root.findAll(n=>n.props.testID==="membership-focused-benefit");expect(selected).toHaveLength(1);const labels={hunt:copy.researchBenefit,pick:copy.pickBenefit,concierge:copy.conciergeBenefit,retake:copy.retakeBenefit};expect(selected[0]!.findAllByType("Text" as never).flatMap(n=>n.children.filter(c=>typeof c==="string")).join(" ")).toContain(labels[focus]);});
+it.each(["retake","concierge","pick"] as const)("MG181 %s mark is an Eyebrow and a dot without a padlock",async kind=>{await render(createElement(MemberMarkView,{kind,onPress:h.next}));expect(text()).toContain(copy.memberMark);expect(text()).not.toMatch(/padlock|lock|🔒/);await act(async()=>root.root.findByProps({testID:`member-mark-${kind}`}).props.onPress());expect(h.next).toHaveBeenCalledOnce();});
+it("MG181 S5 uses 16 px rise and swipe dismissal, and reduced motion removes the transform",async()=>{
+  await render(createElement(AfterSuccessCardView,{onOpen:h.next,onDismiss:h.close}));let motion=root.root.findByProps({testID:"after-success-motion"});expect(motion.props.style.transform).toBeDefined();await act(async()=>motion.props.onPanResponderRelease({}, {dx:61,dy:0}));expect(h.close).toHaveBeenCalledOnce();
+  h.reduced=true;await act(async()=>root.update(createElement(AfterSuccessCardView,{onOpen:h.next,onDismiss:h.close})));motion=root.root.findByProps({testID:"after-success-motion"});expect(motion.props.style.transform).toBeUndefined();
+});
+it("MG181 S10 shows the real reset, a member mark, and a reachable daily dismissal",async()=>{await render(createElement(PickTeaserView,{membership:base(),onOpen:h.next,onDismiss:h.close}));expect(text()).toContain(localDate(base().allowances.pick.resetAt));expect(text()).toContain(copy.memberMark);await act(async()=>buttons().find(n=>n.props.label===copy.notNow)!.props.onPress());expect(h.close).toHaveBeenCalledOnce();});
+const trialFixture=():Membership=>({...base(),tier:"trial",state:"trialing",billing:{...base().billing!,platform:"web",trialEndsAt:"2026-12-12T20:00:00Z"}});
+it("MG181 S11 has three exact dates and web no-charge information",async()=>{await render(createElement(TrialTimelineView,{membership:trialFixture()}));for(const day of ["2026-12-10T20:00:00Z","2026-12-11T20:00:00Z","2026-12-12T20:00:00Z"])expect(text()).toContain(localDate(day));expect(text()).toContain(copy.trialNoCharge);expect(text()).not.toMatch(/\$|Choose|Manage/);});
+it.each(["ios","android"])("MG181 native %s trial dates have no prices, charge promises, actions or directions",async platform=>{h.platform=platform;await render(createElement(TrialTimelineView,{membership:trialFixture()}));expect(text()).toContain(localDate("2026-12-12T20:00:00Z"));expect(text()).not.toMatch(/Nothing is charged|\$|Choose|Manage|web|cancel/i);expect(buttons()).toHaveLength(0);});
+it.each([["2026-12-10T20:00:00Z",copy.trialSoonBanner],["2026-12-12T08:00:00Z",copy.trialFinalBanner]])("MG181 S11 banner chooses the correct stage at %s",async(now,label)=>{await render(createElement(TrialBannerView,{membership:trialFixture(),now:Date.parse(now!),onOpen:h.next}));expect(text()).toContain(label!.replace("{date}",localDate("2026-12-12T20:00:00Z")));expect(text()).toContain(copy.trialNoCharge);});
+it("MG181 S11 timeline sheet has only Close, not a sales footer",async()=>{await render(createElement(MembershipSheet,{membership:trialFixture(),display:{surface:"S11"},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));expect(text()).toContain(copy.trialTimeline);expect(text()).not.toContain(copy.notNow);expect(buttons().map(n=>n.props.label)).toEqual([copy.dismiss]);});
+it("MG181 S15 saving is subordinate to the full billed yearly price",async()=>{await render(createElement(YearlyCardView,{onOpen:h.next}));const price=root.root.findAll(n=>n.type==="Text" as never&&n.props.accessibilityLabel===copy.yearPriceSpoken)[0]!;const saving=root.root.findAll(n=>n.type==="Text" as never&&n.children.includes(copy.breakdown))[0]!;expect(Object.assign({},...price.props.style).fontSize).toBeGreaterThan(Object.assign({},...saving.props.style).fontSize);expect(text()).toContain(copy.yearPrice);});
+it("MG181 S15 yearly sheet keeps the sales footer and opens only the portal",async()=>{const m:Membership={...base(),tier:"member",state:"active",billing:{...base().billing!,platform:"web",plan:"monthly"}};await render(createElement(MembershipSheet,{membership:m,display:{surface:"S15"},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));expect(text()).toContain(copy.notNow);expect(text()).toContain(copy.freePath);await act(async()=>buttons().find(n=>n.props.label===copy.switchYearly)!.props.onPress());expect(h.portal).toHaveBeenCalledOnce();expect(h.buy).not.toHaveBeenCalled();});
+it.each([true,false])("MG181 S16 billing banner web=%s stays quiet and native stays information only",async web=>{await render(createElement(BillingBannerView,{web,onManage:h.portal}));expect(text()).toContain(copy.billingProblem);expect(root.root.findByProps({testID:"surface-S16"}).props.style.backgroundColor).toBe(THEMES.emerald.palette.membershipBg);expect(text()).not.toMatch(/danger|warning/);expect(buttons()).toHaveLength(web?1:0);});
+it("MG181 compact concierge S4 keeps the conversation and provides a web entry",async()=>{await render(createElement(CompactLimitView,{membership:base(),pending:{kind:"concierge",title:copy.previewWish,resume:h.next,free:h.close},onOpen:h.next}));for(const line of [copy.keepChat,copy.conciergeKept,copy.seeMembership,localDate(base().allowances.concierge.resetAt)])expect(text()).toContain(line);expect(text()).not.toContain(copy.saveFree);});
+it.each(["hunt","concierge","pick","retake"] as const)("MG181 singular and plural %s allowance wording is grammatical",async kind=>{
+  const m=base();m.allowances[kind]={used:0,left:1,cap:1,resetAt:m.allowances[kind].resetAt};await render(createElement(AllowanceMeterView,{membership:m,kind}));expect(text()).toContain(`1 of 1 ${copy[`${kind}Singular`]} left${kind==="pick"?" today":""}`);
+  m.allowances[kind]={...m.allowances[kind],used:0,left:2,cap:2};await act(async()=>root.update(createElement(AllowanceMeterView,{membership:m,kind})));expect(text()).toContain(`2 of 2 ${copy[`${kind}Allowance`]} left${kind==="pick"?" today":""}`);
+});
+it.each([1,1.42,1.75])("MG181 whole Settings membership column is capped at zoom %s",async scale=>{h.zoom=scale;await render(createElement(MemberCardView,{membership:base()}));const column=root.root.findByProps({testID:"membership-card-free"}).props.style;expect(column.maxWidth*scale).toBeCloseTo(560);expect(column.width).toBe("100%");expect(column.alignSelf).toBe("center");expect(root.root.findAll(n=>n.props.testID==="membership-meter").every(n=>n.parent?.parent!==null)).toBe(true);});
+it("MG181 offscreen Details and covered home never consume S9",async()=>{h.ui.value={...base(),surfaces:["S9"]};h.ui.permits.mockReturnValue(true);h.page="list";await render(createElement(PlanLine));expect(h.ui.claim).not.toHaveBeenCalled();h.page="details";h.route="/wishes/synthetic";await act(async()=>root.update(createElement(PlanLine)));expect(h.ui.claim).not.toHaveBeenCalled();h.route="/wishes";await act(async()=>root.update(createElement(PlanLine)));expect(h.ui.claim).toHaveBeenCalledWith("S9");expect(text()).toContain(copy.planLine);});
+it.each(["ios","android"])("MG181 raw sales views also fail closed on native %s",async platform=>{
+  h.platform=platform;
+  const views=[createElement(MemberMarkView,{kind:"retake",onPress:h.next}),createElement(LastResearchNoteView),createElement(PlanLineView,{onPress:h.next}),createElement(AfterSuccessCardView,{onOpen:h.next,onDismiss:h.close}),createElement(PickTeaserView,{membership:base(),onOpen:h.next,onDismiss:h.close}),createElement(YearlyCardView,{onOpen:h.next}),createElement(CompactLimitView,{membership:base(),pending:{kind:"concierge",title:"Synthetic",resume:h.next,free:h.close},onOpen:h.next})];
+  for(const view of views){await render(view);expect(root.toJSON()).toBeNull();await act(async()=>root.unmount());}
 });

@@ -2,6 +2,7 @@ import { act, createElement, type ReactNode } from "react";
 import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DreamAction, Numbered, SessionDetail } from "../../lib/dream";
+import type { UI } from "../../lib/membership/ui";
 
 /**
  * Which of Dandy's questions can still be answered with a tap, decided by the real chat (review R44-CHOICES-OWNER):
@@ -23,6 +24,7 @@ const h = vi.hoisted(() => ({
   inbox: null as ((text: string) => void) | null,
   /** While set, a turn stays open after its events, as when Dandy is still answering. */
   hold: null as Promise<void> | null,
+  platform:"ios",failure:null as unknown,
 }));
 
 const passThrough = (name: string) => ({ children }: { children?: ReactNode }) => createElement(name, null, children);
@@ -30,14 +32,16 @@ vi.mock("react-native", () => ({
   Animated: { View: "AnimatedView" },
   AppState: { addEventListener: () => ({ remove() {} }) },
   Keyboard: { dismiss() {} },
-  Platform: { OS: "ios" },
+  Platform: { get OS(){return h.platform;} },
   Pressable: "Pressable",
   Text: "Text",
   View: "View",
   useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1, scale: 3 }),
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-vi.mock("expo-router", () => ({ router: { push() {}, replace() {} } }));
+vi.mock("expo-router", () => ({useLocalSearchParams:()=>({}), router: { push() {}, replace() {},setParams(){} } }));
+vi.mock("../membership/inline-surfaces",()=>({MemberMark:()=>null}));
+vi.mock("../membership/limit-sheet",()=>({LimitNotice:()=>null}));
 vi.mock("../chat/greeting", () => ({ Greeting: "Greeting" }));
 vi.mock("../chat/history-sheet", () => ({ HistorySheet: "HistorySheet" }));
 vi.mock("../chat/hunt-card", () => ({ HuntCard: "HuntCard" }));
@@ -89,6 +93,7 @@ vi.mock("../../lib/dream", async (original) => ({
   // The turn's stream: each turn plays the next script, then ends.
   dreamTurn: async (_api: unknown, sessionId: string | null, action: DreamAction, onEvent: (e: Numbered) => void) => {
     h.turns.push(action);
+    if(h.failure)throw h.failure;
     for (const e of h.scripts.shift() ?? []) onEvent(e);
     if (h.hold) await h.hold;
     return sessionId ?? "s1";
@@ -99,6 +104,7 @@ vi.mock("../../lib/dream", async (original) => ({
 
 const { ChatPage } = await import("./chat-page");
 const { Choices } = await import("../dream/choices");
+const {MembershipContext}=await import("../../lib/membership/ui");
 
 let root: ReactTestRenderer | null = null;
 const at = "2026-10-31T15:00:00Z";
@@ -137,6 +143,16 @@ beforeEach(() => {
   h.latest = [];
   h.inbox = null;
   h.hold = null;
+  h.platform="ios";h.failure=null;
+});
+
+it.each(["web","ios","android"])("MG181 actual chat sends %s concierge limits to the permitted UI without model sales text",async platform=>{
+  h.platform=platform;h.failure={status:429,code:"allowance_concierge",resetAt:"2026-12-01T00:00:00Z"};
+  const handle=vi.fn(async()=>true),noop=()=>{};
+  const ui:UI={value:null,checkedAt:0,display:null,inline:null,busy:false,message:null,refresh:async()=>null,open:async()=>false,begin:()=>noop,protect:()=>noop,key:()=>undefined,handle,purchase:async()=>{},portal:async()=>{},dismiss:noop,confirmed:async()=>{}};
+  await act(async()=>{root=create(createElement(MembershipContext.Provider,{value:ui,children:createElement(ChatPage)}));});await settle();await type("Synthetic kept message");
+  if(platform==="web"){expect(handle).toHaveBeenCalledOnce();expect(handle.mock.calls[0]).toMatchObject([h.failure,{kind:"concierge",title:"Synthetic kept message",intent:{type:"concierge",action:{type:"message",text:"Synthetic kept message"}}}]);expect(said()).toEqual([]);}
+  else expect(handle).not.toHaveBeenCalled();
 });
 afterEach(async () => {
   await act(async () => root?.unmount());

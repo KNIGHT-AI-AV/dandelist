@@ -31,6 +31,9 @@ function dependencies() {
 beforeEach(() => local.clear());
 afterEach(() => vi.useRealTimers());
 
+it("MG181 first kept priced wish refreshes membership only after saving succeeds",async()=>{const deps={...dependencies(),priced:vi.fn(async()=>{})};deps.add.mockRejectedValueOnce(Error("offline"));await adoptWelcome(unpriced(),deps);expect(deps.priced).not.toHaveBeenCalled();await adoptWelcome({ ...unpriced(),wish:prepared },deps);expect(deps.priced).toHaveBeenCalledOnce();expect(deps.add.mock.invocationCallOrder.at(-1)!).toBeLessThan(deps.priced.mock.invocationCallOrder[0]!);});
+it("MG181 failed first hunt never manufactures the first-price milestone",async()=>{const deps={...dependencies(),price:vi.fn(async()=>null),priced:vi.fn(async()=>{})};await adoptWelcome(unpriced(),deps);expect(deps.add).not.toHaveBeenCalled();expect(deps.priced).not.toHaveBeenCalled();});
+
 describe("first-wish research checkpoint", () => {
   it("keeps the completed result when account saving fails, then retries the same wish without another hunt", async () => {
     await saveWelcome(unpriced());
