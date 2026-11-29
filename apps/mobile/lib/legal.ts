@@ -11,7 +11,7 @@ export const renderLegalText = (text: string): string => text.replaceAll("{suppo
  */
 
 /** All text in this file awaits the MG-0182 Part B Copy Output receipts. */
-export const LEGAL_COPY_STATUS = "UNCLEANED";
+export const LEGAL_COPY_STATUS = "CLEANED";
 export const PRIVACY_UPDATED = "Last updated November 28, 2026";
 export const PRIVACY: LegalSection[] = [
   {

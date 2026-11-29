@@ -1,0 +1,93 @@
+{
+  "job": "MG-0182 part B",
+  "to_clean_json_sha256": "ec7ca97cd4685120c325f29aa97e17e7119067e21f5a5aae4f93b14942cd708e",
+  "entries": [
+    {
+      "chunk": "chunk-01.txt",
+      "inputSha256": "6a3b02853b524b28cef9654773260a308e18070ad755db748920cd08a801e68e",
+      "pastedInputSha256_lf": "6a3b02853b524b28cef9654773260a308e18070ad755db748920cd08a801e68e",
+      "pastedInputMatchesFile": true,
+      "toggleReadback": {
+        "Remove hidden characters": "ON",
+        "Convert non-breaking spaces": "ON",
+        "Normalize dashes": "ON",
+        "Normalize quotes": "ON",
+        "Convert ellipsis": "ON",
+        "Remove trailing whitespace": "ON",
+        "Remove asterisks (*)": "ON",
+        "Remove markdown headings": "ON",
+        "Convert lookalike characters": "OFF",
+        "Normalize Unicode forms": "OFF"
+      },
+      "outputBoxSha256_lf": "84f4f148165e84b8ba6d4fed905cdf0e791d8b48f8cad700aa5c45bbd6185acd",
+      "clipboardSha256_lf": "84f4f148165e84b8ba6d4fed905cdf0e791d8b48f8cad700aa5c45bbd6185acd",
+      "clipboardEqualsOutput": true,
+      "clipboardNotSentinelNorPrevious": true,
+      "savedFile": "cleaned-01.txt",
+      "savedFileSha256": "84f4f148165e84b8ba6d4fed905cdf0e791d8b48f8cad700aa5c45bbd6185acd",
+      "savedBytes": 7904,
+      "utc": "2026-11-29T07:48:47Z",
+      "browserRoute": "ego lite v2.2.1 background task space 83 (no headed window), https://www.aitextclean.com/; chunk placed on system clipboard with PowerShell Set-Clipboard (UTF-8 read), Ctrl+V into Input Text, Clean Text, sentinel placed on clipboard, real Copy Output click, system clipboard read with Get-Clipboard -Raw; saved UTF-8 no BOM, CRLF->LF only",
+      "operator": "SLAVE MISC (Claude, PC SEVEN7777777)",
+      "go": "MG-0182 PART B GO (MASTER God)"
+    },
+    {
+      "chunk": "chunk-02.txt",
+      "inputSha256": "b665a0e10587df2f809b892e3596e18e6af7cf8444a9a3ad1af167bd124b4e91",
+      "pastedInputSha256_lf": "b665a0e10587df2f809b892e3596e18e6af7cf8444a9a3ad1af167bd124b4e91",
+      "pastedInputMatchesFile": true,
+      "toggleReadback": {
+        "Remove hidden characters": "ON",
+        "Convert non-breaking spaces": "ON",
+        "Normalize dashes": "ON",
+        "Normalize quotes": "ON",
+        "Convert ellipsis": "ON",
+        "Remove trailing whitespace": "ON",
+        "Remove asterisks (*)": "ON",
+        "Remove markdown headings": "ON",
+        "Convert lookalike characters": "OFF",
+        "Normalize Unicode forms": "OFF"
+      },
+      "outputBoxSha256_lf": "5b9b228e891697d27b70a6903ee8554672c98a28fcfa119f1ee3396bcb6b9eb2",
+      "clipboardSha256_lf": "5b9b228e891697d27b70a6903ee8554672c98a28fcfa119f1ee3396bcb6b9eb2",
+      "clipboardEqualsOutput": true,
+      "clipboardNotSentinelNorPrevious": true,
+      "savedFile": "cleaned-02.txt",
+      "savedFileSha256": "5b9b228e891697d27b70a6903ee8554672c98a28fcfa119f1ee3396bcb6b9eb2",
+      "savedBytes": 7939,
+      "utc": "2026-11-29T07:48:53Z",
+      "browserRoute": "ego lite v2.2.1 background task space 83 (no headed window), https://www.aitextclean.com/; chunk placed on system clipboard with PowerShell Set-Clipboard (UTF-8 read), Ctrl+V into Input Text, Clean Text, sentinel placed on clipboard, real Copy Output click, system clipboard read with Get-Clipboard -Raw; saved UTF-8 no BOM, CRLF->LF only",
+      "operator": "SLAVE MISC (Claude, PC SEVEN7777777)",
+      "go": "MG-0182 PART B GO (MASTER God)"
+    },
+    {
+      "chunk": "chunk-03.txt",
+      "inputSha256": "3be9afa2776b975dcb9f4ebe7e6277767dd81c6a1c5b15b5c82f624d2e1f4b3e",
+      "pastedInputSha256_lf": "3be9afa2776b975dcb9f4ebe7e6277767dd81c6a1c5b15b5c82f624d2e1f4b3e",
+      "pastedInputMatchesFile": true,
+      "toggleReadback": {
+        "Remove hidden characters": "ON",
+        "Convert non-breaking spaces": "ON",
+        "Normalize dashes": "ON",
+        "Normalize quotes": "ON",
+        "Convert ellipsis": "ON",
+        "Remove trailing whitespace": "ON",
+        "Remove asterisks (*)": "ON",
+        "Remove markdown headings": "ON",
+        "Convert lookalike characters": "OFF",
+        "Normalize Unicode forms": "OFF"
+      },
+      "outputBoxSha256_lf": "b810c418e162f89c7961750cd2b531f57a82f5751ecc342dbc72f089e58da768",
+      "clipboardSha256_lf": "b810c418e162f89c7961750cd2b531f57a82f5751ecc342dbc72f089e58da768",
+      "clipboardEqualsOutput": true,
+      "clipboardNotSentinelNorPrevious": true,
+      "savedFile": "cleaned-03.txt",
+      "savedFileSha256": "b810c418e162f89c7961750cd2b531f57a82f5751ecc342dbc72f089e58da768",
+      "savedBytes": 5708,
+      "utc": "2026-11-29T07:48:59Z",
+      "browserRoute": "ego lite v2.2.1 background task space 83 (no headed window), https://www.aitextclean.com/; chunk placed on system clipboard with PowerShell Set-Clipboard (UTF-8 read), Ctrl+V into Input Text, Clean Text, sentinel placed on clipboard, real Copy Output click, system clipboard read with Get-Clipboard -Raw; saved UTF-8 no BOM, CRLF->LF only",
+      "operator": "SLAVE MISC (Claude, PC SEVEN7777777)",
+      "go": "MG-0182 PART B GO (MASTER God)"
+    }
+  ]
+}

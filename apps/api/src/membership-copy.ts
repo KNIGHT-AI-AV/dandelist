@@ -1,5 +1,5 @@
 /** Part B must supply Copy Output receipts before membership is enabled. */
-export const MEMBERSHIP_COPY_STATUS = "UNCLEANED";
+export const MEMBERSHIP_COPY_STATUS = "CLEANED";
 export const MEMBERSHIP_COPY = {
   free: "Your free allowance is used up until the reset time.",
   member: "Your membership allowance is used up until the reset time.",

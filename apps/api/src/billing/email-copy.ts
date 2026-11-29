@@ -1,5 +1,5 @@
 /** Part B must supply Copy Output receipts. Transactional only. */
-export const MEMBERSHIP_EMAIL_COPY_STATUS = "UNCLEANED";
+export const MEMBERSHIP_EMAIL_COPY_STATUS = "CLEANED";
 export const MEMBERSHIP_EMAIL_COPY = {
   trial_ending: { subject: "Your Dandelist trial ends soon", body: (date: string) => `Your Dandelist trial ends on ${date}. Nothing will be charged. Your saved wishes stay, and the free plan resumes.` },
   trial_ended: { subject: "Your Dandelist trial has ended", body: (_date: string) => "Your Dandelist trial has ended. Nothing was charged. Your saved wishes stay, and your account now uses the free allowances. You can review your plan in Settings." },

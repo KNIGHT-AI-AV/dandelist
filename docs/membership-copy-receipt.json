@@ -1,0 +1,1461 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "DL0001",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "membership",
+      "inputSha256": "9feceb9333b5ff626aabf80e4c544e2b7efca00f0f8438d895d87921e87d9b81",
+      "cleanedSha256": "9feceb9333b5ff626aabf80e4c544e2b7efca00f0f8438d895d87921e87d9b81"
+    },
+    {
+      "id": "DL0002",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "title",
+      "inputSha256": "7c3595e289c9a2e17285050b89c00b4af72328a13a46d7aba36ed1262db5a700",
+      "cleanedSha256": "7c3595e289c9a2e17285050b89c00b4af72328a13a46d7aba36ed1262db5a700"
+    },
+    {
+      "id": "DL0003",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "subtitle",
+      "inputSha256": "fe630904588d543d96873774cd7c11d221d16c68a91af134afb206d98813e654",
+      "cleanedSha256": "fe630904588d543d96873774cd7c11d221d16c68a91af134afb206d98813e654"
+    },
+    {
+      "id": "DL0004",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "close",
+      "inputSha256": "42c9f9728b7a3c45195f96778c532f42917f99da26ebaf282ab679cd46b3aa11",
+      "cleanedSha256": "42c9f9728b7a3c45195f96778c532f42917f99da26ebaf282ab679cd46b3aa11"
+    },
+    {
+      "id": "DL0005",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "dismiss",
+      "inputSha256": "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed",
+      "cleanedSha256": "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed"
+    },
+    {
+      "id": "DL0006",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "notNow",
+      "inputSha256": "a0e63d7c7125d29af84d6919af5550529be77c327324940c98c4b2cb13a99c8c",
+      "cleanedSha256": "a0e63d7c7125d29af84d6919af5550529be77c327324940c98c4b2cb13a99c8c"
+    },
+    {
+      "id": "DL0007",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "freePath",
+      "inputSha256": "6a3a7f6b717c4e267eb5c679d587f25d450b05c41766b5af8b9864ed96bfd15e",
+      "cleanedSha256": "6a3a7f6b717c4e267eb5c679d587f25d450b05c41766b5af8b9864ed96bfd15e"
+    },
+    {
+      "id": "DL0008",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "saveFree",
+      "inputSha256": "567a60650c3efb601b9ced3d283fc217aee04573bf41fd28257e0f1a19bf8744",
+      "cleanedSha256": "567a60650c3efb601b9ced3d283fc217aee04573bf41fd28257e0f1a19bf8744"
+    },
+    {
+      "id": "DL0009",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "kept",
+      "inputSha256": "119d74e55f5ea910cffa9179b7f00b0369a382afaa4edbbef0926c650d8c2c38",
+      "cleanedSha256": "119d74e55f5ea910cffa9179b7f00b0369a382afaa4edbbef0926c650d8c2c38"
+    },
+    {
+      "id": "DL0010",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "limitTitle",
+      "inputSha256": "16b963e1957c5c3bf1de363fc326305dce8bd45453f93cc5abeb7369cc76e94e",
+      "cleanedSha256": "16b963e1957c5c3bf1de363fc326305dce8bd45453f93cc5abeb7369cc76e94e"
+    },
+    {
+      "id": "DL0011",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "hunt",
+      "inputSha256": "979d6300fd9884ff8d8e03391d524fed8e88cd5560788f065ba2444db3b7b20c",
+      "cleanedSha256": "979d6300fd9884ff8d8e03391d524fed8e88cd5560788f065ba2444db3b7b20c"
+    },
+    {
+      "id": "DL0012",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "concierge",
+      "inputSha256": "8d2c8076036289d2f5478840dcd8fc07d0fa4c4010423d54e5f37661962246dc",
+      "cleanedSha256": "8d2c8076036289d2f5478840dcd8fc07d0fa4c4010423d54e5f37661962246dc"
+    },
+    {
+      "id": "DL0013",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "pick",
+      "inputSha256": "ec638e963e587aaaa8dc1f02c00f0533d00a257a4c035cf03c07273bbd73415c",
+      "cleanedSha256": "ec638e963e587aaaa8dc1f02c00f0533d00a257a4c035cf03c07273bbd73415c"
+    },
+    {
+      "id": "DL0014",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "retake",
+      "inputSha256": "a36b4c355c3240c2a0c8c20399e1dbf3baf9eda0418a46608dbb79b1a87cd602",
+      "cleanedSha256": "a36b4c355c3240c2a0c8c20399e1dbf3baf9eda0418a46608dbb79b1a87cd602"
+    },
+    {
+      "id": "DL0015",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "huntAllowance",
+      "inputSha256": "b457cad2d57c55a92993df5ea18675049226dead74485fca7471e87935a7bea4",
+      "cleanedSha256": "b457cad2d57c55a92993df5ea18675049226dead74485fca7471e87935a7bea4"
+    },
+    {
+      "id": "DL0016",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "conciergeAllowance",
+      "inputSha256": "8ef4ae96e443f7358e7af529266c1d4da3fe1bc52e01c766861017aa78dc4c52",
+      "cleanedSha256": "8ef4ae96e443f7358e7af529266c1d4da3fe1bc52e01c766861017aa78dc4c52"
+    },
+    {
+      "id": "DL0017",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "pickAllowance",
+      "inputSha256": "e2fa544f1c0634380bf56b3560a2e294fda360d9a5c2727d05c46e625352031e",
+      "cleanedSha256": "e2fa544f1c0634380bf56b3560a2e294fda360d9a5c2727d05c46e625352031e"
+    },
+    {
+      "id": "DL0018",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "retakeAllowance",
+      "inputSha256": "046683bb8c0fa61ae483c38c25f272d8e76c25cd351c7cee6c603cc20809f443",
+      "cleanedSha256": "046683bb8c0fa61ae483c38c25f272d8e76c25cd351c7cee6c603cc20809f443"
+    },
+    {
+      "id": "DL0019",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "huntSingular",
+      "inputSha256": "771efb6e0a88321e8ce5b28fa57d16ceb23931d98e663674b0b913e48da789a9",
+      "cleanedSha256": "771efb6e0a88321e8ce5b28fa57d16ceb23931d98e663674b0b913e48da789a9"
+    },
+    {
+      "id": "DL0020",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "conciergeSingular",
+      "inputSha256": "1378ed5974d4abeccd7aa5eee381ba26997b61d9e595f470e29f92e4836eeae9",
+      "cleanedSha256": "1378ed5974d4abeccd7aa5eee381ba26997b61d9e595f470e29f92e4836eeae9"
+    },
+    {
+      "id": "DL0021",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "pickSingular",
+      "inputSha256": "8ce33c6c86e991f7b4993479d63cd73039fc874227fd64a5e1f2b4fdcd31d7a9",
+      "cleanedSha256": "8ce33c6c86e991f7b4993479d63cd73039fc874227fd64a5e1f2b4fdcd31d7a9"
+    },
+    {
+      "id": "DL0022",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "retakeSingular",
+      "inputSha256": "021f0e5d22d5293c69b14a466591f54c1aeef729ffb87fdcefec4393544f715e",
+      "cleanedSha256": "021f0e5d22d5293c69b14a466591f54c1aeef729ffb87fdcefec4393544f715e"
+    },
+    {
+      "id": "DL0023",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "pickMeter",
+      "inputSha256": "cbe0f7108ab2ed2079676c683baa826d9d126f6cc7235a53143aa242b562e458",
+      "cleanedSha256": "cbe0f7108ab2ed2079676c683baa826d9d126f6cc7235a53143aa242b562e458"
+    },
+    {
+      "id": "DL0024",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "meter",
+      "inputSha256": "d2f55640d5b69b0b61ccc21b01aa52943b396b1302812372e4286e9957b3e7ab",
+      "cleanedSha256": "d2f55640d5b69b0b61ccc21b01aa52943b396b1302812372e4286e9957b3e7ab"
+    },
+    {
+      "id": "DL0025",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "staffMeter",
+      "inputSha256": "7c6f652138d1aca11eeead5a6f424ded39200037d9f4b9ef59d4a8e0f36b115e",
+      "cleanedSha256": "7c6f652138d1aca11eeead5a6f424ded39200037d9f4b9ef59d4a8e0f36b115e"
+    },
+    {
+      "id": "DL0026",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "reset",
+      "inputSha256": "bf3c02af8965f3596110e56daeb133d7f5968b29f73dff756d3f8d07c9993307",
+      "cleanedSha256": "bf3c02af8965f3596110e56daeb133d7f5968b29f73dff756d3f8d07c9993307"
+    },
+    {
+      "id": "DL0027",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "freePlan",
+      "inputSha256": "899e2f1f2abf2879a36f5eba57bd25fa70d68cb27c5e815da6e820879b9ea9f8",
+      "cleanedSha256": "899e2f1f2abf2879a36f5eba57bd25fa70d68cb27c5e815da6e820879b9ea9f8"
+    },
+    {
+      "id": "DL0028",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "trial",
+      "inputSha256": "98a66e9745c9cb5e5fdd92f61d20d803eee090f81fce7da85e5f2b55ef0da147",
+      "cleanedSha256": "98a66e9745c9cb5e5fdd92f61d20d803eee090f81fce7da85e5f2b55ef0da147"
+    },
+    {
+      "id": "DL0029",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "trialDays",
+      "inputSha256": "a2340ff1107edbf8072bba697b1235c1274fd12690e12d3f486f0487f99fcf36",
+      "cleanedSha256": "a2340ff1107edbf8072bba697b1235c1274fd12690e12d3f486f0487f99fcf36"
+    },
+    {
+      "id": "DL0030",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "member",
+      "inputSha256": "7c968fb71f50e335442b35062a35620a508bbd0bd3ee7888deff2490636a5311",
+      "cleanedSha256": "7c968fb71f50e335442b35062a35620a508bbd0bd3ee7888deff2490636a5311"
+    },
+    {
+      "id": "DL0031",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "trialUntil",
+      "inputSha256": "385b1c2839230a8d450d98375654159f68306899088bf97d4100504d12afc01f",
+      "cleanedSha256": "385b1c2839230a8d450d98375654159f68306899088bf97d4100504d12afc01f"
+    },
+    {
+      "id": "DL0032",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "trialDate",
+      "inputSha256": "c688b942bddf293271d5bab172a6e35b445cad237a9a7d25ab7f79c3e901ce0f",
+      "cleanedSha256": "c688b942bddf293271d5bab172a6e35b445cad237a9a7d25ab7f79c3e901ce0f"
+    },
+    {
+      "id": "DL0033",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "accessUntil",
+      "inputSha256": "7aa9622dbbf71df74a0e11596868ec21738f61feee2d89cee34d3ca7a4f35f0b",
+      "cleanedSha256": "7aa9622dbbf71df74a0e11596868ec21738f61feee2d89cee34d3ca7a4f35f0b"
+    },
+    {
+      "id": "DL0034",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "renews",
+      "inputSha256": "c86308bb960de5d634ce65186933356434b8a66723753c93f26a3025bc90938a",
+      "cleanedSha256": "c86308bb960de5d634ce65186933356434b8a66723753c93f26a3025bc90938a"
+    },
+    {
+      "id": "DL0035",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "billedBy",
+      "inputSha256": "152c886fb28b86ed42e417aadb3825dcac771159ccd8c1c0a75c6a14e32c8fd9",
+      "cleanedSha256": "152c886fb28b86ed42e417aadb3825dcac771159ccd8c1c0a75c6a14e32c8fd9"
+    },
+    {
+      "id": "DL0036",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "webTrial",
+      "inputSha256": "8a1c9ca307a984dd2e518a406ec1c5463883b7582df5a70db6bffed9441e8a10",
+      "cleanedSha256": "8a1c9ca307a984dd2e518a406ec1c5463883b7582df5a70db6bffed9441e8a10"
+    },
+    {
+      "id": "DL0037",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "platformWeb",
+      "inputSha256": "961a6062ba1ba2d8608e5eea8be67483d936f2f9f41e312217407198e14f087c",
+      "cleanedSha256": "961a6062ba1ba2d8608e5eea8be67483d936f2f9f41e312217407198e14f087c"
+    },
+    {
+      "id": "DL0038",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "platformIos",
+      "inputSha256": "f223faa96f22916294922b171a2696d868fd1f9129302eb41a45b2a2ea2ebbfd",
+      "cleanedSha256": "f223faa96f22916294922b171a2696d868fd1f9129302eb41a45b2a2ea2ebbfd"
+    },
+    {
+      "id": "DL0039",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "platformAndroid",
+      "inputSha256": "027b1684683ad70355967d3b0f6c6366a02adee5db8fb5e0baddfa20521e4635",
+      "cleanedSha256": "027b1684683ad70355967d3b0f6c6366a02adee5db8fb5e0baddfa20521e4635"
+    },
+    {
+      "id": "DL0040",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "platformUnknown",
+      "inputSha256": "d86bb1886d5fda90b7c1dd88ea6348beeccdf3b9cacbc213ea41d88d04b33906",
+      "cleanedSha256": "d86bb1886d5fda90b7c1dd88ea6348beeccdf3b9cacbc213ea41d88d04b33906"
+    },
+    {
+      "id": "DL0041",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "yearly",
+      "inputSha256": "6e69b59ed34d42ef337ccc1910152d2cfa4b6ff831c21c5af5ef0f3bc84cbe89",
+      "cleanedSha256": "6e69b59ed34d42ef337ccc1910152d2cfa4b6ff831c21c5af5ef0f3bc84cbe89"
+    },
+    {
+      "id": "DL0042",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "monthly",
+      "inputSha256": "9b11f6b707d2a03e0265465f32520bc1bc213de121de958539662d0ec1453fcb",
+      "cleanedSha256": "9b11f6b707d2a03e0265465f32520bc1bc213de121de958539662d0ec1453fcb"
+    },
+    {
+      "id": "DL0043",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "yearPrice",
+      "inputSha256": "93c8fb92886ee46b1ec7c25365d6da2973eed578fd4f76fb90aec331f0ba190c",
+      "cleanedSha256": "93c8fb92886ee46b1ec7c25365d6da2973eed578fd4f76fb90aec331f0ba190c"
+    },
+    {
+      "id": "DL0044",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "monthPrice",
+      "inputSha256": "59915fb2981122eebb8f3f3c71f262189948589dfc6efad7c72dfef2ad05845a",
+      "cleanedSha256": "59915fb2981122eebb8f3f3c71f262189948589dfc6efad7c72dfef2ad05845a"
+    },
+    {
+      "id": "DL0045",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "yearPriceSpoken",
+      "inputSha256": "3c0f101f3dd1270b230ad4af79baf5b5a03b6fda4c83000474257e4d16ce59b9",
+      "cleanedSha256": "3c0f101f3dd1270b230ad4af79baf5b5a03b6fda4c83000474257e4d16ce59b9"
+    },
+    {
+      "id": "DL0046",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "monthPriceSpoken",
+      "inputSha256": "9040ef40fc603bfa14b943477acc05a4aed59b6218a57a5d14b886b836c41f53",
+      "cleanedSha256": "9040ef40fc603bfa14b943477acc05a4aed59b6218a57a5d14b886b836c41f53"
+    },
+    {
+      "id": "DL0047",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "breakdown",
+      "inputSha256": "93bdc4ea3cd58ffeb437c288011bb47f51030d14db2eba81aa0671f8eb1c7496",
+      "cleanedSha256": "93bdc4ea3cd58ffeb437c288011bb47f51030d14db2eba81aa0671f8eb1c7496"
+    },
+    {
+      "id": "DL0048",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "breakdownSpoken",
+      "inputSha256": "9d991635d5f94feb0d2547cae0bc03e5967b949c7909704b317d75143dcd5382",
+      "cleanedSha256": "9d991635d5f94feb0d2547cae0bc03e5967b949c7909704b317d75143dcd5382"
+    },
+    {
+      "id": "DL0049",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "trialTerms",
+      "inputSha256": "23194a6b2cc188fccbaf02d236bbdcb61c95882afd59d8987d2579e64ae43a98",
+      "cleanedSha256": "23194a6b2cc188fccbaf02d236bbdcb61c95882afd59d8987d2579e64ae43a98"
+    },
+    {
+      "id": "DL0050",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "trialStart",
+      "inputSha256": "ffd7df0767ea18f562d447c4097506caf0bd40b46d604a27c422fb99d4f8bddd",
+      "cleanedSha256": "ffd7df0767ea18f562d447c4097506caf0bd40b46d604a27c422fb99d4f8bddd"
+    },
+    {
+      "id": "DL0051",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "checkoutYear",
+      "inputSha256": "f108cb3b7ba529b8c717604326305532486efbe1de34a17c376e5b626362eeab",
+      "cleanedSha256": "f108cb3b7ba529b8c717604326305532486efbe1de34a17c376e5b626362eeab"
+    },
+    {
+      "id": "DL0052",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "checkoutMonth",
+      "inputSha256": "979b7abfbc9242204c5db719c7b464319616450cc0d17be71884ea2e7148f672",
+      "cleanedSha256": "979b7abfbc9242204c5db719c7b464319616450cc0d17be71884ea2e7148f672"
+    },
+    {
+      "id": "DL0053",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "busy",
+      "inputSha256": "650cfe3a448fe06bf71303a9a3f115546a3f699dc9a3ce28b8d1e4b4cd5cb117",
+      "cleanedSha256": "650cfe3a448fe06bf71303a9a3f115546a3f699dc9a3ce28b8d1e4b4cd5cb117"
+    },
+    {
+      "id": "DL0054",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "billingBusy",
+      "inputSha256": "e746269faa0cdd28271290d147b6ee67308733415db4368e5d8aaaf64f6fbfb4",
+      "cleanedSha256": "e746269faa0cdd28271290d147b6ee67308733415db4368e5d8aaaf64f6fbfb4"
+    },
+    {
+      "id": "DL0055",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "alreadyRunning",
+      "inputSha256": "644747b9aee88c016a695d49168d12840c163348ddfdcc13c6a34a8582e8fab9",
+      "cleanedSha256": "644747b9aee88c016a695d49168d12840c163348ddfdcc13c6a34a8582e8fab9"
+    },
+    {
+      "id": "DL0056",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "billingUnavailable",
+      "inputSha256": "1dba8499c494977720e8cc90556447e34e91704e371b4675bb0b50dc9fd818f5",
+      "cleanedSha256": "1dba8499c494977720e8cc90556447e34e91704e371b4675bb0b50dc9fd818f5"
+    },
+    {
+      "id": "DL0057",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "aiUnavailable",
+      "inputSha256": "724b1ad794960890334d3cb0323582a3cfa79b2934820369b18df9b004bafe0b",
+      "cleanedSha256": "724b1ad794960890334d3cb0323582a3cfa79b2934820369b18df9b004bafe0b"
+    },
+    {
+      "id": "DL0058",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "renewal",
+      "inputSha256": "8f6b3b95ebff9a8c0f02f31dbbfe5921aca234c0dcd157a9494c0f8a285b20cf",
+      "cleanedSha256": "8f6b3b95ebff9a8c0f02f31dbbfe5921aca234c0dcd157a9494c0f8a285b20cf"
+    },
+    {
+      "id": "DL0059",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "terms",
+      "inputSha256": "ede5489964834a514b61c7a4a8370be2452dd4a7d807180f14991ccc11ad2430",
+      "cleanedSha256": "ede5489964834a514b61c7a4a8370be2452dd4a7d807180f14991ccc11ad2430"
+    },
+    {
+      "id": "DL0060",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "privacy",
+      "inputSha256": "54a57c3147c49f33de5898b87084ad2b14c4ab308f762454bf92aca907478ad5",
+      "cleanedSha256": "54a57c3147c49f33de5898b87084ad2b14c4ab308f762454bf92aca907478ad5"
+    },
+    {
+      "id": "DL0061",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "fairUse",
+      "inputSha256": "95ee7a62bd455783ab4c2b31627f40072186b5a446425b441d0b71392bfa8fb1",
+      "cleanedSha256": "95ee7a62bd455783ab4c2b31627f40072186b5a446425b441d0b71392bfa8fb1"
+    },
+    {
+      "id": "DL0062",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "researchBenefit",
+      "inputSha256": "3f162a2b02a546cc63195d2faccf57a4955e5ca2271ccf352a6d748a937f6040",
+      "cleanedSha256": "3f162a2b02a546cc63195d2faccf57a4955e5ca2271ccf352a6d748a937f6040"
+    },
+    {
+      "id": "DL0063",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "researchFigures",
+      "inputSha256": "bcb45340b13eae922e43679ab2be972ecf3d5f50d9fd1b7ba0105c2c7c9c6243",
+      "cleanedSha256": "bcb45340b13eae922e43679ab2be972ecf3d5f50d9fd1b7ba0105c2c7c9c6243"
+    },
+    {
+      "id": "DL0064",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "pickBenefit",
+      "inputSha256": "ec638e963e587aaaa8dc1f02c00f0533d00a257a4c035cf03c07273bbd73415c",
+      "cleanedSha256": "ec638e963e587aaaa8dc1f02c00f0533d00a257a4c035cf03c07273bbd73415c"
+    },
+    {
+      "id": "DL0065",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "pickFigures",
+      "inputSha256": "2babbed8565ec7531a5ef086b00b6a0e4094f92663ae10cc11998d6358e4e4f1",
+      "cleanedSha256": "2babbed8565ec7531a5ef086b00b6a0e4094f92663ae10cc11998d6358e4e4f1"
+    },
+    {
+      "id": "DL0066",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "conciergeBenefit",
+      "inputSha256": "7a30f4b085fb646ce58d56070e4504c389072bc8598ba07577d294a800528ce1",
+      "cleanedSha256": "7a30f4b085fb646ce58d56070e4504c389072bc8598ba07577d294a800528ce1"
+    },
+    {
+      "id": "DL0067",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "conciergeFigures",
+      "inputSha256": "fc701874927ed71f28e592d6aea19fcb89c48ad5f6bbf9e9a280e275143e0780",
+      "cleanedSha256": "fc701874927ed71f28e592d6aea19fcb89c48ad5f6bbf9e9a280e275143e0780"
+    },
+    {
+      "id": "DL0068",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "retakeBenefit",
+      "inputSha256": "45a10631507bf6cfcb77b725fc14182742b993b688e8a59190e35842ba7bd6ad",
+      "cleanedSha256": "45a10631507bf6cfcb77b725fc14182742b993b688e8a59190e35842ba7bd6ad"
+    },
+    {
+      "id": "DL0069",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "retakeFigures",
+      "inputSha256": "372c0df12faaa701f847e34a705d5b66caf8db61a36dd7fe74d2547463c576fc",
+      "cleanedSha256": "372c0df12faaa701f847e34a705d5b66caf8db61a36dd7fe74d2547463c576fc"
+    },
+    {
+      "id": "DL0070",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "entryReason",
+      "inputSha256": "436c0c19400c20e2147162d0932ee4a5f73a87ec9b7832807ba82134ad5685d1",
+      "cleanedSha256": "436c0c19400c20e2147162d0932ee4a5f73a87ec9b7832807ba82134ad5685d1"
+    },
+    {
+      "id": "DL0071",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "seeMembership",
+      "inputSha256": "98e15b2aff43ee1014a33c2568b5e431fe34aca2754bf2bdcd009dbd945d75f8",
+      "cleanedSha256": "98e15b2aff43ee1014a33c2568b5e431fe34aca2754bf2bdcd009dbd945d75f8"
+    },
+    {
+      "id": "DL0072",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "manage",
+      "inputSha256": "4afeed84b77f7977f85f48a6ec0771ebbe9846f290884f01eb21a0aaef609b67",
+      "cleanedSha256": "4afeed84b77f7977f85f48a6ec0771ebbe9846f290884f01eb21a0aaef609b67"
+    },
+    {
+      "id": "DL0073",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "switchYearly",
+      "inputSha256": "015b8cf3dfed86f38fec7f1fafb7cc58e5e9a069c8cbb2e2e5b70ff99024ec1a",
+      "cleanedSha256": "015b8cf3dfed86f38fec7f1fafb7cc58e5e9a069c8cbb2e2e5b70ff99024ec1a"
+    },
+    {
+      "id": "DL0074",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "welcomeTitle",
+      "inputSha256": "8e0fdde0dbb4dee6726a6e362f2722c326d916d20f6377ca1862f0cea1c98b7e",
+      "cleanedSha256": "8e0fdde0dbb4dee6726a6e362f2722c326d916d20f6377ca1862f0cea1c98b7e"
+    },
+    {
+      "id": "DL0075",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "welcomeTrialTitle",
+      "inputSha256": "25a8844ed2afbf88a8cc9adaa7f8a578f56f58af5524f528e7f4aaaa5acd0f81",
+      "cleanedSha256": "25a8844ed2afbf88a8cc9adaa7f8a578f56f58af5524f528e7f4aaaa5acd0f81"
+    },
+    {
+      "id": "DL0076",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "welcomeBody",
+      "inputSha256": "2a1e928e33ef25f4ff77db0e7807766056572dc44d68e4d8d8ab2eaf740ade83",
+      "cleanedSha256": "2a1e928e33ef25f4ff77db0e7807766056572dc44d68e4d8d8ab2eaf740ade83"
+    },
+    {
+      "id": "DL0077",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "continue",
+      "inputSha256": "31fbef162594de01bab0cd525c51f74de7bcb15063029fa1a54b2cf5944c80d8",
+      "cleanedSha256": "31fbef162594de01bab0cd525c51f74de7bcb15063029fa1a54b2cf5944c80d8"
+    },
+    {
+      "id": "DL0078",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "returnWaiting",
+      "inputSha256": "43b2eaf33de607ad14f40e7da112e09f53e6f69bd5efd7b1c425c6824a44963d",
+      "cleanedSha256": "43b2eaf33de607ad14f40e7da112e09f53e6f69bd5efd7b1c425c6824a44963d"
+    },
+    {
+      "id": "DL0079",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "returnBody",
+      "inputSha256": "1deba668dedec75cd49b7cae2f99c964c825bf6aec79cbe68219febbd2489c46",
+      "cleanedSha256": "1deba668dedec75cd49b7cae2f99c964c825bf6aec79cbe68219febbd2489c46"
+    },
+    {
+      "id": "DL0080",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "returnConfirmed",
+      "inputSha256": "563641b8858a889b1d05303cc1914b30f39d2d14f6a788052137b9bdff8c5098",
+      "cleanedSha256": "563641b8858a889b1d05303cc1914b30f39d2d14f6a788052137b9bdff8c5098"
+    },
+    {
+      "id": "DL0081",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "returnConfirmedBody",
+      "inputSha256": "96ed8bfb34ee609fb988b8dda0db0fc53a6e514e75a9e6de1425d6726751a376",
+      "cleanedSha256": "96ed8bfb34ee609fb988b8dda0db0fc53a6e514e75a9e6de1425d6726751a376"
+    },
+    {
+      "id": "DL0082",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "returnTimeout",
+      "inputSha256": "a5806bb2e6b5ddea50af4e2adf673d01ca81e3484714a90d4fce4112cd81e1b8",
+      "cleanedSha256": "a5806bb2e6b5ddea50af4e2adf673d01ca81e3484714a90d4fce4112cd81e1b8"
+    },
+    {
+      "id": "DL0083",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "returnTimeoutBody",
+      "inputSha256": "9525bc7abb48ada790345d8d6e5975ab8d14d2c0118daded4c7313b9f885d017",
+      "cleanedSha256": "9525bc7abb48ada790345d8d6e5975ab8d14d2c0118daded4c7313b9f885d017"
+    },
+    {
+      "id": "DL0084",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "retry",
+      "inputSha256": "fb7099ad8e818d42eceefe0d97c824fd54ddb0eeef54c263ec72c77d39198ac9",
+      "cleanedSha256": "fb7099ad8e818d42eceefe0d97c824fd54ddb0eeef54c263ec72c77d39198ac9"
+    },
+    {
+      "id": "DL0085",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "firstTitle",
+      "inputSha256": "6b5da1c1832b7e444319252442c6290cf0125e3c2ff519b2484013af7a68e095",
+      "cleanedSha256": "6b5da1c1832b7e444319252442c6290cf0125e3c2ff519b2484013af7a68e095"
+    },
+    {
+      "id": "DL0086",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "weeklyTitle",
+      "inputSha256": "24a2b3d0afe04d8c59eeecefc7ae8218de85bcf0f47bcc5f25eb06e2026f9ec8",
+      "cleanedSha256": "24a2b3d0afe04d8c59eeecefc7ae8218de85bcf0f47bcc5f25eb06e2026f9ec8"
+    },
+    {
+      "id": "DL0087",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "endedTitle",
+      "inputSha256": "6e03a717af86625e50210482cea80c6f5b06df5710d12e3ae75b51b7f5cd3be7",
+      "cleanedSha256": "6e03a717af86625e50210482cea80c6f5b06df5710d12e3ae75b51b7f5cd3be7"
+    },
+    {
+      "id": "DL0088",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "endedBody",
+      "inputSha256": "5fa02da046dadede81a5ea82315f62d9e3fec622e9478ec39827b55503b45a81",
+      "cleanedSha256": "5fa02da046dadede81a5ea82315f62d9e3fec622e9478ec39827b55503b45a81"
+    },
+    {
+      "id": "DL0089",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "winbackTitle",
+      "inputSha256": "6d7038a575505146e6802d8e301362badb6689f7d34c83207335bc049c98142c",
+      "cleanedSha256": "6d7038a575505146e6802d8e301362badb6689f7d34c83207335bc049c98142c"
+    },
+    {
+      "id": "DL0090",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "winbackBody",
+      "inputSha256": "383515bfe146bd7ee65a7991466b7af62b2c2f1c6e823467c41d9cb7c66956fe",
+      "cleanedSha256": "383515bfe146bd7ee65a7991466b7af62b2c2f1c6e823467c41d9cb7c66956fe"
+    },
+    {
+      "id": "DL0091",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "lastResearch",
+      "inputSha256": "6938dc10028cef8880b91b67bbba6f8e65bc6cc8a7d7ffef39323bd1dc744b9c",
+      "cleanedSha256": "6938dc10028cef8880b91b67bbba6f8e65bc6cc8a7d7ffef39323bd1dc744b9c"
+    },
+    {
+      "id": "DL0092",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "successBody",
+      "inputSha256": "20c4d7110a7bb485eb2cbca608dfeeccf1af539a90db730d1810c634415b1f6d",
+      "cleanedSha256": "20c4d7110a7bb485eb2cbca608dfeeccf1af539a90db730d1810c634415b1f6d"
+    },
+    {
+      "id": "DL0093",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "memberMark",
+      "inputSha256": "1044a4c056d0d685bf4f09174d2bc136137765d62916779fadcacf006a99ffac",
+      "cleanedSha256": "1044a4c056d0d685bf4f09174d2bc136137765d62916779fadcacf006a99ffac"
+    },
+    {
+      "id": "DL0094",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "memberFeature",
+      "inputSha256": "2789c413504aa22a8ed26e2a87883caf82a646085758df9317f91968e84f57f0",
+      "cleanedSha256": "2789c413504aa22a8ed26e2a87883caf82a646085758df9317f91968e84f57f0"
+    },
+    {
+      "id": "DL0095",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "planLine",
+      "inputSha256": "be52256052575ab2c90c236eea24790259e18e726b5b09d716fa48805cefd6dd",
+      "cleanedSha256": "be52256052575ab2c90c236eea24790259e18e726b5b09d716fa48805cefd6dd"
+    },
+    {
+      "id": "DL0096",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "pickTeaser",
+      "inputSha256": "a8f241ada4a03a354bbcdaff31dd335a1c3fd72dbe812378db16464ee0bf94da",
+      "cleanedSha256": "a8f241ada4a03a354bbcdaff31dd335a1c3fd72dbe812378db16464ee0bf94da"
+    },
+    {
+      "id": "DL0097",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "yearlyTitle",
+      "inputSha256": "214027dd4bd24d8dd7d22a4e240a26d78f9ce3b9eeb5cd37949bebb5e659beb3",
+      "cleanedSha256": "214027dd4bd24d8dd7d22a4e240a26d78f9ce3b9eeb5cd37949bebb5e659beb3"
+    },
+    {
+      "id": "DL0098",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "billingProblemWeb",
+      "inputSha256": "119031cb6e7112da00ca779574b3a628cc5d8396893894e3a831572ab4221608",
+      "cleanedSha256": "119031cb6e7112da00ca779574b3a628cc5d8396893894e3a831572ab4221608"
+    },
+    {
+      "id": "DL0099",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "billingProblemNative",
+      "inputSha256": "6bd675c36437160e9c7150eaf791bac6d77654645d254740be04e5b923871269",
+      "cleanedSha256": "6bd675c36437160e9c7150eaf791bac6d77654645d254740be04e5b923871269"
+    },
+    {
+      "id": "DL0100",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "trialTimeline",
+      "inputSha256": "5de2ca6633dca515f66ad71b144160364f61939013c7aa3bff8e964392dfb137",
+      "cleanedSha256": "5de2ca6633dca515f66ad71b144160364f61939013c7aa3bff8e964392dfb137"
+    },
+    {
+      "id": "DL0101",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "trialReminder",
+      "inputSha256": "dfdf12dd1c0792d9cfe32b47687670eab45d316f5e7449fb8a5ab3a59255616d",
+      "cleanedSha256": "dfdf12dd1c0792d9cfe32b47687670eab45d316f5e7449fb8a5ab3a59255616d"
+    },
+    {
+      "id": "DL0102",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "trialLastDay",
+      "inputSha256": "4a46dca9c896ef97ba30186c6098f7067276fdee2cf5e0b3110cfad1e052795c",
+      "cleanedSha256": "4a46dca9c896ef97ba30186c6098f7067276fdee2cf5e0b3110cfad1e052795c"
+    },
+    {
+      "id": "DL0103",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "trialEnd",
+      "inputSha256": "2e3c2fc974f6351e6160c7747507fdddd7e415a2315f29bd434b208f757fae7c",
+      "cleanedSha256": "2e3c2fc974f6351e6160c7747507fdddd7e415a2315f29bd434b208f757fae7c"
+    },
+    {
+      "id": "DL0104",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "trialNoCharge",
+      "inputSha256": "0d59c54b3bc9699f701b8c4e446526890c4c9fdf9d2c3054faec7d1bc5290881",
+      "cleanedSha256": "0d59c54b3bc9699f701b8c4e446526890c4c9fdf9d2c3054faec7d1bc5290881"
+    },
+    {
+      "id": "DL0105",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "trialSoonBanner",
+      "inputSha256": "c688b942bddf293271d5bab172a6e35b445cad237a9a7d25ab7f79c3e901ce0f",
+      "cleanedSha256": "c688b942bddf293271d5bab172a6e35b445cad237a9a7d25ab7f79c3e901ce0f"
+    },
+    {
+      "id": "DL0106",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "trialFinalBanner",
+      "inputSha256": "910b297414c6b423a3d3841591484b4a4171e8126d1714925dbbef6d7928ab1a",
+      "cleanedSha256": "910b297414c6b423a3d3841591484b4a4171e8126d1714925dbbef6d7928ab1a"
+    },
+    {
+      "id": "DL0107",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "keepChat",
+      "inputSha256": "c1add5f5f2f668aa2b1ec37b1b011aa0d6662431f63f9d378bf6c906c47950f1",
+      "cleanedSha256": "c1add5f5f2f668aa2b1ec37b1b011aa0d6662431f63f9d378bf6c906c47950f1"
+    },
+    {
+      "id": "DL0108",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "conciergeKept",
+      "inputSha256": "6126583b2fe053ae4919b7b01ad53dfd8114e80a1e1c543dbd82905cd2d6ab20",
+      "cleanedSha256": "6126583b2fe053ae4919b7b01ad53dfd8114e80a1e1c543dbd82905cd2d6ab20"
+    },
+    {
+      "id": "DL0109",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "conciergeUnavailable",
+      "inputSha256": "7609d2640d20c68d14ada142d1d6735904de8116298f9036596a1a4ea36d0836",
+      "cleanedSha256": "7609d2640d20c68d14ada142d1d6735904de8116298f9036596a1a4ea36d0836"
+    },
+    {
+      "id": "DL0110",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "pickReminderFreeTitle",
+      "inputSha256": "38e4424a4fe243df037b02b336b44458f44d1f03b839f5a3643d4b5381a22392",
+      "cleanedSha256": "38e4424a4fe243df037b02b336b44458f44d1f03b839f5a3643d4b5381a22392"
+    },
+    {
+      "id": "DL0111",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "pickReminderFreeBody",
+      "inputSha256": "b1a39e0e54eedefee7e38dc18728c5bd75c3efa3a394ebb6604aa3641a4ef5a0",
+      "cleanedSha256": "b1a39e0e54eedefee7e38dc18728c5bd75c3efa3a394ebb6604aa3641a4ef5a0"
+    },
+    {
+      "id": "DL0112",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "pickReminderDailyTitle",
+      "inputSha256": "1dd99518926c567056c3ca5ce4c87a29cd36f843aad746a9becabb8f5552fda8",
+      "cleanedSha256": "1dd99518926c567056c3ca5ce4c87a29cd36f843aad746a9becabb8f5552fda8"
+    },
+    {
+      "id": "DL0113",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "pickReminderDailyBody",
+      "inputSha256": "17915d6a6516380b2135060a03406f2837992cf11cc1c43e539c5341915ca45a",
+      "cleanedSha256": "17915d6a6516380b2135060a03406f2837992cf11cc1c43e539c5341915ca45a"
+    },
+    {
+      "id": "DL0114",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "huntLimitFact",
+      "inputSha256": "b677f85297715804fe4aee89e939a44d54d72fc2db8988fe4523d11bed6b9abb",
+      "cleanedSha256": "b677f85297715804fe4aee89e939a44d54d72fc2db8988fe4523d11bed6b9abb"
+    },
+    {
+      "id": "DL0115",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "conciergeLimitFact",
+      "inputSha256": "71d80fa83d7371a04601d1f793f70412b301e3cdb5c0e3683b6196e963fcd87c",
+      "cleanedSha256": "71d80fa83d7371a04601d1f793f70412b301e3cdb5c0e3683b6196e963fcd87c"
+    },
+    {
+      "id": "DL0116",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "pickLimitFact",
+      "inputSha256": "4453f2f5c49c925f83466ac72033eb92ab9cd8b2cac72f0409e6864cb0165d05",
+      "cleanedSha256": "4453f2f5c49c925f83466ac72033eb92ab9cd8b2cac72f0409e6864cb0165d05"
+    },
+    {
+      "id": "DL0117",
+      "source": "apps/mobile/lib/membership/copy.json",
+      "key": "retakeLimitFact",
+      "inputSha256": "d219c6de7fa4acfb1622e2d2435a633f4695c34ccad59e5398a608abeccec980",
+      "cleanedSha256": "d219c6de7fa4acfb1622e2d2435a633f4695c34ccad59e5398a608abeccec980"
+    },
+    {
+      "id": "DL0118",
+      "source": "apps/api/src/membership-copy.ts",
+      "key": "MEMBERSHIP_COPY.free",
+      "inputSha256": "50208994e1649ad4685b9763013fa9ac0744b82d4485d4b380d474841cb592c4",
+      "cleanedSha256": "50208994e1649ad4685b9763013fa9ac0744b82d4485d4b380d474841cb592c4"
+    },
+    {
+      "id": "DL0119",
+      "source": "apps/api/src/membership-copy.ts",
+      "key": "MEMBERSHIP_COPY.member",
+      "inputSha256": "c1d49f5dd1a1dfa0442e810611174213c90e00ec53d9bc93163eb28fdad0b2ed",
+      "cleanedSha256": "c1d49f5dd1a1dfa0442e810611174213c90e00ec53d9bc93163eb28fdad0b2ed"
+    },
+    {
+      "id": "DL0120",
+      "source": "apps/api/src/membership-copy.ts",
+      "key": "MEMBERSHIP_COPY.pool",
+      "inputSha256": "28c6262032a2d8aa520071cb100b10f9909d0573a08d5fdbc00b3b009acdc166",
+      "cleanedSha256": "28c6262032a2d8aa520071cb100b10f9909d0573a08d5fdbc00b3b009acdc166"
+    },
+    {
+      "id": "DL0121",
+      "source": "apps/api/src/membership-copy.ts",
+      "key": "MEMBERSHIP_COPY.conflict",
+      "inputSha256": "8f40225965ea456adb1db094087ed097f91a55d92daa4585baaf02776706fc35",
+      "cleanedSha256": "8f40225965ea456adb1db094087ed097f91a55d92daa4585baaf02776706fc35"
+    },
+    {
+      "id": "DL0122",
+      "source": "apps/api/src/membership-copy.ts",
+      "key": "MEMBERSHIP_COPY.duplicate",
+      "inputSha256": "128d7e58817066f45b79544cf19013d5a7150b52b354cf85285c4f7a8ed73ac7",
+      "cleanedSha256": "128d7e58817066f45b79544cf19013d5a7150b52b354cf85285c4f7a8ed73ac7"
+    },
+    {
+      "id": "DL0123",
+      "source": "apps/api/src/membership-copy.ts",
+      "key": "MEMBERSHIP_COPY.invalid",
+      "inputSha256": "7e0b3a7454493c66767ce4201ea68babfa663ba0ade743b82ba05121a4717545",
+      "cleanedSha256": "7e0b3a7454493c66767ce4201ea68babfa663ba0ade743b82ba05121a4717545"
+    },
+    {
+      "id": "DL0124",
+      "source": "apps/api/src/membership-copy.ts",
+      "key": "MEMBERSHIP_COPY.billingInvalid",
+      "inputSha256": "2b6e130ded95a6ec4fb8ba2e2cf656eb61270d053db13fd1493bbc6e31a66d64",
+      "cleanedSha256": "2b6e130ded95a6ec4fb8ba2e2cf656eb61270d053db13fd1493bbc6e31a66d64"
+    },
+    {
+      "id": "DL0125",
+      "source": "apps/api/src/membership-copy.ts",
+      "key": "MEMBERSHIP_COPY.billingUnavailable",
+      "inputSha256": "a76c9ea51b4d1ca8e9274763bdfa6250f51743c427465a7878e14463df06cc0c",
+      "cleanedSha256": "a76c9ea51b4d1ca8e9274763bdfa6250f51743c427465a7878e14463df06cc0c"
+    },
+    {
+      "id": "DL0126",
+      "source": "apps/api/src/membership-copy.ts",
+      "key": "MEMBERSHIP_COPY.billingMember",
+      "inputSha256": "cba93a218b537d9224ab2b507896811a5dcbd60dd906726f4db45385c020b563",
+      "cleanedSha256": "cba93a218b537d9224ab2b507896811a5dcbd60dd906726f4db45385c020b563"
+    },
+    {
+      "id": "DL0127",
+      "source": "apps/api/src/membership-copy.ts",
+      "key": "MEMBERSHIP_COPY.billingBusy",
+      "inputSha256": "049e2979d4db696d3051696b981942e8ddb8cecaa96ea30d60486af2e117939f",
+      "cleanedSha256": "049e2979d4db696d3051696b981942e8ddb8cecaa96ea30d60486af2e117939f"
+    },
+    {
+      "id": "DL0128",
+      "source": "apps/api/src/membership-copy.ts",
+      "key": "MEMBERSHIP_COPY.billingCustomer",
+      "inputSha256": "ac55518317e3d7241550c4bb90eb5b355bacaa6889f40eddf62a9a8e8d54f6d6",
+      "cleanedSha256": "ac55518317e3d7241550c4bb90eb5b355bacaa6889f40eddf62a9a8e8d54f6d6"
+    },
+    {
+      "id": "DL0129",
+      "source": "apps/api/src/billing/email-copy.ts",
+      "key": "MEMBERSHIP_EMAIL_COPY.trial_ending.subject",
+      "inputSha256": "fb1cfc098c166f4e18db0aa7294df65799424b3f416ad014585b4d25007fdca0",
+      "cleanedSha256": "fb1cfc098c166f4e18db0aa7294df65799424b3f416ad014585b4d25007fdca0"
+    },
+    {
+      "id": "DL0130",
+      "source": "apps/api/src/billing/email-copy.ts",
+      "key": "MEMBERSHIP_EMAIL_COPY.trial_ending.body",
+      "inputSha256": "fd52a2d6499a01c7064e2ebf388d94a44720664e0c93d795a4396716844b5e90",
+      "cleanedSha256": "fd52a2d6499a01c7064e2ebf388d94a44720664e0c93d795a4396716844b5e90"
+    },
+    {
+      "id": "DL0131",
+      "source": "apps/api/src/billing/email-copy.ts",
+      "key": "MEMBERSHIP_EMAIL_COPY.trial_ended.subject",
+      "inputSha256": "64b10cf6c82fb898ddd9434c63a564b060cdb7d1c0b96e9e181a6d134d1185aa",
+      "cleanedSha256": "64b10cf6c82fb898ddd9434c63a564b060cdb7d1c0b96e9e181a6d134d1185aa"
+    },
+    {
+      "id": "DL0132",
+      "source": "apps/api/src/billing/email-copy.ts",
+      "key": "MEMBERSHIP_EMAIL_COPY.trial_ended.body",
+      "inputSha256": "37a539739f0b7e934232b2299b44ac44872870a3a348f17b4ea96d4c0c75309c",
+      "cleanedSha256": "37a539739f0b7e934232b2299b44ac44872870a3a348f17b4ea96d4c0c75309c"
+    },
+    {
+      "id": "DL0133",
+      "source": "apps/api/src/billing/email-copy.ts",
+      "key": "MEMBERSHIP_EMAIL_COPY.yearly_renewal.subject",
+      "inputSha256": "50b52de555e2f71b391d94e77aa340a7b2442b2353e3f87b79146553cf7c3a91",
+      "cleanedSha256": "50b52de555e2f71b391d94e77aa340a7b2442b2353e3f87b79146553cf7c3a91"
+    },
+    {
+      "id": "DL0134",
+      "source": "apps/api/src/billing/email-copy.ts",
+      "key": "MEMBERSHIP_EMAIL_COPY.yearly_renewal.body",
+      "inputSha256": "d2026feb39f029aa4b76be56c8ef71334e0a9a28189b25abe76cf5f0a4b1d6f3",
+      "cleanedSha256": "d2026feb39f029aa4b76be56c8ef71334e0a9a28189b25abe76cf5f0a4b1d6f3"
+    },
+    {
+      "id": "DL0135",
+      "source": "apps/api/src/billing/email-copy.ts",
+      "key": "MEMBERSHIP_EMAIL_COPY.price_change.subject",
+      "inputSha256": "016be9d6849f25e6794a3e5ff8f5a533fc8376881be9441c83690f02661de04d",
+      "cleanedSha256": "016be9d6849f25e6794a3e5ff8f5a533fc8376881be9441c83690f02661de04d"
+    },
+    {
+      "id": "DL0136",
+      "source": "apps/api/src/billing/email-copy.ts",
+      "key": "MEMBERSHIP_EMAIL_COPY.price_change.body",
+      "inputSha256": "c5fa032290f6ab6d9d3d5c39e8255f679ae77692a31b905aaedfa64945ecebb7",
+      "cleanedSha256": "c5fa032290f6ab6d9d3d5c39e8255f679ae77692a31b905aaedfa64945ecebb7"
+    },
+    {
+      "id": "DL0137",
+      "source": "apps/api/src/billing/email-copy.ts",
+      "key": "MEMBERSHIP_PRICE_COPY.monthly",
+      "inputSha256": "6248bd59bf6a8299c9e65d89424bd26dc67e3abdb8da1110f8890c33beea6211",
+      "cleanedSha256": "6248bd59bf6a8299c9e65d89424bd26dc67e3abdb8da1110f8890c33beea6211"
+    },
+    {
+      "id": "DL0138",
+      "source": "apps/api/src/billing/email-copy.ts",
+      "key": "MEMBERSHIP_PRICE_COPY.yearly",
+      "inputSha256": "8642c9e006dae9ad3bc9f9bd4185fca4dc5c28abcdec565ac2602b8002def9a6",
+      "cleanedSha256": "8642c9e006dae9ad3bc9f9bd4185fca4dc5c28abcdec565ac2602b8002def9a6"
+    },
+    {
+      "id": "DL0139",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY_UPDATED",
+      "inputSha256": "be8aa4d814e1ec9c270acca807a8db95335775a768882577160ef128ad31028f",
+      "cleanedSha256": "be8aa4d814e1ec9c270acca807a8db95335775a768882577160ef128ad31028f"
+    },
+    {
+      "id": "DL0140",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.0.heading",
+      "inputSha256": "0e43a7092014885c9f56fa24832a7136f00dd385478e48304e6dbe4b84885b75",
+      "cleanedSha256": "0e43a7092014885c9f56fa24832a7136f00dd385478e48304e6dbe4b84885b75"
+    },
+    {
+      "id": "DL0141",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.0.body.0",
+      "inputSha256": "bff3d89a25388f6eceac95221d613621618ad9b601e4c8c09366d02ee3ba78fb",
+      "cleanedSha256": "bff3d89a25388f6eceac95221d613621618ad9b601e4c8c09366d02ee3ba78fb"
+    },
+    {
+      "id": "DL0142",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.1.heading",
+      "inputSha256": "bef04e58c3f6e2505a8e57cac0bca3c7c700952a2a4032a879bafcd2e99c9bb6",
+      "cleanedSha256": "bef04e58c3f6e2505a8e57cac0bca3c7c700952a2a4032a879bafcd2e99c9bb6"
+    },
+    {
+      "id": "DL0143",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.1.body.0",
+      "inputSha256": "ec70f98e730cd6161dd6dddd06cc387ee12fd3b165061baf3b9f8302316b39a4",
+      "cleanedSha256": "ec70f98e730cd6161dd6dddd06cc387ee12fd3b165061baf3b9f8302316b39a4"
+    },
+    {
+      "id": "DL0144",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.1.body.1",
+      "inputSha256": "f2af78f63ed3c001d80f54790d51d34717dd26caab1018b34127f18dfd050ef9",
+      "cleanedSha256": "f2af78f63ed3c001d80f54790d51d34717dd26caab1018b34127f18dfd050ef9"
+    },
+    {
+      "id": "DL0145",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.1.body.2",
+      "inputSha256": "5f2449019256c9d203b3ff26d4d5fc6f56a23a906efa75b1103b4b673b8a8dd1",
+      "cleanedSha256": "5f2449019256c9d203b3ff26d4d5fc6f56a23a906efa75b1103b4b673b8a8dd1"
+    },
+    {
+      "id": "DL0146",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.1.body.3",
+      "inputSha256": "8a2f25c666a80cac5a82b47824ecc60abc19b930dd6a7fad5f42f9695dc5f4d5",
+      "cleanedSha256": "8a2f25c666a80cac5a82b47824ecc60abc19b930dd6a7fad5f42f9695dc5f4d5"
+    },
+    {
+      "id": "DL0147",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.1.body.4",
+      "inputSha256": "19a8b3962ab2e880d0bf35cc8cd2405a714824a21f1604161ea79bfadcbe2fa6",
+      "cleanedSha256": "19a8b3962ab2e880d0bf35cc8cd2405a714824a21f1604161ea79bfadcbe2fa6"
+    },
+    {
+      "id": "DL0148",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.1.body.5",
+      "inputSha256": "32f05dd481cccb9f9424b91e0e2418a099880901decaebd9b6f0c07cf8264390",
+      "cleanedSha256": "32f05dd481cccb9f9424b91e0e2418a099880901decaebd9b6f0c07cf8264390"
+    },
+    {
+      "id": "DL0149",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.2.heading",
+      "inputSha256": "45b29cf84a1a21d8c63a3d4199bd68008616bce85a52e0f87db4f53072140bcb",
+      "cleanedSha256": "45b29cf84a1a21d8c63a3d4199bd68008616bce85a52e0f87db4f53072140bcb"
+    },
+    {
+      "id": "DL0150",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.2.body.0",
+      "inputSha256": "9bacdf8e12a5a38ec9f3295f24dd1c9b2a255293bb74c7c60a8bafaadb6d6959",
+      "cleanedSha256": "9bacdf8e12a5a38ec9f3295f24dd1c9b2a255293bb74c7c60a8bafaadb6d6959"
+    },
+    {
+      "id": "DL0151",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.2.body.1",
+      "inputSha256": "68f4f84f425892351dd8c021b8b9b5ce148dbaa7d16a2f92513eb997f9632850",
+      "cleanedSha256": "68f4f84f425892351dd8c021b8b9b5ce148dbaa7d16a2f92513eb997f9632850"
+    },
+    {
+      "id": "DL0152",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.2.body.2",
+      "inputSha256": "5bb5c2c0dfc709e410b8797bf61eebbe12d4abacf959bb9edcf912adae2058da",
+      "cleanedSha256": "5bb5c2c0dfc709e410b8797bf61eebbe12d4abacf959bb9edcf912adae2058da"
+    },
+    {
+      "id": "DL0153",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.2.body.3",
+      "inputSha256": "d1820a7e8960de0f8f34f297425d36a04fd7f77248d2ce65b4f0e3dd04211866",
+      "cleanedSha256": "d1820a7e8960de0f8f34f297425d36a04fd7f77248d2ce65b4f0e3dd04211866"
+    },
+    {
+      "id": "DL0154",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.2.body.4",
+      "inputSha256": "ae856d5ee9e547baaa0819cbd15bff2e5d14288a8357baef3ed621c08f74eb3d",
+      "cleanedSha256": "ae856d5ee9e547baaa0819cbd15bff2e5d14288a8357baef3ed621c08f74eb3d"
+    },
+    {
+      "id": "DL0155",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.2.body.5",
+      "inputSha256": "8762334d245f3ff2e463c63bd234ba24f3900bc773cfeb87a3240491e0876188",
+      "cleanedSha256": "8762334d245f3ff2e463c63bd234ba24f3900bc773cfeb87a3240491e0876188"
+    },
+    {
+      "id": "DL0156",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.3.heading",
+      "inputSha256": "0a6f586dd9c9e0554091bde8f04e8062e18f1a4ee61a1b7a6d76afb9a1c8e617",
+      "cleanedSha256": "0a6f586dd9c9e0554091bde8f04e8062e18f1a4ee61a1b7a6d76afb9a1c8e617"
+    },
+    {
+      "id": "DL0157",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.3.body.0",
+      "inputSha256": "fa051668f78581f9357146b791e88d7a62cd4dfd2448bc860d1d6048b4737cc4",
+      "cleanedSha256": "fa051668f78581f9357146b791e88d7a62cd4dfd2448bc860d1d6048b4737cc4"
+    },
+    {
+      "id": "DL0158",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.4.heading",
+      "inputSha256": "beea7a981dfbd489745d79e134e678791196fa7413e11d84616e74be63a6508a",
+      "cleanedSha256": "beea7a981dfbd489745d79e134e678791196fa7413e11d84616e74be63a6508a"
+    },
+    {
+      "id": "DL0159",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.4.body.0",
+      "inputSha256": "d2f0f7c3053cf085dd1b346e0147b2def20e412bf161284db32ac283fb5f1f95",
+      "cleanedSha256": "d2f0f7c3053cf085dd1b346e0147b2def20e412bf161284db32ac283fb5f1f95"
+    },
+    {
+      "id": "DL0160",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.4.body.1",
+      "inputSha256": "90011b3b3d1d7c1944f5bff9af5781ff03fab37ac647a7a23987a574167309ad",
+      "cleanedSha256": "90011b3b3d1d7c1944f5bff9af5781ff03fab37ac647a7a23987a574167309ad"
+    },
+    {
+      "id": "DL0161",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.5.heading",
+      "inputSha256": "594b837d22a2bd049b33fc904c8a216f63bc21518802a359d7228b8b3354122b",
+      "cleanedSha256": "594b837d22a2bd049b33fc904c8a216f63bc21518802a359d7228b8b3354122b"
+    },
+    {
+      "id": "DL0162",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.5.body.0",
+      "inputSha256": "e6189282c88e67bd51f5444f75cbfb3a585cd81d9abbfe7d875337f6b6d24410",
+      "cleanedSha256": "e6189282c88e67bd51f5444f75cbfb3a585cd81d9abbfe7d875337f6b6d24410"
+    },
+    {
+      "id": "DL0163",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.6.heading",
+      "inputSha256": "9cdc80fe1a95226b30e7629f70fbc5e1f87971c47c3ad33b1ea2379910e2314b",
+      "cleanedSha256": "9cdc80fe1a95226b30e7629f70fbc5e1f87971c47c3ad33b1ea2379910e2314b"
+    },
+    {
+      "id": "DL0164",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.6.body.0",
+      "inputSha256": "5fc64eec3670205e66a0ebe549267a46286ffa5608928e418ac0f4f549946722",
+      "cleanedSha256": "5fc64eec3670205e66a0ebe549267a46286ffa5608928e418ac0f4f549946722"
+    },
+    {
+      "id": "DL0165",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.6.body.1",
+      "inputSha256": "c548dcfd159d0af8d91ae961e0a7dd5efaec9d089e4a10ebeadac9a40dd00833",
+      "cleanedSha256": "c548dcfd159d0af8d91ae961e0a7dd5efaec9d089e4a10ebeadac9a40dd00833"
+    },
+    {
+      "id": "DL0166",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.6.body.2",
+      "inputSha256": "9e8e7364cf01b1e8d4a333c9ee0c97c89894f081aa6ca3d43db207e544d48149",
+      "cleanedSha256": "9e8e7364cf01b1e8d4a333c9ee0c97c89894f081aa6ca3d43db207e544d48149"
+    },
+    {
+      "id": "DL0167",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.6.body.3",
+      "inputSha256": "12aa8e85d87b400ba35a50255d3c2a50161d734fb25c1274be7aafe7c535046e",
+      "cleanedSha256": "12aa8e85d87b400ba35a50255d3c2a50161d734fb25c1274be7aafe7c535046e"
+    },
+    {
+      "id": "DL0168",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.6.body.4",
+      "inputSha256": "3dc4a2af31ce7d6fdf3c034a17af871d90127431af670a6258b005334e3c3560",
+      "cleanedSha256": "3dc4a2af31ce7d6fdf3c034a17af871d90127431af670a6258b005334e3c3560"
+    },
+    {
+      "id": "DL0169",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.7.heading",
+      "inputSha256": "173da0b24ea04e8f749532bcda91e56a165d24d4d5da565397698d9270308fda",
+      "cleanedSha256": "173da0b24ea04e8f749532bcda91e56a165d24d4d5da565397698d9270308fda"
+    },
+    {
+      "id": "DL0170",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.7.body.0",
+      "inputSha256": "b75341df964205bd1f8f1e68f3953c80d478c156c528636c9f81e30665d78c22",
+      "cleanedSha256": "b75341df964205bd1f8f1e68f3953c80d478c156c528636c9f81e30665d78c22"
+    },
+    {
+      "id": "DL0171",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.7.body.1",
+      "inputSha256": "f9ddf562c9d71cb69763db2deb8241d005d32312bb977499d678f946b54a0074",
+      "cleanedSha256": "f9ddf562c9d71cb69763db2deb8241d005d32312bb977499d678f946b54a0074"
+    },
+    {
+      "id": "DL0172",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.7.body.2",
+      "inputSha256": "5f84a3a97db540a54199290ddf96e03e5bfde96734b5c8b73132f6a73c9c3a32",
+      "cleanedSha256": "5f84a3a97db540a54199290ddf96e03e5bfde96734b5c8b73132f6a73c9c3a32"
+    },
+    {
+      "id": "DL0173",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.7.body.3",
+      "inputSha256": "78cf7ba6230c206eccf0092454db8bf3aa82ff221b382fa891a7eb99ea1892da",
+      "cleanedSha256": "78cf7ba6230c206eccf0092454db8bf3aa82ff221b382fa891a7eb99ea1892da"
+    },
+    {
+      "id": "DL0174",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.7.body.4",
+      "inputSha256": "6d918db349ca792cf5354556320d3988a85f31da7f9ed40863831249c72a90c4",
+      "cleanedSha256": "6d918db349ca792cf5354556320d3988a85f31da7f9ed40863831249c72a90c4"
+    },
+    {
+      "id": "DL0175",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.8.heading",
+      "inputSha256": "2b5c3d26721ae9c350cf3009318b626f0fc8a90b4a2ac0ca8099c05aa849282e",
+      "cleanedSha256": "2b5c3d26721ae9c350cf3009318b626f0fc8a90b4a2ac0ca8099c05aa849282e"
+    },
+    {
+      "id": "DL0176",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "PRIVACY.8.body.0",
+      "inputSha256": "9a6438687f44eeb9cd2619874a36d2c551392d19c51069f20cc0125a671bf7cc",
+      "cleanedSha256": "9a6438687f44eeb9cd2619874a36d2c551392d19c51069f20cc0125a671bf7cc"
+    },
+    {
+      "id": "DL0177",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS_UPDATED",
+      "inputSha256": "be8aa4d814e1ec9c270acca807a8db95335775a768882577160ef128ad31028f",
+      "cleanedSha256": "be8aa4d814e1ec9c270acca807a8db95335775a768882577160ef128ad31028f"
+    },
+    {
+      "id": "DL0178",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.0.heading",
+      "inputSha256": "4eba27d37594d376bdc0b63fa5039d074df2200972888217ec8a8f0b32afa829",
+      "cleanedSha256": "4eba27d37594d376bdc0b63fa5039d074df2200972888217ec8a8f0b32afa829"
+    },
+    {
+      "id": "DL0179",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.0.body.0",
+      "inputSha256": "e7cd200fd1ea577e82e3ee81f7883a985c20e31c4c0f84de0c7871d56056092b",
+      "cleanedSha256": "e7cd200fd1ea577e82e3ee81f7883a985c20e31c4c0f84de0c7871d56056092b"
+    },
+    {
+      "id": "DL0180",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.1.heading",
+      "inputSha256": "6c85f3f5d1b852394eafc40c03f878388e3a7082605ea15a188f9ea68694f205",
+      "cleanedSha256": "6c85f3f5d1b852394eafc40c03f878388e3a7082605ea15a188f9ea68694f205"
+    },
+    {
+      "id": "DL0181",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.1.body.0",
+      "inputSha256": "c8b2d39d06d0234a5937f042b33cc93ac906a99c5c65f2ae0bb58cb73370b7ba",
+      "cleanedSha256": "c8b2d39d06d0234a5937f042b33cc93ac906a99c5c65f2ae0bb58cb73370b7ba"
+    },
+    {
+      "id": "DL0182",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.1.body.1",
+      "inputSha256": "d6defa6a127bcb8c3c6df9978160073e527f940f936b1363f2822a3c6d18ecaa",
+      "cleanedSha256": "d6defa6a127bcb8c3c6df9978160073e527f940f936b1363f2822a3c6d18ecaa"
+    },
+    {
+      "id": "DL0183",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.2.heading",
+      "inputSha256": "dbb5f6371b6a2a677f09c24d17fdc581132a41881a818469a92b58588e8764bc",
+      "cleanedSha256": "dbb5f6371b6a2a677f09c24d17fdc581132a41881a818469a92b58588e8764bc"
+    },
+    {
+      "id": "DL0184",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.2.body.0",
+      "inputSha256": "35b7e169ca92a26f271f2473d60a515714330d92bb5fb428b3b238d1df354ca5",
+      "cleanedSha256": "35b7e169ca92a26f271f2473d60a515714330d92bb5fb428b3b238d1df354ca5"
+    },
+    {
+      "id": "DL0185",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.3.heading",
+      "inputSha256": "9feceb9333b5ff626aabf80e4c544e2b7efca00f0f8438d895d87921e87d9b81",
+      "cleanedSha256": "9feceb9333b5ff626aabf80e4c544e2b7efca00f0f8438d895d87921e87d9b81"
+    },
+    {
+      "id": "DL0186",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.3.body.0",
+      "inputSha256": "ce369fd65679389b7b273059478a45e14f85f328ac37e2153224b087db8b756a",
+      "cleanedSha256": "ce369fd65679389b7b273059478a45e14f85f328ac37e2153224b087db8b756a"
+    },
+    {
+      "id": "DL0187",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.3.body.1",
+      "inputSha256": "a023b692a6ac807974dc486eb6c846ff9e9df5e1b3be572786e3b9228c27cea6",
+      "cleanedSha256": "a023b692a6ac807974dc486eb6c846ff9e9df5e1b3be572786e3b9228c27cea6"
+    },
+    {
+      "id": "DL0188",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.3.body.2",
+      "inputSha256": "21bfe0915f7be45d73c8e958f7ed59f43fa797b5154fb43cb82f1b5f094cebf3",
+      "cleanedSha256": "21bfe0915f7be45d73c8e958f7ed59f43fa797b5154fb43cb82f1b5f094cebf3"
+    },
+    {
+      "id": "DL0189",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.3.body.3",
+      "inputSha256": "f5f44f2e5f036aa946b6959254bd0b7a8dcc880807f4e3c075aaceca25123151",
+      "cleanedSha256": "f5f44f2e5f036aa946b6959254bd0b7a8dcc880807f4e3c075aaceca25123151"
+    },
+    {
+      "id": "DL0190",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.3.body.4",
+      "inputSha256": "a7a5a3211f9e0d68bf20288a5f58869d9c80e8310354d88ad2d198fa2bc4311a",
+      "cleanedSha256": "a7a5a3211f9e0d68bf20288a5f58869d9c80e8310354d88ad2d198fa2bc4311a"
+    },
+    {
+      "id": "DL0191",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.3.body.5",
+      "inputSha256": "562819e43f4152dd86a93daa6139b48c670252d80ab62e7ee7aaa71b0c074f68",
+      "cleanedSha256": "562819e43f4152dd86a93daa6139b48c670252d80ab62e7ee7aaa71b0c074f68"
+    },
+    {
+      "id": "DL0192",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.3.body.6",
+      "inputSha256": "5c261406e3fc555b3b2723aaec8c8c69c71ff1d622830bd2f03be813c2b828a0",
+      "cleanedSha256": "5c261406e3fc555b3b2723aaec8c8c69c71ff1d622830bd2f03be813c2b828a0"
+    },
+    {
+      "id": "DL0193",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.3.body.7",
+      "inputSha256": "e7302c0c14f97db740f87d12a97a576df78b143d8ad605078fa2419a8414e5aa",
+      "cleanedSha256": "e7302c0c14f97db740f87d12a97a576df78b143d8ad605078fa2419a8414e5aa"
+    },
+    {
+      "id": "DL0194",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.3.body.8",
+      "inputSha256": "555078e98483d5af66020a9dc06ceb3ecddf148863388840b9b951a362fceeb0",
+      "cleanedSha256": "555078e98483d5af66020a9dc06ceb3ecddf148863388840b9b951a362fceeb0"
+    },
+    {
+      "id": "DL0195",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.3.body.9",
+      "inputSha256": "1965f6896d26dd5d6a53c5fd429ee991f4a4be2cc9c72d4785cbd26ed87342e6",
+      "cleanedSha256": "1965f6896d26dd5d6a53c5fd429ee991f4a4be2cc9c72d4785cbd26ed87342e6"
+    },
+    {
+      "id": "DL0196",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.3.body.10",
+      "inputSha256": "22fa36d0f975b01b6ee43ef406fa9ab9dd663eae2d166cd01d0cfadaefca36fa",
+      "cleanedSha256": "22fa36d0f975b01b6ee43ef406fa9ab9dd663eae2d166cd01d0cfadaefca36fa"
+    },
+    {
+      "id": "DL0197",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.4.heading",
+      "inputSha256": "f7b404bab6d13f23288bb2bfaff227650c5e87d7a03cc6defee961dfea6e2cfd",
+      "cleanedSha256": "f7b404bab6d13f23288bb2bfaff227650c5e87d7a03cc6defee961dfea6e2cfd"
+    },
+    {
+      "id": "DL0198",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.4.body.0",
+      "inputSha256": "da7b578a0d99c09330384cd09f31f962d13efaf670a28109c2218cd2da32f79d",
+      "cleanedSha256": "da7b578a0d99c09330384cd09f31f962d13efaf670a28109c2218cd2da32f79d"
+    },
+    {
+      "id": "DL0199",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.5.heading",
+      "inputSha256": "703e5c7ddb7fccd200768d3c315dc6dee72167d36987f1000699b3e2bc43230a",
+      "cleanedSha256": "703e5c7ddb7fccd200768d3c315dc6dee72167d36987f1000699b3e2bc43230a"
+    },
+    {
+      "id": "DL0200",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.5.body.0",
+      "inputSha256": "ae5ffffe3fa8e4418519a32af5214eac4f54ae8f8a0643b088fd2e6f020dfc69",
+      "cleanedSha256": "ae5ffffe3fa8e4418519a32af5214eac4f54ae8f8a0643b088fd2e6f020dfc69"
+    },
+    {
+      "id": "DL0201",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.6.heading",
+      "inputSha256": "4364c34e3191dd1e73d4cf9b5dde20c46a0a0496a0ee4c8aadb1b62705fbba41",
+      "cleanedSha256": "4364c34e3191dd1e73d4cf9b5dde20c46a0a0496a0ee4c8aadb1b62705fbba41"
+    },
+    {
+      "id": "DL0202",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "TERMS.6.body.0",
+      "inputSha256": "7513232979ae0374ed3d3a033a945dbd87b9df53501f6db96bdc47dc93afab50",
+      "cleanedSha256": "7513232979ae0374ed3d3a033a945dbd87b9df53501f6db96bdc47dc93afab50"
+    },
+    {
+      "id": "DL0203",
+      "source": "apps/mobile/lib/legal.ts",
+      "key": "CHAT_CONTINUITY_PRIVACY",
+      "inputSha256": "6f900d640e903c6cd0a99ad15e3b6d4ea0839f8f9c3397b5d49151f7d962890e",
+      "cleanedSha256": "6f900d640e903c6cd0a99ad15e3b6d4ea0839f8f9c3397b5d49151f7d962890e"
+    },
+    {
+      "id": "DL0204",
+      "source": "docs/membership-store-copy.json",
+      "key": "subscriptionGroupName",
+      "inputSha256": "055e6d3c7f86251692bab8a1d45b531d1a9e96a42ab03164c571a01756b4c86d",
+      "cleanedSha256": "055e6d3c7f86251692bab8a1d45b531d1a9e96a42ab03164c571a01756b4c86d"
+    },
+    {
+      "id": "DL0205",
+      "source": "docs/membership-store-copy.json",
+      "key": "monthlyDisplayName",
+      "inputSha256": "711d3d85551cc967cf7a9c4e47472a48a82f7e434e2121d5d9739fc6fb60d9be",
+      "cleanedSha256": "711d3d85551cc967cf7a9c4e47472a48a82f7e434e2121d5d9739fc6fb60d9be"
+    },
+    {
+      "id": "DL0206",
+      "source": "docs/membership-store-copy.json",
+      "key": "yearlyDisplayName",
+      "inputSha256": "d1c11aebef9b6a750731be34c9c1d1b2ee6c064301e407a4b7d7e88a42719fad",
+      "cleanedSha256": "d1c11aebef9b6a750731be34c9c1d1b2ee6c064301e407a4b7d7e88a42719fad"
+    },
+    {
+      "id": "DL0207",
+      "source": "docs/membership-store-copy.json",
+      "key": "monthlyShortDescription",
+      "inputSha256": "f6a963d0f936686b8718ea238d5ce4b83ec9171db419c8dfb47ae528c2209c14",
+      "cleanedSha256": "f6a963d0f936686b8718ea238d5ce4b83ec9171db419c8dfb47ae528c2209c14"
+    },
+    {
+      "id": "DL0208",
+      "source": "docs/membership-store-copy.json",
+      "key": "yearlyShortDescription",
+      "inputSha256": "c54aec9b40f77a23ca1de940dc597f2924d9db013b4e5f1e82e814a3c5fecd4f",
+      "cleanedSha256": "c54aec9b40f77a23ca1de940dc597f2924d9db013b4e5f1e82e814a3c5fecd4f"
+    }
+  ]
+}
