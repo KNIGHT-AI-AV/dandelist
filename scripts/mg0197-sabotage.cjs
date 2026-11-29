@@ -1,0 +1,40 @@
+// Offline assertion-only mutation checks. Always restore exact original bytes, including on failure.
+const fs = require('node:fs'), path = require('node:path'), { spawnSync } = require('node:child_process'), { createHash } = require('node:crypto');
+const root = path.resolve(__dirname, '..'), logs = path.resolve(process.argv[2]);
+const plants = [];
+const add = (name, file, from, to, app, test, selector = 'MG0197') => plants.push({ name, file, from, to, app, test, selector });
+add('01-replay-images', 'apps/mobile/lib/analytics.native.tsx', 'maskAllImages: true', 'maskAllImages: false', 'mobile', 'lib/analytics-native-privacy.test.ts');
+add('01-replay-text', 'apps/mobile/lib/analytics.native.tsx', 'maskAllTextInputs: true', 'maskAllTextInputs: false', 'mobile', 'lib/analytics-native-privacy.test.ts');
+const chosen = plants.filter(p => !process.argv[3] || new RegExp(process.argv[3]).test(p.name));
+if (!chosen.length) throw Error('No plants selected');
+fs.mkdirSync(logs, { recursive: true });
+const originals = new Map(chosen.map(p => [p.file, fs.readFileSync(path.join(root, p.file))])), results = [];
+function run(p, suffix) {
+  const r = spawnSync(process.execPath, [path.join(root, 'node_modules/vitest/vitest.mjs'), 'run', p.test, '-t', p.selector, '--maxWorkers=1', '--minWorkers=1', '--cache=false'], {
+    cwd: path.join(root, 'apps', p.app), encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', EXPO_OFFLINE: '1', CI: '1' },
+  });
+  const output = (r.stdout || '') + (r.stderr || '');
+  fs.writeFileSync(path.join(logs, `${p.name}-${suffix}.log`), output);
+  return { status: r.status, nonempty: /[1-9]\d* passed/.test(output), assertion: /AssertionError/.test(output) };
+}
+try {
+  for (const p of chosen) {
+    const baseline = run(p, 'baseline');
+    if (baseline.status !== 0 || !baseline.nonempty) throw Error(`${p.name}: baseline failed`);
+    const bytes = originals.get(p.file), source = bytes.toString();
+    if (!source.includes(p.from)) throw Error(`${p.name}: missing anchor`);
+    let mutant;
+    try { fs.writeFileSync(path.join(root, p.file), source.replace(p.from, p.to)); mutant = run(p, 'plant'); }
+    finally { fs.writeFileSync(path.join(root, p.file), bytes); }
+    const killed = mutant.status !== 0 && mutant.assertion;
+    results.push({ name: p.name, baseline, mutant, killed });
+    console.log(`${p.name}: ${killed ? 'KILLED' : 'SURVIVED'}`);
+    if (!killed) throw Error(`${p.name}: survivor`);
+  }
+} finally {
+  const hash = b => createHash('sha256').update(b).digest('hex');
+  for (const [file, bytes] of originals) fs.writeFileSync(path.join(root, file), bytes);
+  const suffix = process.argv[3]?.replace(/[^a-z0-9-]/gi, '') || 'all';
+  fs.writeFileSync(path.join(logs, `plants-${suffix}.json`), JSON.stringify(results, null, 2));
+  fs.writeFileSync(path.join(logs, `restoration-${suffix}.json`), JSON.stringify([...originals].map(([file, bytes]) => ({ file, before: hash(bytes), after: hash(fs.readFileSync(path.join(root, file))) })), null, 2));
+}

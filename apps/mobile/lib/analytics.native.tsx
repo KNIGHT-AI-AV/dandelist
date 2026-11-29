@@ -6,14 +6,14 @@ import { useAuth } from "./auth";
 
 /**
  * The phone's analytics (PostHog's React Native SDK): screens, taps, crashes and session replay, tied to the account by
- * its id only, never its email. Replays mask every text field as it's typed in (emails, codes, wishes being written);
- * pictures show, since what's on screen is the product. Off in development builds.
+ * its id only, never its email. The installed SDK documents maskAllTextInputs as masking ALL text and text inputs;
+ * images and sandboxed views are masked too. Off in development builds.
  */
 const client = new PostHog(POSTHOG_TOKEN, {
   host: POSTHOG_HOST,
   personProfiles: "identified_only",
   enableSessionReplay: true,
-  sessionReplayConfig: { maskAllTextInputs: true, maskAllImages: false, captureLog: false, captureNetworkTelemetry: false },
+  sessionReplayConfig: { maskAllTextInputs: true, maskAllImages: true, maskAllSandboxedViews: true, captureLog: false, captureNetworkTelemetry: false },
   errorTracking: { autocapture: { uncaughtExceptions: true, unhandledRejections: true, console: [] } },
   captureAppLifecycleEvents: true,
   disabled: __DEV__,
