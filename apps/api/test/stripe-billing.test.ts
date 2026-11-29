@@ -161,6 +161,11 @@ it("checkout refuses while AI is unavailable before Stripe or consent writes", a
   expect(response.status).toBe(503); expect(await response.json()).toMatchObject({ code: "ai_unavailable" });
   expect(calls).toHaveLength(0); expect((await db.query("select * from billing_purchase_consents")).rows).toHaveLength(0);
 });
+it("web trial refuses unavailable AI before changing trial history",async()=>{
+  rebuild(true,false);const response=await call("/me/billing/trial",{platform:"web"});
+  expect(response.status).toBe(503);expect(await response.json()).toMatchObject({code:"ai_unavailable"});
+  expect((await service.read(a)).trial_started_at).toBeNull();expect(calls).toHaveLength(0);
+});
 it("flag off omits web checkout, portal, notifications, jobs and admin read with no billing effects", async () => {
   rebuild(false);
   for (const path of ["/me/billing/checkout", "/me/billing/portal", "/billing/stripe/webhook", "/billing/apple/notifications", "/billing/google/rtdn", "/internal/billing/sweep", "/internal/billing/price-notice"]) expect((await call(path, { plan: "monthly" })).status).toBe(404);

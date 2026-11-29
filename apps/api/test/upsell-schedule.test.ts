@@ -129,6 +129,18 @@ it("S17 free accounts cannot manufacture a welcome by opening it",async()=>{
   expect((await request({surface:"S17",action:"opened"})).status).toBe(409);
   expect((await snapshot()).events).toEqual([]);
 });
+it.each(["S4","S8"] as const)("%s can acknowledge paid account information with no automatic sales eligibility",async surface=>{
+  await tier("member");expect(await eligible()).not.toContain(surface);
+  expect((await request({surface,action:"opened"})).status).toBe(204);
+});
+it("membership returns only server billing facts for a verified purchase",async()=>{
+  await tier("member");const res=await app().request("/me/membership",{headers:{Authorization:`Bearer ${token}`}});
+  expect(await res.json()).toMatchObject({tier:"member",available:true,billing:{platform:"web",plan:"monthly",expiresAt:new Date(now+30*DAY).toISOString(),cancelAtPeriodEnd:false}});
+});
+it("unavailable AI still permits a manual informational S8 acknowledgement",async()=>{
+  const s=await snapshot();expect(eligibleSurfaces(s,now,false)).toEqual([]);
+  expect(await recordUpsell(db,user,s,"S8","opened",now,false)).toBe("recorded");
+});
 it("G4 one sheet per 24 hours allows the exact daily boundary",async()=>{
   await openReady();await event("S1","shown",DAY-1);expect(await eligible()).not.toContain("S7");
   await db.query("update membership_upsell_events set at=at-interval '1 millisecond' where action='shown'");expect(await eligible()).toContain("S7");
@@ -206,7 +218,8 @@ it("S15 two verified period extensions, no replay or recovery renewal, once",asy
 it("S16 only during billing grace",async()=>{expect(await eligible()).not.toContain("S16");await tier("grace");expect(await eligible()).toContain("S16");});
 it("G8 G9 IDs only, no copy or marketing channel in the schedule contract",async()=>{
   const res=await app().request("/me/membership",{headers:{Authorization:`Bearer ${token}`}});const body=await res.json() as Record<string,unknown>;
-  expect(Object.keys(body).sort()).toEqual(["tier","state","source","trialEligible","allowances","surfaces"].sort());
+  expect(Object.keys(body).sort()).toEqual(["tier","state","source","trialEligible","allowances","surfaces","available","billing"].sort());
+  expect(body).toMatchObject({available:true,billing:{platform:null,plan:null,expiresAt:null,trialEndsAt:null,cancelAtPeriodEnd:false}});
   expect((body.surfaces as string[]).every(id=>SURFACES.includes(id as Surface))).toBe(true);expect(res.headers.get("Cache-Control")).toBe("no-store");
   expect((await request({surface:"S7",action:"shown",channel:"push"})).status).toBe(400);
 });

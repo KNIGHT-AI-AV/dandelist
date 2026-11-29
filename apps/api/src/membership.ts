@@ -1,7 +1,7 @@
 import { createHash,randomUUID } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { requireAuth, type AuthDeps, type AuthVars } from "./auth";
-import { EntitlementService,type AllowanceKind } from "./entitlements";
+import { EntitlementService,PRODUCTS,type AllowanceKind } from "./entitlements";
 import { MembershipError } from "./membership-errors";
 import { bindMembershipAdmission } from "./membership-lifecycle";
 import { bodyLimit } from "hono/body-limit";
@@ -62,7 +62,10 @@ export function membershipRoutes(deps:MembershipDeps){
     c.header("Cache-Control","no-store");
     const allowance=await membershipService(deps).allowance(c.get("userId"));
     const snapshot=await scheduleSnapshot(deps.db,c.get("userId"),allowance);
-    return c.json({...allowance,surfaces:eligibleSurfaces(snapshot,deps.now().getTime(),deps.available?.()===true)});
+    const available=deps.available?.()===true, e=snapshot.entitlement;
+    return c.json({...allowance,available,billing:{platform:e.platform,plan:e.product===PRODUCTS.monthly?"monthly":e.product===PRODUCTS.annual?"yearly":null,
+      expiresAt:e.expires_at?new Date(e.expires_at).toISOString():null,trialEndsAt:e.trial_ends_at?new Date(e.trial_ends_at).toISOString():null,cancelAtPeriodEnd:e.cancel_at_period_end},
+      surfaces:eligibleSurfaces(snapshot,deps.now().getTime(),available)});
   });
   const eventBody=z.union([
     z.object({action:z.literal("app_open"),at:z.string().datetime().optional()}).strict(),

@@ -88,12 +88,14 @@ export function eligibleSurfaces(s: ScheduleSnapshot, now: number, available: bo
 }
 
 export async function recordUpsell(db: Db, userId: string, s: ScheduleSnapshot, surface: Surface|null, action: UpsellAction, now: number, available: boolean): Promise<string> {
-  if (!s.consent || !available) return "unavailable";
+  // S4/S8 can be opened as allowance/account information, even when no sales are available.
+  const information=action==="opened" && (surface==="S4" || surface==="S8");
+  if (!s.consent || (!available && !information)) return "unavailable";
   const allowed = eligibleSurfaces(s,now,available);
   if (surface === "S17" && ["shown","opened"].includes(action) && !allowed.includes("S17")) return "ineligible";
   // 'opened' is the user-initiated display acknowledgement; do not also send 'shown'. G1/G2/G7 still apply.
   if (action === "opened") {
-    const paidOpened=(surface==="S11"&&s.membership.tier==="trial") ||
+    const paidOpened=information || (surface==="S11"&&s.membership.tier==="trial") ||
       (surface==="S15"&&s.membership.tier==="member"&&s.purchases.some(p=>p.product===PRODUCTS.monthly&&p.state==="active"&&time(p.expires_at)>now)) ||
       (surface==="S16"&&s.membership.state==="grace") || (surface==="S17"&&allowed.includes("S17"));
     if (s.membership.tier !== "free" && !paidOpened) return "ineligible";
