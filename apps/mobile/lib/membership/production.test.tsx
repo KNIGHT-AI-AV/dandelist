@@ -26,6 +26,25 @@ it("cross-drive asset URLs are portable while source files remain unchanged",()=
   expect(normalize(asset)).toEqual({...asset,httpServerLocation:"/assets/vendor/expo-router/assets"});
   const local={...asset,httpServerLocation:"/assets/assets"};expect(normalize(local)).toBe(local);
 });
+it.each(["development","production"])("R2 default Metro config is stock plus only production exclusions in %s",env=>{
+  const resolveRequest=vi.fn(),stock={resolver:{blockList:[/existing/],resolveRequest,sourceExts:["tsx"]},transformer:{assetPlugins:["stock-plugin"]},watchFolders:["stock-watch"]};
+  const expected={...stock,resolver:{...stock.resolver,blockList:[...stock.resolver.blockList,...(env==="production"?[/[/\\]app[/\\]dev[/\\]/,/[/\\]components[/\\]membership[/\\]preview\.tsx$/]:[])]}};
+  for(const flag of [undefined,"0","true"]){
+    const module={exports:{}},resolve=vi.fn(()=>"local-adapter"),require=Object.assign(()=>({getDefaultConfig:()=>({...stock,resolver:{...stock.resolver},transformer:{...stock.transformer}})}),{resolve});
+    new Function("require","module","__dirname","process",readFileSync(new URL("../../metro.config.js",import.meta.url),"utf8"))(require,module,"synthetic",{env:{NODE_ENV:env,DANDELIST_LOCAL_JUNCTIONS:flag}});
+    expect(module.exports).toEqual(expected);expect(resolve).not.toHaveBeenCalled();
+  }
+});
+it("R2 junction adapters require explicit opt-in and only replace the web router context",()=>{
+  const fallback=vi.fn(()=>"stock-resolution"),stock={resolver:{resolveRequest:fallback},transformer:{assetPlugins:["stock-plugin"]}};
+  const module={exports:{} as typeof stock},require=Object.assign(()=>({getDefaultConfig:()=>stock}),{resolve:(file:string)=>file});
+  new Function("require","module","__dirname","process",readFileSync(new URL("../../metro.config.js",import.meta.url),"utf8"))(require,module,"synthetic",{env:{DANDELIST_LOCAL_JUNCTIONS:"1"}});
+  expect(module.exports.transformer.assetPlugins).toEqual(["stock-plugin","./scripts/metro-asset-path.cjs"]);
+  const resolve=module.exports.resolver.resolveRequest as unknown as (context:object,name:string,platform:string)=>unknown;
+  expect(resolve({},"expo-router/_ctx","web")).toEqual({type:"sourceFile",filePath:"./router-context.js"});
+  expect(resolve({},"expo-router/_ctx","ios")).toBe("stock-resolution");expect(resolve({},"other","web")).toBe("stock-resolution");
+  expect(readFileSync(new URL("../../scripts/membership-preview.cjs",import.meta.url),"utf8")).toContain("DANDELIST_LOCAL_JUNCTIONS:'1'");
+});
 it("all membership copy is explicitly UNCLEANED, fixed and free of unsupported claims or urgency",()=>{
   expect(copy.status).toBe("UNCLEANED");
   for(const [key,text] of Object.entries(copy)){expect(typeof text).toBe("string");if(key!=="status")expect(text).not.toMatch(/!|unlimited|live web|image generation|voice|limited time|popular|countdown/i);}

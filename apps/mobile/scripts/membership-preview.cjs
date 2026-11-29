@@ -7,7 +7,7 @@ const mobile=path.resolve(__dirname,'..'),root=path.resolve(mobile,'../..');
 const output=path.join(root,'.mg0180/preview-web'),temp=path.join(root,'.mg0180/tmp');
 fs.mkdirSync(temp,{recursive:true});
 const result=spawnSync(process.execPath,[path.join(root,'node_modules/expo/bin/cli'),'export','--platform','web','--dev','--no-minify','--output-dir',output],{
-  cwd:mobile,stdio:'inherit',env:{...process.env,EXPO_OFFLINE:'1',EXPO_NO_TELEMETRY:'1',CI:'1',NODE_ENV:'development',TEMP:temp,TMP:temp},
+  cwd:mobile,stdio:'inherit',env:{...process.env,DANDELIST_LOCAL_JUNCTIONS:'1',EXPO_OFFLINE:'1',EXPO_NO_TELEMETRY:'1',CI:'1',NODE_ENV:'development',TEMP:temp,TMP:temp},
 });
 if(result.status!==0)process.exit(result.status||1);
 const types={'.html':'text/html','.js':'text/javascript','.json':'application/json','.woff2':'font/woff2','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.css':'text/css'};
