@@ -59,3 +59,11 @@ it("V7 preview trial-ended and lapsed fixtures explicitly deny another trial",()
   const source=readFileSync(new URL("../../components/membership/preview.tsx",import.meta.url),"utf8");
   expect(source).toContain('trialEligible:surface!=="S12"&&surface!=="S13"');
 });
+
+it("production copy and development labels are strict UTF-8",()=>{
+  for(const path of ["./copy.json","../../components/membership/preview.tsx"]){
+    const bytes=readFileSync(new URL(path,import.meta.url));expect(()=>new TextDecoder("utf-8",{fatal:true}).decode(bytes)).not.toThrow();
+    expect(new TextDecoder().decode(bytes).startsWith("\u00ef\u00bb\u00bf")).toBe(false);
+  }
+  expect(copy.trialDays).toBe("Trial \u00b7 {days} days left");expect(copy.planLine.endsWith("\u203a")).toBe(true);
+});

@@ -1,4 +1,4 @@
-﻿// This module is excluded from production's route context and import graph by metro.config.js.
+// This module is excluded from production's route context and import graph by metro.config.js.
 import { ScrollView,Text,View,useWindowDimensions } from "react-native";
 import { PageSizeProvider } from "../../lib/page-size";
 import { ThemeScope,THEMES,type,usePalette } from "../../lib/theme";
@@ -15,7 +15,7 @@ import { zoom } from "../../lib/viewport";
 import type { SurfaceId } from "../../lib/membership/schedule";
 // Development labels are deliberately outside the production copy-cleaning list.
 export const previewCopy={
-  "previewHeading": "{theme} � {size}",
+  "previewHeading": "{theme} · {size}",
   "previewTitle": "Membership preview",
   "previewPhone": "Phone fixture",
   "previewDesktop": "Desktop fixture",
