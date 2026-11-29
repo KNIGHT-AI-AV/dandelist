@@ -1,13 +1,13 @@
-import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT, type JWTVerifyGetKey } from "jose";
+import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT, type JWTVerifyGetKey as JwtResolver } from "jose";
 import type { GooglePushAuthenticator } from "./google";
 
 /** Verify signed OIDC claims as well as the specifically authorized Pub/Sub service-account identity. */
 export class GoogleOidcAuthenticator implements GooglePushAuthenticator {
   constructor(private audience: string, private email: string,
-    private keys: JWTVerifyGetKey = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"))) {}
+    private resolveJwks: JwtResolver = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"))) {}
   async verify(authorization: string): Promise<void> {
     if (!/^Bearer \S+$/.test(authorization)) throw new Error("google_push_token_missing");
-    const { payload } = await jwtVerify(authorization.slice(7), this.keys, {
+    const { payload } = await jwtVerify(authorization.slice(7), this.resolveJwks, {
       algorithms: ["RS256"], audience: this.audience, issuer: ["https://accounts.google.com", "accounts.google.com"],
       requiredClaims: ["exp", "iat", "sub"], maxTokenAge: "1h",
     });
