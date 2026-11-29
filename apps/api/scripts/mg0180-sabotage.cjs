@@ -77,6 +77,17 @@ add('B-G5',policy,'dismissals.length>=2 ? 30*DAY','dismissals.length>=2 ? 7*DAY'
 add('B-trial-G7','apps/api/src/billing/routes.ts','if (options.membership && !options.available?.())','if (false && options.membership && !options.available?.())','api','test/stripe-billing.test.ts','web trial refuses unavailable');
 add('B-trial-flag-off','apps/api/src/billing/routes.ts','if (options.membership && !options.available?.())','if (!options.available?.())','api','test/billing-routes.test.ts','starts one fixed web');
 
+mobile('R2-config','apps/mobile/metro.config.js','process.env.DANDELIST_LOCAL_JUNCTIONS === "1"','true','lib/membership/production.test.tsx','R2 default Metro');
+mobile('R2-sheet-width',frame,'Platform.OS==="web"?560:layout.column','Platform.OS==="web"?960:layout.column',surfaceTests,'R2 desktop web sheets');
+mobile('R2-card-width','apps/mobile/components/membership/member-card.tsx','maxWidth:420','maxWidth:960',surfaceTests,'R2 .*identity card');
+mobile('R2-welcome-footer','apps/mobile/components/membership/member-welcome.tsx','welcome footer="none"','welcome footer="sales"',surfaceTests,'R2 S17');
+mobile('R2-return-footer','apps/mobile/components/membership/return-status.tsx','footer="none"','footer="sales"',surfaceTests,'R2 return confirmed');
+mobile('R2-return-body','apps/mobile/components/membership/return-status.tsx','state==="confirmed"?copy.returnConfirmedBody','state==="confirmed"?copy.returnBody',surfaceTests,'R2 return confirmed');
+mobile('R2-information-footer',sheet,':sales?"sales":"close"',':sales?"sales":"sales"',surfaceTests,'R2 .*information sheet');
+mobile('R2-limit-footer',sheet,'display.surface==="S4"?"none"','display.surface==="S4"?"sales"',surfaceTests,'R2 S4 keeps');
+mobile('R2-zero-cap','apps/mobile/components/membership/allowance-meter.tsx','if(a.cap===0)return null;','if(false && a.cap===0)return null;',surfaceTests,'R2 zero-cap');
+mobile('R2-meter-nouns','apps/mobile/components/membership/allowance-meter.tsx','copy[`${kind}Allowance`]','copy[kind]',surfaceTests,'R2 .*meter uses lowercase');
+
 const chosen = plants.filter(p => !process.argv[3] || new RegExp(process.argv[3]).test(p.name));
 if (!chosen.length) throw Error('No plants selected');
 const originals = new Map(chosen.map(p => [p.file, fs.readFileSync(path.join(root, p.file))]));
