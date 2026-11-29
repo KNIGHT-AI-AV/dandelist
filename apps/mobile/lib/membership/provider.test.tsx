@@ -145,7 +145,7 @@ it.each([404,500,"error"])("R2-2 acknowledged display and membership content sur
   const previous=ui.value;let resolve!:(r:Response)=>void,reject!:(e:Error)=>void;
   h.api.mockImplementationOnce(()=>new Promise((a,b)=>{resolve=a;reject=b;}));let pending!:Promise<Membership|null>;
   await act(async()=>{pending=ui.refresh();});expect(ui.value).toBe(previous);expect(probeVisible).toBe(true);expect(ui.revalidating).toBe(true);
-  await act(async()=>{expect(await ui.claim?.("S8")).toBe(false);expect(await ui.open()).toBe(false);await ui.purchase("yearly");await ui.portal();});
+  await act(async()=>{expect(await ui.claim?.("S8")).toBe(false);await ui.purchase("yearly");await ui.portal();});
   expect(ui.value).toBe(previous);expect(h.api.mock.calls.some(([p])=>p.includes("billing"))).toBe(false);
   await act(async()=>{if(result==="error")reject(Error("synthetic"));else resolve(new Response(null,{status:result as number}));await pending;});
   expect(ui.value).toBeNull();expect(probeVisible).toBe(false);
@@ -200,4 +200,36 @@ it("R2-3 after 404 only route, foreground or sign-in can request membership agai
   h.tasks=[{}];await mount();h.tasks=[];await mount();expect(h.api).not.toHaveBeenCalled();
   h.route="/wishes/example";await mount();expect(h.api.mock.calls.filter(([p])=>p==="/me/membership")).toHaveLength(1);h.api.mockClear();
   await act(async()=>{h.appState?.("active");});expect(h.api.mock.calls.filter(([p])=>p==="/me/membership")).toHaveLength(1);
+});
+
+it.each([200,404,"error"])("R3-4 a member mark tapped during revalidation waits for %s before opening",async result=>{
+  vi.useFakeTimers();h.route="/membership";h.value={...base(),surfaces:["S6","S8"]};await mount();h.api.mockClear();
+  let resolve!:(r:Response)=>void,reject!:(e:Error)=>void;
+  h.api.mockImplementationOnce(()=>new Promise<Response>((a,b)=>{resolve=a;reject=b;}));
+  let refresh!:Promise<Membership|null>,opened!:Promise<boolean>,settled=false;
+  await act(async()=>{refresh=ui.refresh();});
+  await act(async()=>{opened=ui.open("S6",undefined,"pick").then(value=>{settled=true;return value;});});
+  expect(settled).toBe(false);expect(sheets()).toHaveLength(0);
+  expect(events().filter(e=>e.action==="opened")).toHaveLength(0);expect(await ui.claim?.("S6")).toBe(false);
+  await act(async()=>{if(result==="error")reject(Error("synthetic offline"));else resolve(result===200?Response.json(h.value):new Response(null,{status:404}));await refresh;});
+  await act(async()=>{expect(await opened).toBe(result===200);});
+  expect(sheets()).toHaveLength(result===200?1:0);
+  expect(events().filter(e=>e.action==="opened")).toHaveLength(result===200?1:0);
+  if(result===200)expect(sheets()[0]!.props.display).toMatchObject({surface:"S6",focus:"pick"});
+});
+it("R3-4 a user open is bounded to 15 seconds and a late 200 opens nothing",async()=>{
+  vi.useFakeTimers();h.route="/membership";h.value={...base(),surfaces:["S6","S8"]};await mount();
+  let resolve!:(r:Response)=>void;h.api.mockImplementationOnce(()=>new Promise<Response>(r=>{resolve=r;}));
+  let refresh!:Promise<Membership|null>,opened!:Promise<boolean>;
+  await act(async()=>{refresh=ui.refresh();});await act(async()=>{opened=ui.open("S6",undefined,"pick");});
+  await act(async()=>{await vi.advanceTimersByTimeAsync(15000);});expect(await opened).toBe(false);await refresh;
+  await act(async()=>{resolve(Response.json(h.value));});expect(sheets()).toHaveLength(0);
+});
+it.each(["route","session"])("R3-4 a waiting open cannot follow a changed %s",async change=>{
+  vi.useFakeTimers();h.route="/membership";h.value={...base(),surfaces:["S6","S8"]};await mount();
+  let resolve!:(r:Response)=>void;h.api.mockImplementationOnce(()=>new Promise<Response>(r=>{resolve=r;}));
+  let opened!:Promise<boolean>;
+  await act(async()=>{void ui.refresh();});await act(async()=>{opened=ui.open("S6",undefined,"pick");});
+  if(change==="route")h.route="/wishes";else h.session++;
+  await mount();await act(async()=>{resolve(Response.json(h.value));});expect(await opened).toBe(false);expect(sheets()).toHaveLength(0);
 });

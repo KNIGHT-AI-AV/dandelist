@@ -72,7 +72,15 @@ export class MembershipState {
   /** Task/event callers cannot repeatedly probe a flag known to be off. Lifecycle callers use refresh directly. */
   recheck():Promise<Membership|null>{return this.snapshot.status==="off"?Promise.resolve(null):this.refresh();}
   /** Only a new action needs a recent read. A definitive off answer waits for lifecycle refresh. */
-  async fresh():Promise<Membership|null>{
+  async fresh(waitForRevalidation=false):Promise<Membership|null>{
+    if(waitForRevalidation&&this.snapshot.revalidating){
+      const owner=this.owner;let stop=()=>{};
+      try{
+        await bounded(()=>new Promise<void>(resolve=>{stop=this.subscribe(()=>{if(!this.snapshot.revalidating)resolve();});}));
+      }catch{/* A deliberate open has the same bounded wait as the membership request. */}
+      finally{stop();}
+      return owner===this.owner&&this.snapshot.status==="valid"?this.snapshot.value:null;
+    }
     if(this.snapshot.status==="off"||this.snapshot.revalidating)return null;
     const now=Date.now();
     if(now-this.snapshot.checkedAt>=30000){
@@ -123,5 +131,5 @@ export function useMembership(options:{enabled?:boolean;huntRevision?:unknown;li
   },[store,key]);
   useEffect(()=>{if(key)void (options.lifetime?store.focus():store.refresh());},[store,key,options.huntRevision,options.lifetime]);
   useEffect(()=>{if(key&&tasks.length<previousTasks.current&&store.read().status!=="off")void store.refresh();previousTasks.current=tasks.length;},[store,key,tasks.length]);
-  return {...snapshot,read:store.read,fresh:useCallback(()=>store.fresh(),[store]),lifecycleRefresh:useCallback(()=>store.refresh(),[store]),refresh:useCallback(()=>store.recheck(),[store]),afterHunt:useCallback(()=>store.recheck(),[store]),record:useCallback((surface:SurfaceId,action:"shown"|"dismissed"|"converted"|"opened")=>store.record(surface,action),[store])};
+  return {...snapshot,read:store.read,fresh:useCallback((waitForRevalidation=false)=>store.fresh(waitForRevalidation),[store]),lifecycleRefresh:useCallback(()=>store.refresh(),[store]),refresh:useCallback(()=>store.recheck(),[store]),afterHunt:useCallback(()=>store.recheck(),[store]),record:useCallback((surface:SurfaceId,action:"shown"|"dismissed"|"converted"|"opened")=>store.record(surface,action),[store])};
 }

@@ -103,12 +103,13 @@ export function MembershipProvider({children}:{children:ReactNode}){
   });
 
   const open=async(surface:SurfaceId="S8",action?:PendingResearch,focus?:Kind)=>{
+    const at=session,atRoute=route,atOwner=owner;
     if(surface==="S4"&&!permitted())await new Promise(resolve=>setTimeout(resolve,2250));
-    if(!await membership.fresh())return false;
+    if(!await membership.fresh(true)||currentSignIn()!==at||latest.current.owner!==atOwner||latest.current.route!==atRoute)return false;
     const before=current();
     if(claim.current||before.revalidating||!before.value||!permitted())return false;
     if(surface!=="S4"&&surface!=="S8"&&!(allowed(surface,false,true)||acknowledged.current.has(surface)&&allowed(surface,true)))return false;
-    claim.current=true;const at=session,atRoute=route;
+    claim.current=true;
     try{
       const ack=await membership.record(surface,"opened");
       if(!ack||currentSignIn()!==at||latest.current.route!==atRoute||!current().value||!permitted())return false;
