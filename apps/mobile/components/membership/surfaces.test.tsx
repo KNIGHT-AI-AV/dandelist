@@ -19,7 +19,7 @@ vi.mock("../atmosphere",()=>({Atmosphere:"Atmosphere"}));
 vi.mock("../odometer",()=>({Odometer:(p:{size:number;format:()=>string;announce?:()=>string})=>createElement("RollingPrice",{},createElement("Text",{testID:"rendered-price",style:{fontSize:p.size},accessibilityLabel:p.announce?.()},p.format()))}));
 const {MembershipSheet}=await import("./membership-sheet");
 const {MemberCard,MemberCardView}=await import("./member-card");
-const {AllowanceMeter}=await import("./allowance-meter");
+const {AllowanceMeter,AllowanceMeterView}=await import("./allowance-meter");
 const {LimitNotice}=await import("./limit-sheet");
 const {WebPill}=await import("./web-pill");
 const {ReturnStatus}=await import("./return-status");
@@ -76,5 +76,56 @@ it("S2 rendered meter shows the count and local reset only after a membership 20
 it("reduced motion uses opacity without transforms on every new animated surface",async()=>{h.reduced=true;await sheet();const nodes=root.root.findAll(n=>["membership-motion","plan-yearly","plan-monthly"].includes(n.props.testID));expect(nodes.length).toBeGreaterThan(4);for(const n of nodes)expect(n.props.style.transform).toBeUndefined();});
 it.each(THEME_ORDER)("%s rendered text uses the membership palette",async theme=>{h.theme=theme;await sheet();const p=THEMES[theme].palette;expect(text()).toContain(p.membershipInk);expect(text()).not.toContain(p.danger);});
 it.each(["waiting","confirmed","timeout"] as const)("return %s keeps close first and offers calm retry only on timeout",async state=>{await render(createElement(ReturnStatus,{state,onClose:h.close,onRetry:h.next}));expect(root.root.findAll(n=>n.type==="Pressable" as never)[0]!.props.testID).toBe("membership-close");expect(buttons().some(n=>n.props.label===copy.retry)).toBe(state==="timeout");});
-it("S17 acknowledges membership with a free path and continues the action",async()=>{await sheet({...base(),tier:"member",state:"active"},"S17");expect(text()).toContain(copy.welcomeTitle);expect(text()).not.toMatch(/\$|Choose yearly/);await act(async()=>buttons().find(n=>n.props.label===copy.continue)!.props.onPress());expect(h.next).toHaveBeenCalledTimes(1);});
-it("S17 close and Not now use dismissal rather than the Continue event",async()=>{await sheet({...base(),tier:"member",state:"active"},"S17");await act(async()=>root.root.findByProps({testID:"membership-close"}).props.onPress());expect(h.close).toHaveBeenCalledTimes(1);expect(h.next).not.toHaveBeenCalled();});
+it("S17 acknowledges membership and continues the action",async()=>{await sheet({...base(),tier:"member",state:"active"},"S17");expect(text()).toContain(copy.welcomeTitle);expect(text()).not.toMatch(/\$|Choose yearly/);await act(async()=>buttons().find(n=>n.props.label===copy.continue)!.props.onPress());expect(h.next).toHaveBeenCalledTimes(1);});
+it("S17 close uses dismissal rather than the Continue event",async()=>{await sheet({...base(),tier:"member",state:"active"},"S17");await act(async()=>root.root.findByProps({testID:"membership-close"}).props.onPress());expect(h.close).toHaveBeenCalledTimes(1);expect(h.next).not.toHaveBeenCalled();});
+it("R2 desktop web sheets have a centered 560 px cap",async()=>{
+  await sheet();const style=root.root.findByProps({testID:"membership-frame"}).props.style;
+  expect(style).toMatchObject({width:"100%",maxWidth:560,alignSelf:"center"});
+});
+it.each(["free","trial","member"] as const)("R2 %s identity card has a centered 420 px cap and grows for Dynamic Type",async tier=>{
+  const membership={...base(),tier};await render(createElement(MemberCardView,{membership}));
+  const card=()=>root.root.findByProps({testID:"member-identity-card"}).props.style;
+  expect(card()).toMatchObject({width:"100%",maxWidth:420,alignSelf:"center",aspectRatio:1.586});
+  await act(async()=>{h.fontScale=2.5;root.update(createElement(MemberCardView,{membership}));});
+  expect(card().maxWidth).toBe(420);expect(card().aspectRatio).toBeUndefined();
+});
+it.each(["trial","member"] as const)("R2 S17 %s has only close and Continue, with a capped card and trace",async tier=>{
+  await sheet({...base(),tier,state:tier==="trial"?"trialing":"active"},"S17");
+  expect(text()).not.toContain(copy.notNow);expect(text()).not.toContain(copy.freePath);
+  expect(buttons().map(n=>n.props.label)).toEqual([copy.continue]);
+  expect(root.root.findAllByType("Pressable" as never).map(n=>n.props.testID)).toEqual(["membership-close"]);
+  expect(root.root.findByProps({testID:"member-identity-card"}).props.style.maxWidth).toBe(420);
+  expect(root.root.findByProps({testID:"member-welcome-trace"}).parent!.props.style).toMatchObject({maxWidth:420,alignSelf:"center"});
+});
+it.each(["waiting","confirmed","timeout"] as const)("R2 return %s has state-specific body and footer actions",async state=>{
+  await render(createElement(ReturnStatus,{state,onClose:h.close,onRetry:h.next}));
+  expect(text()).not.toContain(copy.notNow);expect(text()).not.toContain(copy.freePath);
+  expect(buttons().map(n=>n.props.label)).toEqual(state==="confirmed"?[copy.continue]:state==="timeout"?[copy.retry,copy.dismiss]:[copy.dismiss]);
+  expect(text()).toContain(state==="confirmed"?copy.returnConfirmedBody:state==="timeout"?copy.returnTimeoutBody:copy.returnBody);
+  if(state==="confirmed")expect(text()).not.toContain(copy.returnBody);
+  await act(async()=>buttons().at(-1)!.props.onPress());expect(h.close).toHaveBeenCalledTimes(1);
+  if(state==="timeout"){await act(async()=>buttons()[0]!.props.onPress());expect(h.next).toHaveBeenCalledTimes(1);}
+});
+it.each(["unavailable","billed-by","member","native"])("R2 %s information sheet offers Close without a sales footer",async info=>{
+  if(info==="native")h.platform="ios";
+  const membership=info==="unavailable"?{...base(),available:false}:info==="member"?{...base(),tier:"member" as const,state:"active" as const}:base();
+  await render(createElement(MembershipSheet,{membership,display:{surface:"S8",...(info==="billed-by"?{information:true,billedBy:copy.platformIos}:{})},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));
+  expect(text()).not.toContain(copy.notNow);expect(text()).not.toContain(copy.freePath);
+  expect(buttons().map(n=>n.props.label)).toEqual([copy.dismiss]);
+  await act(async()=>buttons()[0]!.props.onPress());expect(h.close).toHaveBeenCalledTimes(1);
+});
+it("R2 S4 keeps Save without research as its own secondary action",async()=>{
+  await sheet(base(),"S4");expect(text()).toContain(copy.saveFree);expect(text()).not.toContain(copy.notNow);expect(text()).not.toContain(copy.freePath);expect(text()).not.toContain(`"label":"${copy.dismiss}"`);
+});
+it.each(["hunt","concierge","pick","retake"] as const)("R2 zero-cap %s allowance renders nothing",async kind=>{
+  const membership=base();membership.allowances[kind]={used:0,left:0,cap:0,resetAt:"2026-12-01T00:00:00Z"};
+  await render(createElement(AllowanceMeterView,{membership,kind,onPress:h.next}));expect(root.toJSON()).toBeNull();
+});
+it.each([["hunt",8,10,"8 of 10 researched wishes left"],["concierge",52,60,"52 of 60 concierge messages left"],["pick",1,1,"1 of 1 today's picks left"],["retake",4,5,"4 of 5 photo retakes left"]] as const)("R2 %s meter uses lowercase benefit nouns",async(kind,left,cap,label)=>{
+  const membership=base();membership.allowances[kind]={used:cap-left,left,cap,resetAt:"2026-12-01T00:00:00Z"};
+  await render(createElement(AllowanceMeterView,{membership,kind,onPress:h.next}));expect(text()).toContain(label);expect(root.root.findByProps({testID:"membership-meter"}).props.accessibilityLabel).toBe(label);
+});
+it("R2 staff allowance with a null cap remains visible",async()=>{
+  const membership=base();membership.allowances.hunt={used:0,left:null,cap:null,resetAt:"2026-12-01T00:00:00Z"};
+  await render(createElement(AllowanceMeterView,{membership}));expect(text()).toContain("researched wishes: staff allowance");
+});

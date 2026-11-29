@@ -21,7 +21,7 @@ export function MembershipSheet({membership:m,display,busy=false,message,photo,c
   const p=usePalette(),[plan,setPlan]=useState<Plan>("yearly"),web=Platform.OS==="web";
   if(display.surface==="S17")return <MemberWelcome membership={m} celebrate={celebrate} onContinue={onContinue} onClose={onClose}/>;
   const sales=web&&canSell(m)&&!display.pending?.information&&!display.information;
-  return <Frame compact={display.surface==="S4"} onClose={onClose}>
+  return <Frame compact={display.surface==="S4"} footer={display.surface==="S4"?"none":sales?"sales":"close"} onClose={onClose}>
     {display.surface==="S4"?<><MemberText style={type.title1}>{copy.limitTitle}</MemberText>{display.pending?<LimitFacts membership={m} pending={{...display.pending,free:()=>{onClose();display.pending!.free();}}}/>:null}</>:sales?<>
       <MembershipHero photo={photo}/>
       <Eyebrow style={{fontFamily:fonts.sansDisplay}}>{copy.membership}</Eyebrow><MemberText style={type.title1}>{copy.title}</MemberText><MemberText muted>{copy.subtitle}</MemberText>
