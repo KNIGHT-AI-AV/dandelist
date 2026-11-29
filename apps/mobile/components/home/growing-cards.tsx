@@ -16,6 +16,7 @@ import { CardLine } from "../list/card-line";
 import { savedGlyph } from "../worth";
 import { cardRanges, listHeight, type CardGeometry } from "./card-metrics";
 import { usePageSwipe } from "./pager";
+import { useMembershipUI } from "../../lib/membership/ui";
 
 /** A deliberate swipe past this share of the width removes the card (lib/swipe-intent.ts). */
 const REMOVE_AT = 0.35;
@@ -50,6 +51,7 @@ export function useCardLabel() {
 }
 
 function Card({ w, index, g, scrollY, listTop, focus, width, fresh, onOpen, onQuick, onRemove }: CardProps) {
+  const begin=useMembershipUI().begin;
   const p = usePalette();
   const money = useMoney();
   const label = useCardLabel();
@@ -82,8 +84,12 @@ function Card({ w, index, g, scrollY, listTop, focus, width, fresh, onOpen, onQu
   }, [index, pitch, shift]);
   const enter = useRef(new Animated.Value(fresh ? 0 : 1)).current;
   useEffect(() => {
-    if (fresh) Animated.timing(enter, { toValue: 1, duration: 360, easing: ease.out, useNativeDriver: native }).start();
-  }, [fresh, enter]);
+    const release=begin("reveal");
+    if(!fresh){release();return;}
+    const animation=Animated.timing(enter, { toValue: 1, duration: 360, easing: ease.out, useNativeDriver: native });
+    animation.start(({finished})=>{if(finished)release();});
+    return()=>{animation.stop();release();};
+  }, [fresh, enter,begin]);
 
   // Swipe either way to remove (owner, recording 03). The card follows the finger; let go past a third of the width
   // after a deliberate drag and it leaves, otherwise it springs home. A quick flick turns the page instead, and right
