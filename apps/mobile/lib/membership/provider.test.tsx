@@ -12,6 +12,7 @@ vi.mock("../account-consent",()=>({useAccountConsent:()=>({state:h.consent})}));
 vi.mock("../activity",()=>({useTasks:()=>h.tasks}));
 vi.mock("../wishes",()=>({useWishes:()=>({wishes:[]})}));
 vi.mock("../help-sheet",()=>({useHelpSheet:()=>h.help?{}:null}));
+vi.mock("./checkout",async()=>{const actual=await vi.importActual<typeof import("./checkout")>("./checkout");return {...actual,redirectBilling:(url:string)=>h.link(url)};});
 vi.mock("../../components/membership/membership-sheet",()=>({MembershipOverlay:(props:object)=>createElement("Sheet",props)}));
 const {MembershipProvider}=await import("./provider");
 const {useMembershipUI}=await import("./ui");

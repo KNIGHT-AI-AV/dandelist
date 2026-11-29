@@ -66,6 +66,7 @@ mobile('dynamic-type','apps/mobile/components/membership/plan-cards.tsx','fontSc
 mobile('wrap-label',sheet,'commit accent wrap label=','commit accent label=',surfaceTests,'Dynamic Type uses');
 mobile('contrast','apps/mobile/lib/palette.ts','membershipMuted: `rgba(${b.inkRgb}, ${b.ink2 ?? 0.76})`','membershipMuted: `rgba(${b.inkRgb}, 0.2)`','lib/palette.test.ts','membership text and primary');
 mobile('server-confirmation','apps/mobile/lib/membership/checkout.ts','value?.tier==="member"','value!==null','lib/membership/checkout.test.ts','return waits for');
+mobile('same-tab','apps/mobile/lib/membership/checkout.ts','window.location.assign(url)','window.open(url,"_blank")','lib/membership/checkout.test.ts','billing navigation stays');
 mobile('return-timeout','apps/mobile/lib/membership/checkout.ts','const deadline=now()+60000','const deadline=now()+1500','lib/membership/checkout.test.ts','return waits for');
 mobile('preview-guard','apps/mobile/app/dev/membership-preview.tsx','if(!__DEV__)return null;','if(false)return null;','lib/membership/production.test.tsx','preview returns nothing');
 mobile('preview-map','apps/mobile/metro.config.js','/[/\\\\]app[/\\\\]dev[/\\\\]/','/never-match-dev-route/','lib/membership/production.test.tsx','production Metro excludes');

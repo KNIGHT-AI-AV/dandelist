@@ -2,6 +2,8 @@ import { actionKey } from "./words";
 export type Api=(path:string,init?:RequestInit)=>Promise<Response>;
 export type Plan="monthly"|"yearly";
 export type BillingResult={kind:"redirect";url:string}|{kind:"trial"}|{kind:"already_member";platform?:string}|{kind:"billing_busy"|"ai_unavailable"|"unavailable"};
+/** Stay in this tab: Linking.openURL defaults to a noopener tab, which loses tab-local continuation. */
+export function redirectBilling(url:string){if(typeof window!=="undefined")window.location.assign(url);}
 /** No provider SDK. All ownership, price validation and billing operations stay on the server. */
 export function webBilling(api:Api){
   const request=async(kind:"checkout"|"trial"|"portal",body:unknown):Promise<BillingResult>=>{

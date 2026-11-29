@@ -1,5 +1,5 @@
 import { useEffect,useMemo,useRef,useState,type ReactNode } from "react";
-import { Linking,Platform } from "react-native";
+import { Platform } from "react-native";
 import { router,usePathname } from "expo-router";
 import { useAccountConsent } from "../account-consent";
 import { bindToSignIn,currentSignIn,useAuth } from "../auth";
@@ -11,7 +11,7 @@ import { MembershipSchedule,type Suppression,type SurfaceId } from "./schedule";
 import { useMembership,type Membership } from "./state";
 import { keepContinuation,takeContinuation,handoffWish,type Continuation } from "./continuation";
 import { actionKey,canSell,copy,platformName,words } from "./words";
-import type { Plan } from "./checkout";
+import { redirectBilling,type Plan } from "./checkout";
 import { useWishes } from "../wishes";
 
 import { MembershipContext,type UI,type Display,type PendingResearch } from "./ui";
@@ -99,7 +99,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
       if(currentSignIn()!==at)return;
       if(result.kind==="redirect"){
         if(owner&&pending.current?.intent)keepContinuation(owner,pending.current.intent);
-        await Linking.openURL(result.url);
+        redirectBilling(result.url);
       }else if(result.kind==="trial"){
         const fresh=await membership.refresh();verified=fresh?.tier==="trial"||fresh?.tier==="member";
       }else if(result.kind==="already_member"){
@@ -113,7 +113,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
   const portal=async()=>{
     if(Platform.OS!=="web"||purchase.current||!current().value||current().value?.billing?.platform!=="web")return;
     purchase.current=true;setBusy(true);const release=begin("purchase"),at=session;
-    try{const result=await billing.portal();if(currentSignIn()!==at)return;if(result.kind==="redirect")await Linking.openURL(result.url);else setMessage(copy.billingUnavailable);}
+    try{const result=await billing.portal();if(currentSignIn()!==at)return;if(result.kind==="redirect")redirectBilling(result.url);else setMessage(copy.billingUnavailable);}
     finally{release();purchase.current=false;setBusy(false);}
   };
   const handle=async(error:unknown,action:PendingResearch)=>{

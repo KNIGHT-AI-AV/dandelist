@@ -1,8 +1,9 @@
 import { afterEach,expect,it,vi } from "vitest";
-import { pollMembership,webBilling } from "./checkout";
+import { pollMembership,webBilling,redirectBilling } from "./checkout";
 import { actionKey } from "./words";
 import type { Membership } from "./state";
-afterEach(()=>vi.useRealTimers());
+afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
+it("billing navigation stays in the same tab so the pending intent survives",()=>{const assign=vi.fn(),open=vi.fn();vi.stubGlobal("window",{location:{assign},open});redirectBilling("https://checkout.stripe.com/c/test");expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/test");expect(open).not.toHaveBeenCalled();});
 it("fresh keys belong to actions, including a retry; checkout and trial use the server contracts",async()=>{
   const api=vi.fn(async()=>Response.json({url:"https://checkout.stripe.com/c/test"}));const service=webBilling(api);
   await service.checkout("yearly");await service.checkout("monthly");
