@@ -41,6 +41,7 @@ export class MembershipState {
   private snapshot:MembershipSnapshot={value:null,checkedAt:0,status:"off",revalidating:false};
   private listeners=new Set<()=>void>();
   private request=0;
+  private actionRefreshAt=-Infinity;
   private owner:string|null=null;
   private api:Api|null=null;
   constructor(private opens:AppOpenSession={opened:false,backgroundAt:null}) {}
@@ -67,6 +68,16 @@ export class MembershipState {
     }catch{if(seq===this.request && owner===this.owner)this.publish(null,0,"error");}
     finally{clearTimeout(timer!);}
     return null;
+  }
+  /** Only a new action needs a recent read. A definitive off answer waits for lifecycle refresh. */
+  async fresh():Promise<Membership|null>{
+    if(this.snapshot.status==="off"||this.snapshot.revalidating)return null;
+    const now=Date.now();
+    if(now-this.snapshot.checkedAt>=30000){
+      if(now-this.actionRefreshAt<30000)return null;
+      this.actionRefreshAt=now;return this.refresh();
+    }
+    return this.snapshot.value;
   }
   background(now=Date.now()){if(this.opens.backgroundAt===null)this.opens.backgroundAt=now;this.clear();}
   /** Cold start, or return after >=30 minutes in background. Screen focus alone is not an app open. */
@@ -109,6 +120,6 @@ export function useMembership(options:{enabled?:boolean;huntRevision?:unknown;li
     return ()=>subscription.remove();
   },[store,key]);
   useEffect(()=>{if(key)void (options.lifetime?store.focus():store.refresh());},[store,key,options.huntRevision,options.lifetime]);
-  useEffect(()=>{if(key&&tasks.length<previousTasks.current)void store.refresh();previousTasks.current=tasks.length;},[store,key,tasks.length]);
-  return {...snapshot,read:store.read,refresh:useCallback(()=>store.refresh(),[store]),afterHunt:useCallback(()=>store.refresh(),[store]),record:useCallback((surface:SurfaceId,action:"shown"|"dismissed"|"converted"|"opened")=>store.record(surface,action),[store])};
+  useEffect(()=>{if(key&&tasks.length<previousTasks.current&&store.read().status!=="off")void store.refresh();previousTasks.current=tasks.length;},[store,key,tasks.length]);
+  return {...snapshot,read:store.read,fresh:useCallback(()=>store.fresh(),[store]),refresh:useCallback(()=>store.refresh(),[store]),afterHunt:useCallback(()=>store.refresh(),[store]),record:useCallback((surface:SurfaceId,action:"shown"|"dismissed"|"converted"|"opened")=>store.record(surface,action),[store])};
 }

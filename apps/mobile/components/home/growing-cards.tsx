@@ -16,7 +16,7 @@ import { CardLine } from "../list/card-line";
 import { savedGlyph } from "../worth";
 import { cardRanges, listHeight, type CardGeometry } from "./card-metrics";
 import { usePageSwipe } from "./pager";
-import { useMembershipUI } from "../../lib/membership/ui";
+import { useMembershipTasks } from "../../lib/membership/ui";
 
 /** A deliberate swipe past this share of the width removes the card (lib/swipe-intent.ts). */
 const REMOVE_AT = 0.35;
@@ -51,7 +51,7 @@ export function useCardLabel() {
 }
 
 function Card({ w, index, g, scrollY, listTop, focus, width, fresh, onOpen, onQuick, onRemove }: CardProps) {
-  const begin=useMembershipUI().begin;
+  const begin=useMembershipTasks().begin;
   const p = usePalette();
   const money = useMoney();
   const label = useCardLabel();

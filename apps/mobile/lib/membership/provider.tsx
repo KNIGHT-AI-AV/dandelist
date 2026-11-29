@@ -14,7 +14,7 @@ import { actionKey,canSell,copy,platformName,words } from "./words";
 import { redirectBilling,type Plan } from "./checkout";
 import { useWishes } from "../wishes";
 
-import { MembershipContext,type UI,type Display,type PendingResearch } from "./ui";
+import { MembershipContext,MembershipTaskContext,type UI,type Display,type PendingResearch } from "./ui";
 import { automaticSheets,surfaceAllowed } from "./surfaces";
 import type { Kind } from "./ui";
 /** Mounted once, inside account consent. No launch flag or persisted entitlement can open this gate. */
@@ -29,7 +29,8 @@ export function MembershipProvider({children}:{children:ReactNode}){
   const [protection,setProtection]=useState(0);
   const [display,setDisplay]=useState<Display|null>(null),[inline,setInline]=useState<PendingResearch|null>(null);
   const [busy,setBusy]=useState(false),[message,setMessage]=useState<string|null>(null);
-  const [,tick]=useState(0);
+  const [gateRevision,tick]=useState(0);
+  const settleTimers=useRef(new Set<ReturnType<typeof setTimeout>>());
   const [presentation,setPresentation]=useState(0);
   const automaticSeen=useRef(new Set<SurfaceId>());
   const automaticAttempt=useRef(new Map<SurfaceId,number>());
@@ -41,8 +42,8 @@ export function MembershipProvider({children}:{children:ReactNode}){
   latest.current={owner,session,route,help,protection,membership};
   const context=()=>({signedIn:!!latest.current.owner,consented:!!latest.current.owner,route:latest.current.route,protectedScreen:!!latest.current.help||protectedCount.current>0});
   const permitted=()=>schedule.canPresent(context());
-  const current=()=>latest.current.owner&&currentSignIn()===latest.current.session?latest.current.membership.read():{value:null,checkedAt:0};
-  const begin=useMemo(()=>(kind:Suppression)=>{const release=schedule.begin(kind);tick(n=>n+1);return()=>{release();tick(n=>n+1);};},[schedule]);
+  const current=()=>latest.current.owner&&currentSignIn()===latest.current.session?latest.current.membership.read():{value:null,checkedAt:0,revalidating:false,status:"off" as const};
+  const begin=useMemo(()=>(kind:Suppression)=>{const release=schedule.begin(kind);tick(n=>n+1);let active=true;return()=>{if(!active)return;active=false;release();tick(n=>n+1);if(kind==="hunt"||kind==="reveal"){const timer=setTimeout(()=>{settleTimers.current.delete(timer);tick(n=>n+1);},2000);settleTimers.current.add(timer);}};},[schedule]);
   const protect=useMemo(()=>()=>{protectedCount.current++;setProtection(protectedCount.current);let active=true;return()=>{if(active){active=false;protectedCount.current--;setProtection(protectedCount.current);}};},[]);
   useEffect(()=>{
     if(Platform.OS!=="web"||!owner||typeof document==="undefined")return;
@@ -63,15 +64,14 @@ export function MembershipProvider({children}:{children:ReactNode}){
   useEffect(()=>{acknowledged.current.clear();},[owner,session,route]);
   useEffect(()=>tasks.length?begin("hunt"):undefined,[tasks.length,begin]);
   useEffect(()=>{if(help||protection){setDisplay(null);setInline(null);}},[help,protection]);
-  // G3 token releases and the settle deadline must update inline surfaces as well as sheets.
-  useEffect(()=>{const timer=setInterval(()=>tick(n=>n+1),250);return()=>clearInterval(timer);},[]);
-  useEffect(()=>{if(!owner)return;const timer=setInterval(()=>{if(!claim.current&&!purchase.current)void membership.refresh();},25000);return()=>clearInterval(timer);},[owner,membership.refresh]);
+  useEffect(()=>()=>{settleTimers.current.forEach(clearTimeout);settleTimers.current.clear();},[schedule]);
   const allowed=(surface:SurfaceId,acknowledged=false,manual=false)=>{
     const m=current();
-    return (acknowledged||!m.revalidating)&&permitted()&&Date.now()-m.checkedAt>=0&&Date.now()-m.checkedAt<30000&&surfaceAllowed(m.value,surface,Platform.OS==="web",acknowledged,manual);
+    return (acknowledged||!m.revalidating)&&permitted()&&surfaceAllowed(m.value,surface,Platform.OS==="web",acknowledged,manual);
   };
   const claimSurface=async(surface:SurfaceId)=>{
-    if(claim.current||display||!allowed(surface))return false;
+    if(claim.current||display||current().revalidating)return false;
+    if(!await membership.fresh()||!allowed(surface))return false;
     claim.current=true;const at=session,atRoute=latest.current.route,atOwner=latest.current.owner;
     try{
       const ack=await membership.record(surface,"shown");
@@ -96,9 +96,9 @@ export function MembershipProvider({children}:{children:ReactNode}){
 
   const open=async(surface:SurfaceId="S8",action?:PendingResearch,focus?:Kind)=>{
     if(surface==="S4"&&!permitted())await new Promise(resolve=>setTimeout(resolve,2250));
+    if(!await membership.fresh())return false;
     const before=current();
     if(claim.current||before.revalidating||!before.value||!permitted())return false;
-    if(Date.now()-before.checkedAt>=30000){await membership.refresh();return false;}
     if(surface!=="S4"&&surface!=="S8"&&!(allowed(surface,false,true)||acknowledged.current.has(surface)&&allowed(surface,true)))return false;
     claim.current=true;const at=session,atRoute=route;
     try{
@@ -133,9 +133,8 @@ export function MembershipProvider({children}:{children:ReactNode}){
   };
   useEffect(()=>{
     if(!membership.value||membership.value.tier==="free"||(!membership.value.surfaces.includes("S17")&&!pending.current))return;
-    const timer=setInterval(()=>{if(permitted()&&!purchase.current&&!welcome.current)void confirmed();},1000);
-    return()=>clearInterval(timer);
-  },[membership.checkedAt,busy,tasks.length,route,protection,help]);
+    if(permitted()&&!purchase.current&&!welcome.current&&!membership.revalidating)void confirmed();
+  },[membership.checkedAt,membership.revalidating,busy,tasks.length,route,protection,help,gateRevision]);
   const dismiss=()=>{
     const shown=display??(inline?{surface:"S4" as const}:null);setDisplay(null);setInline(null);setMessage(null);
     if(shown?.surface==="S17")resume();
@@ -184,7 +183,8 @@ export function MembershipProvider({children}:{children:ReactNode}){
   const value=owner&&schedule.canPresent({...context(),protectedScreen:!!help||protection>0})?membership.value:null;
   // G3 suppresses sheets, but never hides the informational allowance meter during an ordinary task.
   const visible=owner&&!help&&!protection&&!/(?:^|\/)(legal|terms|privacy|export|delete|sign-out|help|report)(?:\/|$)/.test(route)?membership.value:null;
-  const ui:UI={value:visible,checkedAt:membership.checkedAt,status:membership.status,revalidating:membership.revalidating,display,inline,busy,message,scope:`${owner}:${session}:${route}:${presentation}`,permits:(id,ack)=>!display&&allowed(id,ack),claim:claimSurface,dismissSurface:id=>{void membership.record(id,"dismissed");},refresh:membership.refresh,open,begin,protect,key:()=>current().value?actionKey():undefined,handle,purchase:buy,portal,dismiss,confirmed};
-  return <MembershipContext.Provider value={ui}>{children}{value&&display?<MembershipOverlay membership={value} display={display} photo={wishes.find(w=>w.details.agent?.imageUrl)?.details.agent?.imageUrl} busy={busy} message={message} onClose={dismiss} onPurchase={buy} onPortal={portal} onContinue={continueWelcome}/>:null}</MembershipContext.Provider>;
+  const taskApi=useMemo(()=>({begin,protect,key:()=>current().value?actionKey():undefined}),[begin,protect]);
+  const ui=useMemo<UI>(()=>({value:visible,checkedAt:membership.checkedAt,status:membership.status,revalidating:membership.revalidating,display,inline,busy,message,scope:`${owner}:${session}:${route}:${presentation}`,permits:(id,ack)=>!display&&allowed(id,ack),claim:claimSurface,dismissSurface:id=>{void membership.record(id,"dismissed");},refresh:membership.refresh,open,...taskApi,handle,purchase:buy,portal,dismiss,confirmed}),[visible,membership.checkedAt,membership.status,membership.revalidating,display,inline,busy,message,owner,session,route,presentation,gateRevision,protection,help,taskApi]);
+  return <MembershipTaskContext.Provider value={taskApi}><MembershipContext.Provider value={ui}>{children}{value&&display?<MembershipOverlay membership={value} display={display} photo={wishes.find(w=>w.details.agent?.imageUrl)?.details.agent?.imageUrl} busy={busy} message={message} onClose={dismiss} onPurchase={buy} onPortal={portal} onContinue={continueWelcome}/>:null}</MembershipContext.Provider></MembershipTaskContext.Provider>;
 }
 

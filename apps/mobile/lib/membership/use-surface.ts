@@ -11,15 +11,19 @@ export function useMembershipPage(page:PageId){return usePageShown(page)===true&
 /** Keep only an acknowledged display, never an entitlement or a cached eligibility decision. */
 export function useSurface(surface:SurfaceId,{active=true,identity="",notBefore=0}:{active?:boolean;identity?:string;notBefore?:number}={}){
   const ui=useMembershipUI(),key=`${ui.scope}:${surface}:${identity}`;
+  const [,wake]=useState(0);
   const [lease,setLease]=useState<string|null>(null),[hidden,setHidden]=useState<string|null>(null);
   const latest=useRef(key),attempt=useRef({key:"",at:0}),pending=useRef(false),mounted=useRef(true);
   latest.current=key;
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   useEffect(()=>{
-    if(!active||hidden===key||lease===key||pending.current||Date.now()<notBefore||!ui.permits?.(surface))return;
-    if(attempt.current.key===key&&Date.now()-attempt.current.at<30000)return;
+    if(!active||hidden===key||lease===key||pending.current)return;
+    const retryAt=attempt.current.key===key?attempt.current.at+30000:0;
+    const delay=Math.max(notBefore,retryAt)-Date.now();
+    if(delay>0){const timer=setTimeout(()=>wake(n=>n+1),delay);return()=>clearTimeout(timer);}
+    if(ui.revalidating||!ui.value||!ui.permits?.(surface))return;
     pending.current=true;attempt.current={key,at:Date.now()};
-    void ui.claim?.(surface).then(ok=>{if(ok&&mounted.current&&latest.current===key)setLease(key);}).finally(()=>{pending.current=false;});
+    void ui.claim?.(surface).then(ok=>{if(ok&&mounted.current&&latest.current===key)setLease(key);}).finally(()=>{pending.current=false;if(mounted.current)wake(n=>n+1);});
   });
   return {visible:active&&hidden!==key&&lease===key&&!!ui.permits?.(surface,true),ui,dismiss(){setHidden(key);ui.dismissSurface?.(surface);}};
 }

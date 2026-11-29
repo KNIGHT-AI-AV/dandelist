@@ -10,7 +10,7 @@ vi.mock("@dandelist/cost",()=>({recurringBreakdown:()=>({perMonth:0})}));
 vi.mock("../../lib/currency",()=>({useMoney:()=>({symbol:"$",format:()=>"100"})}));
 vi.mock("../../lib/motion",()=>({ease:{out:{}},spring:{snap:{},settle:{}},native:false,haptic:{select(){}},useReducedMotion:()=>false,usePress:()=>({scale:1})}));
 vi.mock("../../lib/theme",async()=>{const p=await import("../../lib/palette");return {...p,usePalette:()=>p.THEMES.ivory.palette};});
-vi.mock("../../lib/membership/ui",()=>({useMembershipUI:()=>({begin:h.begin})}));
+vi.mock("../../lib/membership/ui",()=>({useMembershipTasks:()=>({begin:h.begin})}));
 vi.mock("../../lib/worth",()=>({isPriceless:()=>false,priceWords:()=>"Synthetic price"}));
 vi.mock("../../lib/photo-credit",()=>({isSimilarPhoto:()=>false}));
 vi.mock("../lux",()=>({Money:"Money",Photo:"Photo",Shade:"Shade"}));

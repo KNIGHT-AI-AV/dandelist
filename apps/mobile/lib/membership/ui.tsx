@@ -18,13 +18,16 @@ export interface UI {
 const noop=()=>{};
 const fallback:UI={value:null,checkedAt:0,status:"off",display:null,inline:null,busy:false,message:null,refresh:async()=>null,open:async()=>false,begin:()=>noop,protect:()=>noop,key:()=>undefined,handle:async()=>false,purchase:async()=>{},portal:async()=>{},dismiss:noop,confirmed:async()=>{}};
 export const MembershipContext=createContext<UI>(fallback);
+export type MembershipTasks=Pick<UI,"begin"|"protect"|"key">;
+export const MembershipTaskContext=createContext<MembershipTasks>(fallback);
+export const useMembershipTasks=()=>useContext(MembershipTaskContext);
 export const useMembershipUI=()=>useContext(MembershipContext);
 export function useMembershipTask(kind:Suppression,active:boolean){
-  const ui=useMembershipUI(),begin=ui.begin;
+  const begin=useMembershipTasks().begin;
   useEffect(()=>active?begin(kind):undefined,[active,begin,kind]);
 }
 export function useMembershipProtection(active:boolean){
-  const protect=useMembershipUI().protect;
+  const protect=useMembershipTasks().protect;
   useEffect(()=>active?protect():undefined,[active,protect]);
 }
 

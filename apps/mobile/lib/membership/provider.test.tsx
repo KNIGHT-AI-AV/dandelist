@@ -17,11 +17,14 @@ vi.mock("./checkout",async()=>{const actual=await vi.importActual<typeof import(
 vi.mock("../../components/membership/membership-sheet",()=>({MembershipOverlay:(props:object)=>createElement("Sheet",props)}));
 vi.mock("../../components/home/pager",()=>({usePageShown:()=>true}));
 const {MembershipProvider}=await import("./provider");
-const {useMembershipUI}=await import("./ui");
+const {useMembershipUI,useMembershipTasks}=await import("./ui");
 const {useSurface}=await import("./use-surface");
 const base=():Membership=>({tier:"free",state:"none",source:null,trialEligible:true,available:true,surfaces:["S2","S4","S8","S14"],billing:{platform:null,plan:null,expiresAt:null,trialEndsAt:null,cancelAtPeriodEnd:false},allowances:Object.fromEntries(["hunt","concierge","pick","retake"].map(k=>[k,{used:3,left:0,cap:3,resetAt:"2026-12-01T00:00:00Z"}])) as Membership["allowances"]});
+let renders=0,taskRenders=0;
 let root:ReactTestRenderer|null=null,ui:UI,probeVisible=false,probeDismiss:()=>void;
-function Probe(){ui=useMembershipUI();const s=useSurface(h.probe??"S3",{active:!!h.probe,notBefore:h.notBefore,identity:h.identity});probeVisible=s.visible;probeDismiss=s.dismiss;return createElement("Probe",{value:ui.value});}
+function TaskProbe(){useMembershipTasks();taskRenders++;return null;}
+const taskNode=createElement(TaskProbe);
+function Probe(){renders++;ui=useMembershipUI();const s=useSurface(h.probe??"S3",{active:!!h.probe,notBefore:h.notBefore,identity:h.identity});probeVisible=s.visible;probeDismiss=s.dismiss;return createElement("Probe",{value:ui.value},taskNode);}
 const mount=async()=>act(async()=>{const node=createElement(MembershipProvider,{children:createElement(Probe)});if(root)root.update(node);else root=create(node);});
 const sheets=()=>root!.root.findAllByType("Sheet" as never);
 const pending=():PendingResearch=>({kind:"hunt",title:"Synthetic wish",resume:vi.fn(),free:vi.fn(),intent:{type:"wish",text:"Synthetic wish"}});
@@ -146,4 +149,21 @@ it.each([404,500,"error"])("R2-2 acknowledged display and membership content sur
   expect(ui.value).toBe(previous);expect(h.api.mock.calls.some(([p])=>p.includes("billing"))).toBe(false);
   await act(async()=>{if(result==="error")reject(Error("synthetic"));else resolve(new Response(null,{status:result as number}));await pending;});
   expect(ui.value).toBeNull();expect(probeVisible).toBe(false);
+});
+
+it.each([404,200])("R2-3 status %s has no polling or idle consumer renders for two minutes",async status=>{
+  vi.useFakeTimers();h.status=status;await mount();const requests=h.api.mock.calls.length,rendered=renders;
+  await act(async()=>{await vi.advanceTimersByTimeAsync(120000);});
+  expect(h.api.mock.calls).toHaveLength(requests);expect(renders).toBe(rendered);
+  if(status===404){expect(ui.value).toBeNull();expect(sheets()).toHaveLength(0);expect(probeVisible).toBe(false);}
+});
+it("R2-3 task-only consumers do not render across a membership refresh",async()=>{
+  await mount();const count=taskRenders,begin=ui.begin;h.value={...base(),trialEligible:false};
+  await act(async()=>{await ui.refresh();});expect(taskRenders).toBe(count);expect(ui.begin).toBe(begin);
+});
+it("R2-3 shown inline survives aging and a stale open refreshes once then opens",async()=>{
+  vi.useFakeTimers();h.route="/membership";h.probe="S10";h.value={...fixture("S10"),surfaces:["S10","S8"]};h.consume=true;await mount();
+  await act(async()=>{await vi.advanceTimersByTimeAsync(60000);});expect(probeVisible).toBe(true);h.api.mockClear();
+  await act(async()=>{expect(await ui.open("S10")).toBe(true);});
+  expect(h.api.mock.calls.filter(([p])=>p==="/me/membership")).toHaveLength(2); // freshness read, then event read
 });
