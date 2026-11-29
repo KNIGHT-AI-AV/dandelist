@@ -15,6 +15,7 @@ interface Subscription {
 interface Session { id: string; url: string; expires_at: number; status?: string; customer?: string; subscription?: string; client_reference_id?: string }
 interface CustomerRow {
   user_id: string; customer_id: string | null; creation_key: string; creation_started_at: string | Date | null;
+  lease_token: string;
   deleting: boolean; checkout_key: string | null; checkout_started_at: string | Date | null; checkout_plan: WebPlan | null;
   checkout_id: string | null; checkout_url: string | null; checkout_expires_at: string | Date | null;
 }
@@ -55,12 +56,19 @@ export class StripeBilling {
     if (row.customer_id) return row.customer_id;
     // Stripe retains idempotency keys for at least 24h. Never replay an ambiguous creation beyond that bound.
     const timing = (await this.db.query<{ safe: boolean }>(`update billing_customers set creation_started_at=coalesce(creation_started_at,clock_timestamp())
-      where user_id=$1 returning creation_started_at>clock_timestamp()-interval '23 hours' as safe`, [row.user_id])).rows[0];
+      where user_id=$1 and lease_token=$2 and lease_until>clock_timestamp() and not deleting
+      returning creation_started_at>clock_timestamp()-interval '23 hours' as safe`, [row.user_id, row.lease_token])).rows[0];
     if (!timing?.safe) throw new BillingRefusal("billing_unavailable");
     const created = await this.transport.request<{ id: string }>("POST", "/v1/customers", { "metadata[user_id]": row.user_id }, `customer:${row.creation_key}`);
     if (!/^cus_[a-z0-9_]+$/i.test(created.id)) throw new Error("stripe_customer");
-    await this.db.query("update billing_customers set customer_id=$2 where user_id=$1 and not deleting", [row.user_id, created.id]);
+    const saved = await this.db.query(`update billing_customers set customer_id=$2 where user_id=$1 and lease_token=$3
+      and lease_until>clock_timestamp() and not deleting returning user_id`, [row.user_id, created.id, row.lease_token]);
+    if (!saved.rows.length) throw new BillingRefusal("billing_busy");
     return created.id;
+  }
+  private async assertLease(row: CustomerRow) {
+    if (!(await this.db.query(`select 1 from billing_customers where user_id=$1 and lease_token=$2
+      and lease_until>clock_timestamp() and not deleting`, [row.user_id, row.lease_token])).rows.length) throw new BillingRefusal("billing_busy");
   }
   async checkout(userId: string, plan: WebPlan): Promise<{ url: string }> {
     return this.locked(userId, async row => {
@@ -69,36 +77,47 @@ export class StripeBilling {
       if (member) throw new BillingRefusal("already_member", member.platform);
       if (row.checkout_id) {
         const old = await this.transport.request<Session>("GET", `/v1/checkout/sessions/${row.checkout_id}`);
-        if (old.status === "complete") throw new BillingRefusal("already_member", "web");
+        if (old.status === "complete") {
+          // A completed session is not a permanent ban on resubscribing after a paid membership lapses.
+          if (!old.subscription) throw new BillingRefusal("billing_busy");
+          const previous = await this.subscription(old.subscription);
+          if (!["canceled", "unpaid", "incomplete_expired"].includes(previous.status) && !previous.ended_at) throw new BillingRefusal("already_member", "web");
+        }
         if (old.status === "open") {
           if (row.checkout_plan !== plan) throw new BillingRefusal("billing_busy");
           return { url: old.url };
         }
-        if (old.status !== "expired") throw new BillingRefusal("billing_unavailable");
-        await this.db.query("update billing_customers set checkout_key=null,checkout_started_at=null,checkout_id=null where user_id=$1", [userId]);
+        if (old.status !== "expired" && old.status !== "complete") throw new BillingRefusal("billing_unavailable");
+        const cleared = await this.db.query(`update billing_customers set checkout_key=null,checkout_started_at=null,checkout_id=null where user_id=$1
+          and lease_token=$2 and lease_until>clock_timestamp() and not deleting returning user_id`, [userId, row.lease_token]);
+        if (!cleared.rows.length) throw new BillingRefusal("billing_busy");
         row.checkout_key = null;
       }
       const price = await this.transport.request<Price>("GET", `/v1/prices/${this.priceId(plan)}`);
       this.validatePrice(price, plan, true);
+      await this.assertLease(row);
       const customer = await this.customer(row);
       const attempt = (await this.db.query<{ checkout_key: string; safe: boolean; checkout_plan: WebPlan }>(`update billing_customers
         set checkout_key=coalesce(checkout_key,gen_random_uuid()),checkout_started_at=coalesce(checkout_started_at,clock_timestamp()),
           checkout_plan=case when checkout_key is null then $2 else checkout_plan end
-        where user_id=$1 and not deleting returning checkout_key,checkout_plan,checkout_started_at>clock_timestamp()-interval '23 hours' as safe`, [userId, plan])).rows[0];
+        where user_id=$1 and lease_token=$3 and lease_until>clock_timestamp() and not deleting
+        returning checkout_key,checkout_plan,checkout_started_at>clock_timestamp()-interval '23 hours' as safe`, [userId, plan, row.lease_token])).rows[0];
       if (!attempt?.safe || attempt.checkout_plan !== plan) throw new BillingRefusal("billing_unavailable");
       await this.db.query(`insert into billing_purchase_consents(id,subject,terms_version,plan,amount_cents,currency)
         values($1,$2,$3,$4,$5,'usd') on conflict(id) do nothing`, [attempt.checkout_key, userId, BILLING_TERMS_VERSION, plan, price.unit_amount]);
+      await this.assertLease(row);
       const session = await this.transport.request<Session>("POST", "/v1/checkout/sessions", {
         mode: "subscription", customer, client_reference_id: userId, "metadata[user_id]": userId,
         "metadata[terms_version]": BILLING_TERMS_VERSION, "subscription_data[metadata][user_id]": userId,
         "line_items[0][price]": this.priceId(plan), "line_items[0][quantity]": "1",
         success_url: `${this.settings.webOrigin}/membership/return?checkout=success`,
         cancel_url: `${this.settings.webOrigin}/membership/return?checkout=cancel`,
-        integration_identifier: "dandelist_web_mg0178abcdefgh",
+        // Eight random letters derived from the durable random attempt ID; stable across idempotent retries.
+        integration_identifier: "dandelist_web_" + [...attempt.checkout_key.replaceAll("-", "").slice(0, 8)].map(c => String.fromCharCode(97 + parseInt(c, 16))).join(""),
       }, `checkout:${attempt.checkout_key}`);
       if (!/^cs_[a-z0-9_]+$/i.test(session.id) || !session.url?.startsWith("https://checkout.stripe.com/")) throw new Error("stripe_checkout");
       const saved = await this.db.query(`update billing_customers set checkout_id=$2,checkout_url=$3,checkout_expires_at=$4
-        where user_id=$1 and not deleting returning user_id`, [userId, session.id, session.url, seconds(session.expires_at).toISOString()]);
+        where user_id=$1 and lease_token=$5 and lease_until>clock_timestamp() and not deleting returning user_id`, [userId, session.id, session.url, seconds(session.expires_at).toISOString(), row.lease_token]);
       if (!saved.rows.length) throw new BillingRefusal("billing_unavailable");
       return { url: session.url };
     });
@@ -116,9 +135,6 @@ export class StripeBilling {
   }
   private async apply(eventId: string, eventAt: number, sub: Subscription, override?: EntitlementState) {
     const userId = (await this.db.query<{ user_id: string }>("select user_id from billing_customers where customer_id=$1 and not deleting", [id(sub.customer)])).rows[0]?.user_id;
-    // Deleted accounts and unrelated Stripe customers must never acquire an entitlement.
-    if (!userId) return false;
-    if (sub.metadata?.user_id && sub.metadata.user_id !== userId) throw new Error("stripe_binding");
     if (!/^sub_[a-z0-9_]+$/i.test(sub.id) || sub.items.has_more || sub.items.data.length !== 1) throw new Error("stripe_subscription_shape");
     const line = sub.items.data[0]!;
     const plan = line.price.id === this.settings.monthlyPrice ? "monthly" : line.price.id === this.settings.yearlyPrice ? "yearly" : undefined;
@@ -126,6 +142,15 @@ export class StripeBilling {
     this.validatePrice(line.price, plan);
     const end = seconds(line.current_period_end), start = seconds(line.current_period_start);
     if (end <= start) throw new Error("stripe_subscription_period");
+    // A Checkout may finish while deletion is in progress. Queue its verified membership ID for the later sweep.
+    if (!userId) {
+      const account = sub.metadata?.user_id;
+      if (account && /^[0-9a-f-]{36}$/i.test(account) && !(await this.db.query("select 1 from users where id=$1", [account])).rows.length && ["active", "past_due", "incomplete"].includes(sub.status)) {
+        await this.db.query("insert into billing_pending_cancellations(subscription_id)values($1)on conflict do nothing", [sub.id]);
+      }
+      return false;
+    }
+    if (sub.metadata?.user_id && sub.metadata.user_id !== userId) throw new Error("stripe_binding");
     const terminal = !!sub.ended_at || ["canceled", "unpaid", "incomplete_expired", "paused"].includes(sub.status);
     let state: EntitlementState = terminal ? "expired" : sub.status === "active" ? "active" : sub.status === "past_due" ? "grace" : "none";
     if (override === "revoked") state = "revoked";
@@ -188,7 +213,10 @@ export class StripeBilling {
       await this.transport.request("DELETE", `/v1/subscriptions/${subscriptionId}`, { invoice_now: "false", prorate: "false" });
     } catch (error) {
       // An already-absent subscription is also cancelled. No provider details are retained.
-      if (!(error instanceof StripeError && error.status === 404)) return false;
+      if (!(error instanceof StripeError && error.status === 404)) {
+        try { if ((await this.subscription(subscriptionId)).status !== "canceled") return false; }
+        catch { return false; }
+      }
     }
     await this.db.query("delete from billing_pending_cancellations where subscription_id=$1", [subscriptionId]);
     return true;
