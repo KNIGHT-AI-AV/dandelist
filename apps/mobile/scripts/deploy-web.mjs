@@ -24,6 +24,8 @@ const env = {
 };
 const run = (cmd) => execSync(cmd, { stdio: "inherit", env, cwd: new URL("..", import.meta.url) });
 run("npx expo export --platform web --clear");
+// The same published, script-free store pages as export:web; Cloudflare Pages serves these files before SPA fallback.
+run("node scripts/export-legal.cjs");
 
 // What is newest, for every client (lib/update-core.ts): public/latest.json, which the export copies into dist, with
 // this bundle's version added. Stop rather than publish a file the apps can't read.
