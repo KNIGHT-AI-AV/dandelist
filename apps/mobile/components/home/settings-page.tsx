@@ -32,6 +32,8 @@ import { usePager } from "./pager";
 import { usePageSize } from "../../lib/page-size";
 import { MemberCard } from "../membership/member-card";
 import { useMembershipProtection } from "../../lib/membership/ui";
+import { checkNow, updater, type CheckResult } from "../../lib/update";
+import { CHECK_COPY, checkNote } from "../update-prompt";
 
 /**
  * The person's settings (owner's walkthrough, 2026-10-28): their picture and name, where they'd live and the currency
@@ -204,6 +206,7 @@ export function SettingsPage() {
         <Section title="Account">
           <Card>
             <Row first label="Report a problem" onPress={reportProblem} hint="Sends the app's state and your latest conversation to the Dandelist team" />
+            <UpdateCheck />
             <Row label="Privacy & Terms" onPress={() => router.push("/legal")} />
             <Row label="Sign out" onPress={() => void auth.signOut()} />
             <Row
@@ -221,4 +224,20 @@ export function SettingsPage() {
       <PlacePicker open={placeOpen} initial={home ? { country: home.country, city: home.city ?? null } : null} onClose={() => setPlaceOpen(false)} onSave={savePlace} />
     </>
   );
+}
+
+/**
+ * "Check for updates": the update prompt's check, run now (lib/update-core.ts, checkNow). An update found goes to the
+ * prompt, which shows it over this page once it is calm, even after a Later; otherwise a short note says what happened.
+ * Hidden where there is nothing to compare (development builds, a web build that doesn't know its version).
+ */
+function UpdateCheck() {
+  const [state, setState] = useState<CheckResult | "checking" | null>(null);
+  if (!updater.running) return null;
+  const check = () => {
+    if (state === "checking") return;
+    setState("checking");
+    void checkNow(updater).then(setState);
+  };
+  return <Row label={CHECK_COPY.action} detail={checkNote(state)} onPress={check} />;
 }
