@@ -81,6 +81,7 @@ describe("the gate above the app", () => {
   });
 
   it("closes to a navigator with the consent and legal pages open and every other route guarded", async () => {
+    expect(OPEN_ROUTES).toContain("delete-account");
     h.status = "signedIn";
     h.consent = "required";
     await render();

@@ -51,6 +51,7 @@ export default function ConsentPage() {
     return (
       <View style={{ flex: 1, backgroundColor: p.bg, alignItems: "center", justifyContent: "center" }} {...MAIN}>
         <AgentDot busy />
+        <QuietButton label="Delete account" color={p.danger} onPress={() => router.push("/delete-account")} />
       </View>
     );
   }
@@ -102,6 +103,7 @@ export default function ConsentPage() {
             <PrimaryButton label={CONSENT.agree} busyLabel={CONSENT.saving} busy={consent.saving} onPress={() => void consent.accept()} />
           )}
           <QuietButton label={CONSENT.signOut} onPress={() => void auth.signOut()} />
+          <QuietButton label="Delete account" color={p.danger} onPress={() => router.push("/delete-account")} />
           <QuietButton label={CONSENT.legal} color={p.ink3} onPress={() => router.push("/legal")} />
         </View>
       </ScrollView>

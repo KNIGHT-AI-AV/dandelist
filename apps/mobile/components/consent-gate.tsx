@@ -8,7 +8,7 @@ import { usePalette } from "../lib/theme";
  * Every route in app/, by whether it may show before a signed-in account has accepted how Dandelist uses AI. A test
  * (consent-gate.test.ts) fails when a route is added to app/ without being placed here.
  */
-export const OPEN_ROUTES = ["consent", "legal", "privacy", "terms"] as const;
+export const OPEN_ROUTES = ["consent", "delete-account", "legal", "privacy", "terms"] as const;
 export const APP_ROUTES = [
   "membership",
   "membership/return",

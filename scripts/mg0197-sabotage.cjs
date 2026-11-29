@@ -8,6 +8,8 @@ add('01-replay-text', 'apps/mobile/lib/analytics.native.tsx', 'maskAllTextInputs
 add('02-microphone-plugin', 'apps/mobile/app.json', '"recordAudioAndroid": false', '"recordAudioAndroid": true', 'mobile', 'components/voice/permissions.test.ts');
 add('02-recorder', 'apps/mobile/components/voice/recorder-off.ts', 'supported: false', 'supported: true', 'mobile', 'components/voice/permissions.test.ts');
 add('03-tablet', 'apps/mobile/app.json', '"supportsTablet": false', '"supportsTablet": true', 'mobile', 'lib/iphone-only.test.ts');
+add('04-consent-route', 'apps/mobile/components/consent-gate.tsx', '"consent", "delete-account",', '"consent",', 'mobile', 'components/consent-gate.test.ts', 'closes to a navigator');
+add('04-consent-link', 'apps/mobile/app/consent.tsx', '          <QuietButton label="Delete account" color={p.danger} onPress={() => router.push("/delete-account")} />', '          <QuietButton label="Delete account" color={p.danger} onPress={() => router.push("/legal")} />', 'mobile', 'components/consent-deletion.test.tsx');
 const chosen = plants.filter(p => !process.argv[3] || new RegExp(process.argv[3]).test(p.name));
 if (!chosen.length) throw Error('No plants selected');
 fs.mkdirSync(logs, { recursive: true });
