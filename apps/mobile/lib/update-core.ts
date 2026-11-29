@@ -15,10 +15,15 @@
  * Apple's beta review, an APK once it is uploaded. scripts/deploy-web.mjs writes web.version, the commit the deployed
  * bundle was built from, which the bundle itself carries as EXPO_PUBLIC_WEB_VERSION.
  *
+ * A phone entry may also carry two optional fields. "version" is the name people see ("1.4.0"), and the prompt names
+ * it. "minBuild" is the lowest build that may keep running without updating: a phone below it gets "Update required",
+ * with no Later. Leave minBuild out unless the owner has authorized it for that release.
+ *
  * A phone whose own build is lower than its platform's entry is offered the url; a web page whose bundle version
  * differs from web.version is offered a reload. The check runs once a visit: at launch, and when the app comes back
  * after AWAY_MS or more in the background. iOS often resumes a suspended app rather than launching it again, and that
- * is still "the next time they go to the app". "Later" closes the prompt for the rest of the visit.
+ * is still "the next time they go to the app". "Later" closes the prompt for the rest of the visit. Settings' "Check
+ * for updates" runs the same check at once (checkNow) and shows its offer even after a Later.
  */
 
 export type Os = "ios" | "android";
@@ -29,6 +34,10 @@ export type Running = { platform: Os; build: number } | { platform: "web"; versi
 export interface StoreEntry {
   build: number;
   url: string;
+  /** The version people see ("1.4.0"), when latest.json gives a valid one. */
+  version?: string;
+  /** The lowest build that may keep running without updating, when latest.json gives a valid one. */
+  minBuild?: number;
 }
 
 export interface Latest {
@@ -37,8 +46,13 @@ export interface Latest {
   web: { version: string } | null;
 }
 
-/** An update to offer. `target` names what it leads to, so the web never offers a reload that already failed to help. */
-export type Offer = { kind: "store"; url: string; target: string } | { kind: "reload"; target: string };
+/**
+ * An update to offer. `target` names what it leads to, so the web never offers a reload that already failed to help.
+ * A store offer may name the version it leads to, and is `required` when this build is below the entry's minBuild. A
+ * reload never names a version (the web's is a commit) and is never required.
+ */
+export type Offer = { kind: "store"; url: string; target: string; version?: string; required?: true } | { kind: "reload"; target: string };
+export type StoreOffer = Extract<Offer, { kind: "store" }>;
 
 /** What each platform runs, where it reads latest.json and how it takes someone to the update. */
 export interface Updater {
@@ -61,16 +75,35 @@ export function buildNumber(v: unknown): number | null {
 /** The button only ever opens a web address, whatever the file says. */
 const HTTPS = /^https:\/\/[^\s"'<>\\]+$/i;
 
+/** A version people can read: digits joined by single dots ("1.4.0"), at most 20 characters. */
+const VERSION = /^\d+(?:\.\d+)*$/;
+export const VERSION_MAX = 20;
+
+/** The version to name, or null for anything else (letters, spaces, markup, an empty or overlong string). */
+export function versionName(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  return s.length <= VERSION_MAX && VERSION.test(s) ? s : null;
+}
+
 function storeEntry(v: unknown): StoreEntry | null {
   if (!v || typeof v !== "object") return null;
-  const { build, url } = v as Record<string, unknown>;
+  const { build, url, version, minBuild } = v as Record<string, unknown>;
   const b = buildNumber(build);
-  return b !== null && typeof url === "string" && HTTPS.test(url.trim()) ? { build: b, url: url.trim() } : null;
+  if (b === null || typeof url !== "string" || !HTTPS.test(url.trim())) return null;
+  const entry: StoreEntry = { build: b, url: url.trim() };
+  const name = versionName(version);
+  if (name) entry.version = name;
+  // A minimum above the entry's own build could never be met from its url, so it counts as no minimum.
+  const min = buildNumber(minBuild);
+  if (min !== null && min <= b) entry.minBuild = min;
+  return entry;
 }
 
 /**
  * latest.json as data. An entry without a whole build and an https link is left out, and so is a web entry without a
- * version, so an empty url means that platform is never asked.
+ * version, so an empty url means that platform is never asked. An invalid version or minBuild is dropped on its own,
+ * leaving the entry as it would be without it.
  */
 export function parseLatest(raw: unknown): Latest | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -81,8 +114,9 @@ export function parseLatest(raw: unknown): Latest | null {
 
 /**
  * The update to offer, if any. A phone is offered only a strictly higher build of its own platform, never an equal or
- * older one. The web is offered any other version, because a reload can only fetch what is deployed, unless this tab
- * already reloaded for that version (`tried`) and still runs the old bundle.
+ * older one, and the update is required only while its build is below the entry's minBuild. The web is offered any
+ * other version, because a reload can only fetch what is deployed, unless this tab already reloaded for that version
+ * (`tried`) and still runs the old bundle.
  */
 export function offerFor(running: Running, latest: Latest | null, tried: string | null = null): Offer | null {
   if (!latest) return null;
@@ -92,7 +126,21 @@ export function offerFor(running: Running, latest: Latest | null, tried: string 
     return v && v !== running.version && target !== tried ? { kind: "reload", target } : null;
   }
   const entry = latest[running.platform];
-  return entry && entry.build > running.build ? { kind: "store", url: entry.url, target: `${running.platform}:${entry.build}` } : null;
+  if (!entry || entry.build <= running.build) return null;
+  const offer: StoreOffer = { kind: "store", url: entry.url, target: `${running.platform}:${entry.build}` };
+  if (entry.version) offer.version = entry.version;
+  if (entry.minBuild !== undefined && running.build < entry.minBuild) offer.required = true;
+  return offer;
+}
+
+/**
+ * What the rest of the app is doing that the prompt must never interrupt: a membership sheet on screen or its inline
+ * limit notice waiting on a choice (`display`, `inline`), a purchase or checkout under way (`busy`), all from the
+ * membership context (lib/membership/ui.tsx), and a hunt, price check or other agent work running (lib/activity's
+ * tasks). The prompt waits while any holds, required or not.
+ */
+export function promptWaits(membership: { display: unknown; inline: unknown; busy: boolean }, tasks: readonly unknown[]): boolean {
+  return membership.display != null || membership.inline != null || membership.busy || tasks.length > 0;
 }
 
 /** How long the check may take before it counts as no answer. */
@@ -140,6 +188,7 @@ export type PromptEvent =
   | { type: "background"; at: number }
   | { type: "active"; at: number }
   | { type: "checked"; visit: number; offer: Offer | null }
+  | { type: "manual"; offer: Offer }
   | { type: "answered" };
 
 /** Every launch starts here, with nothing answered: a "Later" from the last launch is gone. */
@@ -154,14 +203,53 @@ export function promptStep(s: Prompt, e: PromptEvent): Prompt {
       // A short trip away is the same visit. A long one is a new visit, which waits for its own check.
       return e.at - s.awaySince >= AWAY_MS ? { ...s, visit: s.visit + 1, awaySince: null, offer: null } : { ...s, awaySince: null };
     case "checked":
-      // An answer that arrives after its visit ended is stale.
-      return e.visit === s.visit ? { ...s, offer: e.offer } : s;
+      // An answer that arrives after its visit ended is stale. A failed check never takes back what Settings' check
+      // found moments earlier in the same visit.
+      return e.visit === s.visit ? { ...s, offer: e.offer ?? s.offer } : s;
+    case "manual":
+      // The person asked from Settings: the offer shows again even after a Later this visit.
+      return { ...s, offer: e.offer, answeredIn: null };
     case "answered":
       return { ...s, answeredIn: s.visit };
   }
 }
 
-/** Whether there is an update to offer and the person hasn't answered it this visit. The screen decides the moment. */
+/** Whether an offer must be taken before the app goes on: no Later, and no answer closes it. */
+export function isRequired(offer: Offer | null): boolean {
+  return offer?.kind === "store" && offer.required === true;
+}
+
+/**
+ * Whether there is an update to offer and the person hasn't answered it this visit. A required update is always due,
+ * so it shows again whenever the person comes back to the calm home. The screen decides the moment.
+ */
 export function promptDue(s: Prompt): boolean {
-  return s.offer !== null && s.answeredIn !== s.visit;
+  return s.offer !== null && (isRequired(s.offer) || s.answeredIn !== s.visit);
+}
+
+/** What Settings' "Check for updates" found: an update (now with the prompt), nothing newer, or no answer. */
+export type CheckResult = "offer" | "none" | "failed";
+
+const manualListeners = new Set<(offer: Offer) => void>();
+
+/** The prompt hears here what Settings' check finds. Returns the way to stop listening. */
+export function onManualOffer(listener: (offer: Offer) => void): () => void {
+  manualListeners.add(listener);
+  return () => void manualListeners.delete(listener);
+}
+
+/**
+ * Settings' "Check for updates": the visit's check, run at once. An offer goes to the prompt (onManualOffer), which
+ * shows it on the calm home even after a Later. The web's `tried` is left out because the person asked: a newer
+ * deployed version is offered as a reload rather than called the latest. "failed" when there was no answer (offline,
+ * slow, not JSON) or nothing here to compare (a development build), so it never claims to be the latest by mistake.
+ */
+export async function checkNow(u: Pick<Updater, "running" | "source">, get?: Get, timeoutMs?: number): Promise<CheckResult> {
+  if (!u.running) return "failed";
+  const latest = await fetchLatest(u.source, get, timeoutMs);
+  if (!latest) return "failed";
+  const offer = offerFor(u.running, latest);
+  if (!offer) return "none";
+  manualListeners.forEach((l) => l(offer));
+  return "offer";
 }

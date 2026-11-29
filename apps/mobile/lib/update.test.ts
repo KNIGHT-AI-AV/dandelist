@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import shipped from "../public/latest.json";
-import { AWAY_MS, LAUNCH, buildNumber, fetchLatest, offerFor, parseLatest, promptDue, promptStep, webUpdater, type Get, type Latest, type Offer, type Prompt, type PromptEvent } from "./update";
+import { AWAY_MS, LAUNCH, buildNumber, checkNow, fetchLatest, isRequired, offerFor, onManualOffer, parseLatest, promptDue, promptStep, promptWaits, versionName, webUpdater, type Get, type Latest, type Offer, type Prompt, type PromptEvent } from "./update";
 
 const TESTFLIGHT = "https://testflight.apple.com/join/tuh4Jxkw";
 const APK = "https://github.com/KNIGHT-AI-AV/dandelist/releases/download/android-29/dandelist-android-29.apk";
@@ -31,6 +31,37 @@ describe("latest.json", () => {
   it("reads build numbers from numbers and digit strings only", () => {
     expect([21, "21", " 7 ", 0, -1, 2.5, "21.1", "21a", "", null, Number.NaN].map(buildNumber)).toEqual([21, 21, 7, null, null, null, null, null, null, null, null]);
   });
+
+  it("ships no minimum: nothing is required until the owner authorizes one", () => {
+    for (const os of ["ios", "android"] as const) expect((shipped as Record<string, Record<string, unknown>>)[os]).not.toHaveProperty("minBuild");
+  });
+
+  it("keeps a version only when it is digits joined by dots, at most 20 characters", () => {
+    expect(["1.4.0", " 1.4.0 ", "2", "12345678901234567890", "1.2.3.4"].map(versionName)).toEqual(["1.4.0", "1.4.0", "2", "12345678901234567890", "1.2.3.4"]);
+    for (const bad of ["", " ", "1.4.0-beta", "v1.4", "1..4", ".1", "1.", "1 4", "1,4", "<b>1</b>", "123456789012345678901", "1.2.3.4.5.6.7.8.9.10.1", 140, null, undefined, {}]) {
+      expect(versionName(bad)).toBeNull();
+    }
+    expect(parseLatest({ ios: { build: 54, version: "1.4.0", url: TESTFLIGHT } })?.ios).toEqual({ build: 54, url: TESTFLIGHT, version: "1.4.0" });
+  });
+
+  it("drops an invalid version on its own and keeps the rest of the entry", () => {
+    for (const version of ["1.4.0 beta", "javascript:1", "1".repeat(21), 1.4, ""]) {
+      const ios = parseLatest({ ios: { build: 54, version, url: TESTFLIGHT } })?.ios;
+      expect(ios).toEqual({ build: 54, url: TESTFLIGHT });
+      expect(ios).not.toHaveProperty("version");
+    }
+  });
+
+  it("keeps a minBuild only when it is a whole build no higher than the entry's own", () => {
+    expect(parseLatest({ android: { build: 30, minBuild: 25, url: APK } })?.android).toEqual({ build: 30, url: APK, minBuild: 25 });
+    expect(parseLatest({ android: { build: 30, minBuild: "30", url: APK } })?.android).toEqual({ build: 30, url: APK, minBuild: 30 });
+    // Above the entry's build (its link could never meet it), not whole, not positive, or not a number: no minimum.
+    for (const minBuild of [31, 0, -2, 2.5, "25a", "", null, true]) {
+      const android = parseLatest({ android: { build: 30, minBuild, url: APK } })?.android;
+      expect(android).toEqual({ build: 30, url: APK });
+      expect(android).not.toHaveProperty("minBuild");
+    }
+  });
 });
 
 describe("which update to offer", () => {
@@ -59,6 +90,66 @@ describe("which update to offer", () => {
   it("doesn't offer the same reload twice in one tab", () => {
     expect(offerFor({ platform: "web", version: "a1b2" }, LATEST, "web:b2c3")).toBeNull();
     expect(offerFor({ platform: "web", version: "a1b2" }, { ...LATEST, web: { version: "c3d4" } }, "web:b2c3")).toEqual({ kind: "reload", target: "web:c3d4" });
+  });
+
+  it("names the version a phone is offered when latest.json gives a valid one, and only then", () => {
+    const named = parseLatest({ ios: { build: 54, version: "1.4.0", url: TESTFLIGHT } });
+    expect(offerFor({ platform: "ios", build: 53 }, named)).toEqual({ kind: "store", url: TESTFLIGHT, target: "ios:54", version: "1.4.0" });
+    expect(offerFor({ platform: "ios", build: 53 }, parseLatest({ ios: { build: 54, url: TESTFLIGHT } }))).not.toHaveProperty("version");
+    expect(offerFor({ platform: "ios", build: 53 }, parseLatest({ ios: { build: 54, version: "1.4.0b", url: TESTFLIGHT } }))).toEqual({ kind: "store", url: TESTFLIGHT, target: "ios:54" });
+    // The version never makes an equal or older build an offer.
+    expect(offerFor({ platform: "ios", build: 54 }, named)).toBeNull();
+  });
+
+  it("never names a version on the web's reload, whose version is a commit", () => {
+    const offer = offerFor({ platform: "web", version: "a1b2" }, parseLatest({ ios: { build: 54, version: "1.4.0", url: TESTFLIGHT }, web: { version: "1.4.0" } }));
+    expect(offer).toEqual({ kind: "reload", target: "web:1.4.0" });
+    expect(offer).not.toHaveProperty("version");
+    expect(isRequired(offer)).toBe(false);
+  });
+
+  it("requires the update only while the running build is below minBuild", () => {
+    const min = parseLatest({ android: { build: 30, minBuild: 25, url: APK } });
+    const below = offerFor({ platform: "android", build: 24 }, min);
+    expect(below).toEqual({ kind: "store", url: APK, target: "android:30", required: true });
+    expect(isRequired(below)).toBe(true);
+    // Equal to the minimum, or above it: an ordinary offer with Later, exactly as without a minimum.
+    for (const build of [25, 29]) {
+      const offer = offerFor({ platform: "android", build }, min);
+      expect(offer).toEqual({ kind: "store", url: APK, target: "android:30" });
+      expect(isRequired(offer)).toBe(false);
+    }
+    // Up to date: nothing at all.
+    expect(offerFor({ platform: "android", build: 30 }, min)).toBeNull();
+  });
+
+  it("treats an invalid or absent minBuild exactly as today", () => {
+    for (const minBuild of [31, 0, "x", 2.5, undefined]) {
+      const offer = offerFor({ platform: "android", build: 9 }, parseLatest({ android: { build: 30, minBuild, url: APK } }));
+      expect(offer).toEqual({ kind: "store", url: APK, target: "android:30" });
+      expect(isRequired(offer)).toBe(false);
+    }
+  });
+});
+
+describe("never mid-task", () => {
+  const calm = { display: null, inline: null, busy: false };
+
+  it("lets the prompt show only when nothing else is going on", () => {
+    expect(promptWaits(calm, [])).toBe(false);
+  });
+
+  it("waits while a membership sheet or the inline limit notice is on screen", () => {
+    expect(promptWaits({ ...calm, display: { surface: "S8" } }, [])).toBe(true);
+    expect(promptWaits({ ...calm, inline: { kind: "hunt", title: "Leica Q3" } }, [])).toBe(true);
+  });
+
+  it("waits while a purchase or checkout is under way", () => {
+    expect(promptWaits({ ...calm, busy: true }, [])).toBe(true);
+  });
+
+  it("waits while a hunt or other agent work runs", () => {
+    expect(promptWaits(calm, [{ id: "t1", text: "Checking the price of the Leica Q3", startedAt: 0 }])).toBe(true);
   });
 });
 
@@ -108,6 +199,106 @@ describe("Later", () => {
 
   it("treats Update like Later for the rest of the visit", () => {
     expect(promptDue(run(offered, { type: "answered" }))).toBe(false);
+  });
+
+  it("keeps a required update due: no answer closes it, and it is there whenever the person comes back", () => {
+    const REQUIRED: Offer = { ...OFFER, required: true };
+    const s = run(LAUNCH, { type: "checked", visit: 1, offer: REQUIRED });
+    expect(promptDue(s)).toBe(true);
+    expect(promptDue(run(s, { type: "answered" }))).toBe(true);
+    expect(promptDue(run(s, { type: "background", at: t0 }, { type: "active", at: t0 + 1000 }))).toBe(true);
+    expect(promptDue(run(s, { type: "background", at: t0 }, { type: "active", at: t0 + AWAY_MS }, { type: "checked", visit: 2, offer: REQUIRED }))).toBe(true);
+  });
+
+  it("shows nothing when the check failed (offline) or answered after its visit ended", () => {
+    expect(promptDue(run(LAUNCH, { type: "checked", visit: 1, offer: null }))).toBe(false);
+    const stale = run(LAUNCH, { type: "background", at: t0 }, { type: "active", at: t0 + AWAY_MS }, { type: "checked", visit: 1, offer: { ...OFFER, required: true } });
+    expect(promptDue(stale)).toBe(false);
+  });
+});
+
+describe("Check for updates", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  const answering =
+    (body: unknown, ok = true): Get =>
+    async () => ({ ok, json: async () => body });
+  const ios = { running: { platform: "ios", build: 20 } as const, source: "https://dandelist.knightaiav.com/latest.json" };
+  const heard = () => {
+    const offers: Offer[] = [];
+    return { offers, stop: onManualOffer((o) => offers.push(o)) };
+  };
+
+  it("hands an update it finds to the prompt and says so", async () => {
+    const { offers, stop } = heard();
+    try {
+      expect(await checkNow(ios, answering({ ios: { build: 21, version: "1.4.0", url: TESTFLIGHT } }))).toBe("offer");
+      expect(offers).toEqual([{ ...OFFER, version: "1.4.0" }]);
+    } finally {
+      stop();
+    }
+  });
+
+  it("says this is the latest when nothing is newer, and hands the prompt nothing", async () => {
+    const { offers, stop } = heard();
+    try {
+      expect(await checkNow({ ...ios, running: { platform: "ios", build: 21 } }, answering(LATEST))).toBe("none");
+      expect(offers).toEqual([]);
+    } finally {
+      stop();
+    }
+  });
+
+  it("says it couldn't check when offline, given an error page or bad JSON, or too slow, and hands the prompt nothing", async () => {
+    const { offers, stop } = heard();
+    try {
+      expect(await checkNow(ios, async () => Promise.reject(new TypeError("Network request failed")))).toBe("failed");
+      expect(await checkNow(ios, answering(LATEST, false))).toBe("failed");
+      expect(await checkNow(ios, async () => ({ ok: true, json: () => Promise.reject(new SyntaxError("Unexpected token <")) }))).toBe("failed");
+      vi.useFakeTimers();
+      const slow = checkNow(ios, () => new Promise(() => {}), 5000);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await slow).toBe("failed");
+      expect(offers).toEqual([]);
+    } finally {
+      stop();
+    }
+  });
+
+  it("never claims the latest where there is nothing to compare", async () => {
+    expect(await checkNow({ running: null, source: "/latest.json" }, answering(LATEST))).toBe("failed");
+  });
+
+  it("offers the web its reload even after this tab already tried it, because the person asked", async () => {
+    const { offers, stop } = heard();
+    try {
+      const page = { sessionStorage: { getItem: () => "web:b2c3", setItem: () => {} }, location: { reload: vi.fn() } };
+      expect(await checkNow(webUpdater("a1b2", page), answering(LATEST))).toBe("offer");
+      expect(offers).toEqual([{ kind: "reload", target: "web:b2c3" }]);
+    } finally {
+      stop();
+    }
+  });
+
+  it("shows its offer even after Later this visit, and Later closes it again", () => {
+    const later = run(LAUNCH, { type: "checked", visit: 1, offer: OFFER }, { type: "answered" });
+    expect(promptDue(later)).toBe(false);
+    const asked = run(later, { type: "manual", offer: OFFER });
+    expect(promptDue(asked)).toBe(true);
+    expect(promptDue(run(asked, { type: "answered" }))).toBe(false);
+  });
+
+  it("isn't taken back by the visit's own check failing a moment later", () => {
+    const asked = run(LAUNCH, { type: "manual", offer: OFFER }, { type: "checked", visit: 1, offer: null });
+    expect(asked.offer).toEqual(OFFER);
+    expect(promptDue(asked)).toBe(true);
+  });
+
+  it("stops handing offers to a prompt that stopped listening", async () => {
+    const { offers, stop } = heard();
+    stop();
+    expect(await checkNow(ios, answering(LATEST))).toBe("offer");
+    expect(offers).toEqual([]);
   });
 });
 
