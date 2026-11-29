@@ -52,3 +52,13 @@ it("Apple production configuration builds the offline verifier without store cre
   const env = readEnv({ ...fixture, ...stripe, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1", BILLING_APPLE_BUNDLE_ID: "com.knightaiav.dandelist", BILLING_APPLE_ENVIRONMENT: "Production", BILLING_APPLE_APP_ID: "123456789" });
   const configured = configureBilling(env, {} as never, {} as never); expect(configured.billing?.apple).toBe(true);
 });
+it.each([undefined, "", "0", "true", "on", "yes", "TRUE", " 1", "1 ", "01", "1"])("Managed Payments requires exactly 1: %s", value => {
+  const env = readEnv({ ...fixture, ...stripe, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1", STRIPE_MANAGED_PAYMENTS: value });
+  expect(env.STRIPE_MANAGED_PAYMENTS).toBe(value === "1");
+  expect(configureBilling(env, {} as never, {} as never).billing?.stripe?.settings.managedPayments).toBe(value === "1");
+});
+it("Managed Payments opt-in alone never enables membership or constructs a provider", () => {
+  const env = readEnv({ ...fixture, NODE_ENV: "production", STRIPE_MANAGED_PAYMENTS: "1" });
+  expect(env.ENTITLEMENTS_ENABLED).toBe(false);
+  expect(configureBilling(env, {} as never, {} as never)).toEqual({});
+});

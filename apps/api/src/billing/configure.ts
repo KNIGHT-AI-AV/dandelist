@@ -24,7 +24,8 @@ export function configureBilling(env: Env, db: Db, mailer: Mailer): { billing?: 
   } : undefined;
   const stripe = env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_MONTHLY_PRICE_ID && env.STRIPE_YEARLY_PRICE_ID && env.STRIPE_PORTAL_CONFIGURATION_ID && env.BILLING_WEB_ORIGIN ?
     new StripeBilling(db, stripeTransport(env.STRIPE_SECRET_KEY), { webhookSecret: env.STRIPE_WEBHOOK_SECRET, monthlyPrice: env.STRIPE_MONTHLY_PRICE_ID,
-      yearlyPrice: env.STRIPE_YEARLY_PRICE_ID, portalConfiguration: env.STRIPE_PORTAL_CONFIGURATION_ID, webOrigin: env.BILLING_WEB_ORIGIN }, true) : undefined;
+      yearlyPrice: env.STRIPE_YEARLY_PRICE_ID, portalConfiguration: env.STRIPE_PORTAL_CONFIGURATION_ID, managedPayments: env.STRIPE_MANAGED_PAYMENTS,
+      webOrigin: env.BILLING_WEB_ORIGIN }, true) : undefined;
   const billing = { enabled: true, apple: !!apple, google: !!google, stripe, service: new EntitlementService(db, { enabled: true, apple,
     google: google?.client, googlePush: google?.push, packageName: env.BILLING_GOOGLE_PACKAGE_NAME }) };
   return { billing, billingJobs: env.BILLING_INTERNAL_TOKEN ? { token: env.BILLING_INTERNAL_TOKEN, emails: new BillingEmails(db, mailer, true) } : undefined };

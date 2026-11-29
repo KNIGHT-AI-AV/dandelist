@@ -5,7 +5,7 @@ import { STRIPE_VERSION, StripeError, type StripeTransport, verifyStripeSignatur
 
 export type WebPlan = "monthly" | "yearly";
 export const BILLING_TERMS_VERSION = "dandelist-membership-2026-11-28";
-export interface StripeSettings { monthlyPrice: string; yearlyPrice: string; portalConfiguration: string; webOrigin: string; webhookSecret: string }
+export interface StripeSettings { monthlyPrice: string; yearlyPrice: string; portalConfiguration: string; managedPayments?: boolean; webOrigin: string; webhookSecret: string }
 interface Price { id: string; active: boolean; currency: string; unit_amount: number; recurring?: { interval: string; interval_count: number }; type: string }
 interface Subscription {
   id: string; customer: string | { id: string }; status: string; cancel_at_period_end: boolean; ended_at?: number | null;
@@ -114,6 +114,7 @@ export class StripeBilling {
         cancel_url: `${this.settings.webOrigin}/membership/return?checkout=cancel`,
         // Eight random letters derived from the durable random attempt ID; stable across idempotent retries.
         integration_identifier: "dandelist_web_" + [...attempt.checkout_key.replaceAll("-", "").slice(0, 8)].map(c => String.fromCharCode(97 + parseInt(c, 16))).join(""),
+        ...(this.settings.managedPayments ? { "managed_payments[enabled]": "true" } : {}),
       }, `checkout:${attempt.checkout_key}`);
       if (!/^cs_[a-z0-9_]+$/i.test(session.id) || !session.url?.startsWith("https://checkout.stripe.com/")) throw new Error("stripe_checkout");
       const saved = await this.db.query(`update billing_customers set checkout_id=$2,checkout_url=$3,checkout_expires_at=$4

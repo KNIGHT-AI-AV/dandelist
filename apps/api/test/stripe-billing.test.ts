@@ -135,6 +135,50 @@ it.each(["monthly", "yearly"] as const)("checkout %s uses only server ownership,
 it.each(["customer", "price", "userId", "success_url", "trial_period_days"])("checkout rejects client-supplied %s", async key => {
   expect((await call("/me/billing/checkout", { plan: "monthly", [key]: "synthetic" })).status).toBe(400); expect(calls).toHaveLength(0);
 });
+it.each([undefined, false, true].flatMap(managedPayments => (["monthly", "yearly"] as const).map(plan => ({ managedPayments, plan }))))("checkout encoded body preserves legacy bytes and excludes Managed Payments conflicts: %j", async ({ managedPayments, plan }) => {
+  await mapped();
+  await db.query("update billing_customers set checkout_key=$2,checkout_plan=$3,checkout_started_at=clock_timestamp() where user_id=$1", [a, "01234567-89ab-4cde-8f01-23456789abcd", plan]);
+  const fetcher = vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    return Response.json(await request(init?.method as "GET" | "POST" | "DELETE", url.pathname,
+      Object.fromEntries(new URLSearchParams(init?.body ? String(init.body) : url.search)), (init?.headers as Record<string, string>)["Idempotency-Key"]));
+  });
+  await new StripeBilling(db, stripeTransport("synthetic-never-sent", fetcher), { ...settings, managedPayments }, true).checkout(a, plan);
+  const init = fetcher.mock.calls.find(([url]) => String(url) === "https://api.stripe.com/v1/checkout/sessions")![1]!;
+  // Fixed attempt UUID gives a fixed integration identifier, so this is the complete pre-switch wire body.
+  const legacy = new URLSearchParams({
+    mode: "subscription", customer: "cus_fixture", client_reference_id: a, "metadata[user_id]": a,
+    "metadata[terms_version]": BILLING_TERMS_VERSION, "subscription_data[metadata][user_id]": a,
+    "line_items[0][price]": plan === "monthly" ? settings.monthlyPrice : settings.yearlyPrice, "line_items[0][quantity]": "1",
+    success_url: "https://web.fixture.invalid/membership/return?checkout=success", cancel_url: "https://web.fixture.invalid/membership/return?checkout=cancel",
+    integration_identifier: "dandelist_web_abcdefgh",
+  }).toString();
+  expect(init.body).toBe(legacy + (managedPayments ? "&managed_payments%5Benabled%5D=true" : ""));
+  const fields = new URLSearchParams(String(init.body));
+  const forbidden = ["adaptive_pricing", "automatic_tax", "tax_id_collection", "subscription_data[default_tax_rates]",
+    "payment_method_types", "payment_method_configuration", "excluded_payment_method_types", "customer_update[name]", "customer_update[address]",
+    "shipping_address_collection", "shipping_options", "subscription_data[application_fee_percent]", "subscription_data[on_behalf_of]",
+    "subscription_data[transfer_data]", "subscription_data[invoice_settings]", "invoice_creation"];
+  for (const name of fields.keys()) expect(forbidden.some(prefix => name === prefix || name.startsWith(prefix + "["))).toBe(false);
+});
+it("Managed Payments keeps subscription and invoice authority and full-refund revocation", async () => {
+  billing = new StripeBilling(db, { request }, { ...settings, managedPayments: true }, true); rebuild();
+  await billing.checkout(a, "monthly");
+  subscription.status = "incomplete";
+  const checkout = { id: [...sessions.values()][0]!.id, customer: "cus_fixture", client_reference_id: a, subscription: "sub_fixture", mode: "subscription", payment_status: "unpaid" };
+  expect((await postEvent(event("checkout.session.completed", checkout))).status).toBe(200);
+  expect((await service.allowance(a)).tier).toBe("free");
+  expect((await postEvent(event("checkout.session.async_payment_succeeded", checkout))).status).toBe(200);
+  expect((await service.allowance(a)).tier).toBe("free");
+  subscription.status = "active";
+  expect((await postEvent(event("invoice.paid", { ...invoice(), total: 1099, amount_paid: 1099 }))).status).toBe(200);
+  expect((await service.read(a)).state).toBe("active");
+  const charge = { customer: "cus_fixture", payment_intent: "pi_fixture", amount: 1099, amount_refunded: 100, refunded: false };
+  expect((await postEvent(event("charge.refunded", charge))).status).toBe(200);
+  expect((await service.read(a)).state).toBe("active");
+  expect((await postEvent(event("charge.refunded", { ...charge, amount_refunded: 1099, refunded: true }))).status).toBe(200);
+  expect((await service.read(a)).state).toBe("revoked");
+});
 it("billing errors use the UNCLEANED copy module", async () => {
   const { MEMBERSHIP_COPY } = await import("../src/membership-copy");
   expect(await (await call("/me/billing/checkout", { plan: "invalid" })).json()).toMatchObject({ error: MEMBERSHIP_COPY.billingInvalid });

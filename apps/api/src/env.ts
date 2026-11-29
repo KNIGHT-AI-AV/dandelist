@@ -27,6 +27,7 @@ const schema = z.object({
   STRIPE_MONTHLY_PRICE_ID: optional,
   STRIPE_YEARLY_PRICE_ID: optional,
   STRIPE_PORTAL_CONFIGURATION_ID: optional,
+  STRIPE_MANAGED_PAYMENTS: z.string().optional().transform(value => value === "1"),
   BILLING_WEB_ORIGIN: optional,
   BILLING_INTERNAL_TOKEN: optional,
   BILLING_APPLE_BUNDLE_ID: optional,
