@@ -1,18 +1,19 @@
 import type { LegalSection } from "../components/legal";
 
 /**
- * Public privacy policy and terms, shown together at /legal. The wording is outward-facing: the October 27 text passed
- * aitextclean.com before shipping; the October 28 additions (Facebook, the profile, deleting your data) must pass it
- * too before this ships (owner rule, 2026-10-14). Meta's app dashboard points at the "deletion" section:
+ * Public privacy policy and terms, shown together at /legal. All wording is included in the MG-0182 manifest;
+ * Part B supplies the owner's required aitextclean.com Copy Output receipts. Meta's app dashboard uses:
  * https://dandelist.knightaiav.com/legal?section=deletion
  */
 
-export const PRIVACY_UPDATED = "Last updated November 14, 2026";
+/** All text in this file awaits the MG-0182 Part B Copy Output receipts. */
+export const LEGAL_COPY_STATUS = "UNCLEANED";
+export const PRIVACY_UPDATED = "Last updated November 28, 2026";
 export const PRIVACY: LegalSection[] = [
   {
     heading: "What Dandelist is",
     body: [
-      "Dandelist is a free, open-source app from Knight AI+AV. You list the things you want, an AI agent can read pages to help check prices, and the app shows costs and estimates for keeping them.",
+      "Dandelist is an open-source app from Knight AI+AV, with a free plan and optional membership. You list the things you want, an AI agent can read pages to help check prices, and the app shows costs and estimates for keeping them.",
     ],
   },
   {
@@ -57,6 +58,17 @@ export const PRIVACY: LegalSection[] = [
     ],
   },
   {
+    id: "membership-privacy",
+    heading: "Membership and payment records",
+    body: [
+      "Web payments are processed by Stripe. When store purchases launch, Apple will process iPhone purchases and Google will process Android purchases. Dandelist does not receive full card numbers.",
+      "We keep purchase records to check membership and its renewal or cancellation. For web checkout, we also keep a consent record of the plan, the price shown in US dollars, the terms version and the time. These consent records are kept for at least 3 years, with no automatic deletion after that period.",
+      "When you delete your account, its purchase records are deleted. Web purchase consent records remain: the database replaces your account ID with a SHA-256 hash made from that ID and a fixed Dandelist prefix. The plan, price, terms version and time remain. Consent records contain no email, name, address, Stripe customer ID or checkout session ID.",
+      "We record when membership invitations are shown, opened, dismissed or chosen, and when you open the app, only to limit and space invitations. These events are kept until you delete your account, when they are deleted with it. There is no automatic earlier expiry.",
+      "Membership invitations never use income, comfort or savings data to decide whom to invite.",
+    ],
+  },
+  {
     id: "deletion",
     heading: "Deleting your data",
     body: [
@@ -64,6 +76,7 @@ export const PRIVACY: LegalSection[] = [
       "If you signed in with Facebook, you can also remove Dandelist under Apps and websites in your Facebook settings. That stops Facebook sharing anything more with us; to remove what we already hold, delete your account as above.",
       "If you can't open the app, email build@knightaiav.com from the address on your account and we will delete it within 30 days.",
       "Pre-account picks stored on your device are cleared when you delete the app or your browser data.",
+      "Deleting your account automatically cancels its web subscription. If cancellation cannot reach Stripe at that moment, we keep only the subscription ID to retry. A store subscription must be cancelled separately in Apple's subscription settings on iPhone or Google Play subscriptions on Android. The web purchase consent records described above are kept after deletion.",
     ],
   },
   {
@@ -72,13 +85,13 @@ export const PRIVACY: LegalSection[] = [
   },
 ];
 
-export const TERMS_UPDATED = "Last updated October 29, 2026";
+export const TERMS_UPDATED = "Last updated November 28, 2026";
 export const TERMS: LegalSection[] = [
   {
     heading: "Using Dandelist",
     body: [
       // 18 and over: Meta's Model API terms require it of every end user.
-      "Dandelist is free to use, for anyone 18 or older. Its source code is open under the MIT License. By using the app, you agree to these terms.",
+      "Dandelist is operated by Knight AI+AV, for anyone 18 or older. There is a free plan and optional membership. Its source code is open under the MIT License. By using the app, you agree to these terms.",
     ],
   },
   {
@@ -92,6 +105,23 @@ export const TERMS: LegalSection[] = [
     heading: "Your account",
     body: [
       "Keep your sign-in secure. Don't use the app to break the law, to overload it, or to get around its limits. We may limit or close accounts that do.",
+    ],
+  },
+  {
+    id: "membership",
+    heading: "Membership",
+    body: [
+      "Creating an account is free. The free plan includes 3 researched wishes and 10 concierge messages a month, one pick a week and no photo retakes. You can save wishes without research and keep reading and editing your saved wishes without membership.",
+      "Membership includes 20 researched wishes a month, including price re-checks, 200 concierge messages a month, 15 photo retakes a month and one pick a day. Fair use, daily limits and the shared AI limits still apply. An allowance does not guarantee that AI is available.",
+      "Monthly allowances reset at the start of each UTC calendar month, even on a yearly plan. The free pick allowance resets at the start of each UTC week, on Monday. Member picks are limited to one per calendar day; the server shows the next daily reset in UTC. Unused allowances do not carry over. Your allowance and reset time are shown in the app.",
+      "On the web, membership costs $9.99 a month or $59.99 a year, in US dollars. Web payments are processed by Stripe. When store purchases launch, Apple or Google will show the store price and billing terms before you buy.",
+      "The web trial lasts 14 days and needs no payment method. Nothing is charged, and the free plan resumes at the end unless you separately choose to pay. There is one trial per account, enforced by the server; an account with a previous purchase cannot start this trial. The trial includes 10 researched wishes, 60 concierge messages and 5 photo retakes for the trial, plus one pick a day. These trial allowances do not restart each month.",
+      "Paid plans renew automatically at the billed price until cancelled. You can cancel at any time. Access continues to the end of the paid period, then the free plan resumes. Cancelling membership deletes nothing from your account.",
+      "For a web subscription, open Settings, then Manage membership to use Stripe's portal. For an iPhone subscription, use Apple's subscription settings. For an Android subscription, use Google Play subscriptions.",
+      "For an iPhone purchase, use Apple's refund process. For an Android purchase, use Google Play's refund process. For a web purchase, ask through Help; requests are reviewed case by case.",
+      "If you are in the EU or UK, you may have a legal right to withdraw from a web purchase within 14 days, which you can exercise through Help.",
+      "We give notice ahead of a price change. For web subscriptions, we send email 7 to 30 days before the change. Apple and Google handle their own price-change consent for store subscriptions.",
+      "Deleting your account automatically cancels a web subscription; if Stripe cannot be reached, cancellation is queued for retry. Deleting your account does not cancel a store subscription: cancel it in Apple's subscription settings on iPhone or Google Play subscriptions on Android.",
     ],
   },
   {
