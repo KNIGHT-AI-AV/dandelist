@@ -3,20 +3,22 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { expect,it } from "vitest";
 import { PRIVACY,PRIVACY_UPDATED,TERMS,TERMS_UPDATED } from "../legal";
+import { PUBLISHED_PRIVACY,PUBLISHED_PRIVACY_UPDATED,PUBLISHED_TERMS,PUBLISHED_TERMS_UPDATED } from "../legal-published";
 import { DRAFT_FEATURES } from "./features";
 import { legalDocuments } from "./legal";
 import { fixtureEntitlements,journeyStage } from "./entitlements";
 import copy from "./copy.json";
 
-it("defaults both drafts off and preserves current legal arrays, dates and wording",()=>{
+it("defaults both drafts off and preserves the published legal arrays, dates and wording",()=>{
   expect(DRAFT_FEATURES).toEqual({MODEL_HISTORY_ENABLED:false,ENTITLEMENTS_ENABLED:false});
-  const [privacy,terms]=legalDocuments();expect(privacy?.sections).toBe(PRIVACY);expect(privacy?.updated).toBe(PRIVACY_UPDATED);expect(terms?.sections).toBe(TERMS);expect(terms?.updated).toBe(TERMS_UPDATED);
+  const [privacy,terms]=legalDocuments();expect(privacy?.sections).toBe(PUBLISHED_PRIVACY);expect(privacy?.updated).toBe(PUBLISHED_PRIVACY_UPDATED);expect(terms?.sections).toBe(PUBLISHED_TERMS);expect(terms?.updated).toBe(PUBLISHED_TERMS_UPDATED);
+  const [memberPrivacy,memberTerms]=legalDocuments(false,true);expect(memberPrivacy?.sections).toBe(PRIVACY);expect(memberPrivacy?.updated).toBe(PRIVACY_UPDATED);expect(memberTerms?.sections).toBe(TERMS);expect(memberTerms?.updated).toBe(TERMS_UPDATED);
 });
 it("adds the matching limited-retention legal draft only alongside the history flag",()=>{
   const original=JSON.stringify({PRIVACY,TERMS});const [privacy,terms]=legalDocuments(true);
   expect(privacy?.sections.at(-1)?.body.join(" ")).toContain("30 days");expect(privacy?.sections.at(-1)?.body.join(" ")).toContain("Deleting a conversation");expect(terms?.sections.at(-1)?.body.join(" ")).toContain("rebuilds context");
   expect(copy.legal.privacyBody[0]).toMatch(/^We keep temporary copies/);expect(copy.legal.termsBody[0]).toMatch(/^Temporary model context expires/);
-  expect(JSON.stringify({PRIVACY,TERMS})).toBe(original);expect(legalDocuments(false)[0]?.sections).toBe(PRIVACY);
+  expect(JSON.stringify({PRIVACY,TERMS})).toBe(original);expect(legalDocuments(false)[0]?.sections).toBe(PUBLISHED_PRIVACY);expect(legalDocuments(false,true)[0]?.sections).toBe(PRIVACY);
 });
 it("uses the literal cleaner clipboard artifact with a reproducible receipt",()=>{
   const file=readFileSync(new URL("./copy.json",import.meta.url));

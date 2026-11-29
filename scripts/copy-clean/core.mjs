@@ -16,6 +16,12 @@ export const SOURCES = [
   'apps/mobile/lib/legal.ts',
   'docs/membership-store-copy.json',
 ];
+/**
+ * Already-published text, kept byte-for-byte as it shipped: excluded from the manifest (never sent for cleaning) and
+ * marked by one status declaration that must read "PUBLISHED". Its own test pins it to the shipped commit, so an edit
+ * fails there and has to become new text in a cleaned source instead.
+ */
+export const PUBLISHED = { 'apps/mobile/lib/legal-published.ts': 'PUBLISHED_LEGAL_COPY_STATUS' };
 export const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 export const delimiter = id => `[DANDELIST_COPY ${id}]`;
 const placeholders = text => text.match(/\{[^{}\r\n]*\}|[{}]/g) ?? [];
@@ -203,6 +209,19 @@ function transaction(root, outputs) {
     for (const [source, bytes] of before) if (bytes === null) { if (fs.existsSync(path.join(root, source))) fs.unlinkSync(path.join(root, source)); } else fs.writeFileSync(path.join(root, source), bytes);
     throw error;
   }
+}
+/** Each published source stays out of SOURCES and declares exactly one status, "PUBLISHED". */
+export function published(root = ROOT) {
+  return Object.entries(PUBLISHED).map(([source, name]) => {
+    insist(!SOURCES.includes(source), `published source is in the cleaning manifest: ${source}`);
+    const content = read(root, source), sf = ts.createSourceFile(source, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    insist(!sf.parseDiagnostics.length, `cannot parse ${source}`);
+    const marks = sf.statements.filter(ts.isVariableStatement).flatMap(stmt => stmt.declarationList.declarations).filter(d => d.name.getText(sf) === name);
+    insist(marks.length === 1, `published source needs exactly one ${name}: ${source}`);
+    const value = marks[0].initializer && unbox(marks[0].initializer);
+    insist(!!value && ts.isStringLiteral(value) && value.text === 'PUBLISHED', `${source}:${name} must be "PUBLISHED"`);
+    return { source, status: 'PUBLISHED', sha256: sha256(content) };
+  });
 }
 /** No receipt means UNCLEANED. Once any receipt exists, incomplete/stale receipts always fail. */
 export function verify(root = ROOT) {

@@ -1,8 +1,9 @@
 import { createElement } from "react";
 import { act,create,type ReactTestRenderer } from "react-test-renderer";
-import { afterEach,beforeEach,expect,it,vi } from "vitest";
+import { afterEach,beforeEach,describe,expect,it,vi } from "vitest";
 import type { LegalDocument } from "../components/legal";
 import { PRIVACY,PRIVACY_UPDATED,TERMS,TERMS_UPDATED,CHAT_CONTINUITY_PRIVACY,SUPPORT_EMAIL,renderLegalText } from "./legal";
+import { PUBLISHED_PRIVACY,PUBLISHED_PRIVACY_UPDATED,PUBLISHED_TERMS,PUBLISHED_TERMS_UPDATED,PUBLISHED_CHAT_CONTINUITY_PRIVACY } from "./legal-published";
 import copy from "./drafts/copy.json";
 
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
@@ -24,16 +25,36 @@ let root:ReactTestRenderer|undefined;
 beforeEach(()=>{h.clientHistory=false;h.documents=undefined;request.mockReset();request.mockImplementation(async()=>Response.json({chatContinuity:false}));vi.stubGlobal("fetch",request);});
 afterEach(async()=>{await act(async()=>root?.unmount());root=undefined;vi.useRealTimers();vi.unstubAllGlobals();});
 const mount=async()=>{await act(async()=>{root=create(createElement(Legal));});};
+/** Every reply, the first and each minute's refresh, says this. */
+const serve=(body:unknown)=>request.mockImplementation(async()=>Response.json(body));
+/**
+ * Membership off, missing or unreadable: the published text the live bundle (331c2f5) shows, with its own dates. With
+ * chat history on, that bundle took the Terms date from the history draft (lib/drafts/legal.ts).
+ */
 const today=()=>{
+  expect(h.documents?.[0]?.sections).toBe(PUBLISHED_PRIVACY);expect(h.documents?.[1]?.sections).toBe(PUBLISHED_TERMS);
+  expect(h.documents?.[0]?.updated).toBe(PUBLISHED_PRIVACY_UPDATED);expect(h.documents?.[1]?.updated).toBe(PUBLISHED_TERMS_UPDATED);
+  expect(JSON.stringify(root?.toJSON())).not.toContain("$9.99");
+};
+const continuity=()=>{
+  expect(h.documents?.[0]?.sections).toContainEqual({id:"chat-continuity",heading:copy.legal.privacyHeading,body:[PUBLISHED_CHAT_CONTINUITY_PRIVACY,...copy.legal.privacyBody.slice(1)]});
+  expect(h.documents?.[1]?.sections).toContainEqual({id:"chat-continuity-terms",heading:copy.legal.termsHeading,body:copy.legal.termsBody});
+  expect(JSON.stringify(root?.toJSON())).toContain(copy.legal.privacyHeading);
+  expect(h.documents?.[0]?.sections.slice(0,PUBLISHED_PRIVACY.length)).toEqual(PUBLISHED_PRIVACY);
+  expect(h.documents?.[1]?.sections.slice(0,PUBLISHED_TERMS.length)).toEqual(PUBLISHED_TERMS);
+  expect(h.documents?.[0]?.updated).toBe(PUBLISHED_PRIVACY_UPDATED);expect(h.documents?.[1]?.updated).toBe(copy.legal.updated);
+  expect(JSON.stringify(root?.toJSON())).not.toContain("$9.99");
+};
+/** Membership on: the new, cleaned membership text and its dates. */
+const member=()=>{
   expect(h.documents?.[0]?.sections).toBe(PRIVACY);expect(h.documents?.[1]?.sections).toBe(TERMS);
   expect(h.documents?.[0]?.updated).toBe(PRIVACY_UPDATED);expect(h.documents?.[1]?.updated).toBe(TERMS_UPDATED);
 };
-const continuity=()=>{
+const memberContinuity=()=>{
   expect(h.documents?.[0]?.sections).toContainEqual({id:"chat-continuity",heading:copy.legal.privacyHeading,body:[CHAT_CONTINUITY_PRIVACY,...copy.legal.privacyBody.slice(1)]});
   expect(h.documents?.[1]?.sections).toContainEqual({id:"chat-continuity-terms",heading:copy.legal.termsHeading,body:copy.legal.termsBody});
-  expect(JSON.stringify(root?.toJSON())).toContain(copy.legal.privacyHeading);
-  expect(h.documents?.[0]?.sections.slice(0,PRIVACY.length)).toEqual(PRIVACY);
-  expect(h.documents?.[1]?.updated).toBe(TERMS_UPDATED);
+  expect(h.documents?.[0]?.sections.slice(0,PRIVACY.length)).toEqual(PRIVACY);expect(h.documents?.[1]?.sections.slice(0,TERMS.length)).toEqual(TERMS);
+  expect(h.documents?.[0]?.updated).toBe(PRIVACY_UPDATED);expect(h.documents?.[1]?.updated).toBe(TERMS_UPDATED);
 };
 it("server on shows the continuity sections in the legal page without a client flag",async()=>{request.mockResolvedValueOnce(Response.json({chatContinuity:true}));await mount();continuity();});
 it("server off shows today's text and dates exactly",async()=>{await mount();today();});
@@ -46,6 +67,49 @@ it("loading leaves today's text visible, then adds the sections on a positive re
 });
 it.each(["off","unavailable"])("client draft override still shows the sections when server is %s",async state=>{
   h.clientHistory=true;if(state==="unavailable")request.mockRejectedValueOnce(new Error("fixture offline"));await mount();continuity();
+});
+
+describe("membership gating",()=>{
+  it.each([false,true])("membership on shows the membership text with chat history %s",async history=>{
+    serve({chatContinuity:history,membership:true});await mount();(history?memberContinuity:member)();
+    expect(JSON.stringify(root?.toJSON())).toContain("$9.99 a month or $59.99 a year");
+  });
+  it.each([false,true])("membership off shows the published text with chat history %s",async history=>{
+    serve({chatContinuity:history,membership:false});await mount();(history?continuity:today)();
+  });
+  it.each([false,true])("membership missing shows the published text with chat history %s",async history=>{
+    serve({chatContinuity:history});await mount();(history?continuity:today)();
+  });
+  it.each(["true",1,{},null])("a membership value that isn't exactly true (%s) shows the published text",async membership=>{
+    serve({chatContinuity:false,membership});await mount();today();
+  });
+  it.each([
+    ["network failure",()=>request.mockRejectedValue(new Error("fixture offline"))],
+    ["HTTP failure",()=>request.mockResolvedValue(new Response(null,{status:503}))],
+    ["a body that isn't JSON",()=>request.mockResolvedValue(new Response("<html>",{status:200}))],
+  ] as const)("%s shows the published text, with the client's history draft on or off",async(_name,fail)=>{
+    for(const history of [false,true]){
+      h.clientHistory=history;fail();await mount();(history?continuity:today)();
+      await act(async()=>root?.unmount());root=undefined;
+    }
+  });
+  it("times out to the published text",async()=>{
+    vi.useFakeTimers();request.mockImplementation(()=>new Promise<Response>(()=>{}));await mount();
+    await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});today();
+  });
+  it("an open page follows membership turning on and off again",async()=>{
+    vi.useFakeTimers();
+    request.mockResolvedValueOnce(Response.json({chatContinuity:false})).mockResolvedValueOnce(Response.json({chatContinuity:false,membership:true})).mockResolvedValueOnce(Response.json({chatContinuity:false}));
+    await mount();today();
+    await act(async()=>{await vi.advanceTimersByTimeAsync(60_000);});member();
+    await act(async()=>{await vi.advanceTimersByTimeAsync(60_000);});today();
+  });
+  it("a failed refresh after membership was on goes back to the published text",async()=>{
+    vi.useFakeTimers();
+    request.mockResolvedValueOnce(Response.json({chatContinuity:true,membership:true})).mockRejectedValueOnce(new Error("fixture offline"));
+    await mount();memberContinuity();
+    await act(async()=>{await vi.advanceTimersByTimeAsync(60_000);});today();
+  });
 });
 it("makes a public credential-free GET without using the account API",async()=>{
   await mount();expect(request).toHaveBeenCalledWith("https://public.fixture.invalid/config/features",expect.objectContaining({method:"GET",credentials:"omit",headers:{Accept:"application/json"}}));
@@ -65,22 +129,23 @@ it("ignores a reply arriving after the legal page unmounts",async()=>{
   await mount();const documents=h.documents;await act(async()=>root?.unmount());root=undefined;
   await act(async()=>complete(Response.json({chatContinuity:true})));expect(h.documents).toBe(documents);
 });
-it.each([false,true])("renders the direct-Claude pilot disclosure with history=%s and keeps Facebook login separate",async history=>{
-  h.clientHistory=history;await mount();
+it.each([[false,false],[true,false],[false,true],[true,true]])("renders the direct-Claude pilot disclosure with history=%s, membership=%s, and keeps Facebook login separate",async(history,membership)=>{
+  h.clientHistory=history;serve({chatContinuity:false,membership});await mount();
   const visible=JSON.stringify(root?.toJSON());
   expect(visible).toContain("Claude Haiku 5.5");expect(visible).toContain("real photos it checks");
   expect(visible).toContain("no Meta AI fallback");expect(visible).toContain("cutouts are unavailable");
   expect(visible).toContain("$0.05 per request");expect(visible).toContain("$0.25 per person per UTC day");
-  expect(visible).toContain("The free plan has a $0.25");expect(visible).toContain("trial and member plans have their own daily limits");
+  if(membership){expect(visible).toContain("The free plan has a $0.25");expect(visible).toContain("trial and member plans have their own daily limits");}
+  else {expect(visible).toContain("AI spending is limited to $0.05 per request and $0.25 per person per UTC day.");expect(visible).not.toContain("The free plan has a $0.25");}
   expect(visible).not.toContain("$0.05 per wish");
   expect(visible).toContain("Facebook sign-in is only for accounts already linked");
   expect(visible).not.toContain("When Meta can't take more");expect(visible).not.toContain("recording goes to Meta");
   expect(visible).not.toContain("when a different AI service answers");
-  expect(h.documents?.[0]?.updated).toBe(PRIVACY_UPDATED);
+  expect(h.documents?.[0]?.updated).toBe(membership?PRIVACY_UPDATED:PUBLISHED_PRIVACY_UPDATED);
 });
 
-it.each([false,true])("MG182 legal membership facts remain visible with history=%s",async history=>{
-  h.clientHistory=history;await mount();
+it.each([false,true])("MG182 legal membership facts remain visible with history=%s when membership is on",async history=>{
+  h.clientHistory=history;serve({chatContinuity:false,membership:true});await mount();
   const visible=JSON.stringify(root?.toJSON());
   for(const fact of [
     "Creating an account is free.","3 researched wishes and 10 concierge messages a month","one pick a week and no photo retakes",
@@ -98,8 +163,8 @@ it.each([false,true])("MG182 legal membership facts remain visible with history=
   expect(visible).not.toMatch(/enforced by the server|the server shows the next daily reset in UTC|SHA-256|a fixed Dandelist prefix/);
   expect(visible).not.toMatch(/unlimited/i);
 });
-it.each([false,true])("MG182 resolves all three contact placeholders exactly with history=%s",async history=>{
-  h.clientHistory=history;await mount();
+it.each([[false,false],[true,false],[false,true],[true,true]])("MG182 shows the real support address in all three places with history=%s, membership=%s",async(history,membership)=>{
+  h.clientHistory=history;serve({chatContinuity:false,membership});await mount();
   const paragraphs=root!.root.findByType("Policy" as any).props.children as string[];
   expect(paragraphs).toContain(`If you can't open the app, email ${SUPPORT_EMAIL} from the address on your account and we will delete it within 30 days.`);
   expect(paragraphs).toContain(`Questions about privacy: ${SUPPORT_EMAIL}.`);
