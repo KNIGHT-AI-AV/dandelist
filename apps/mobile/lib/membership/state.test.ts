@@ -34,6 +34,7 @@ it("state newest refresh wins within the same account",async()=>{
 it.each([401,403,404,429,500])("state HTTP %s fails closed and clears earlier offers",async status=>{
   const f=api(),s=new MembershipState();s.setOwner("a",f);await s.refresh();f.mockResolvedValueOnce(new Response("{}",{status}));await s.refresh();expect(s.read()).toEqual({value:null,checkedAt:0});
 });
+it("only an exact 200 can supply membership authority",async()=>{const s=new MembershipState();s.setOwner("a",async()=>Response.json(membership(),{status:201}));await s.refresh();expect(s.read().value).toBeNull();});
 it.each([null,{tier:"other"},{...membership(),surfaces:["S18"]},{...membership(),surfaces:[["S2"]]},{...membership(),state:"active"},{...membership(),tier:"member",surfaces:["S7"]},{...membership(),allowances:{}},{...membership(),allowances:{...membership().allowances,hunt:{used:-1}}}])("state invalid response fails closed %j",async payload=>{
   const s=new MembershipState();s.setOwner("a",async()=>Response.json(payload));await s.refresh();expect(s.read().value).toBeNull();
 });
@@ -51,10 +52,10 @@ it("app opens are cold start or return at 30-minute boundary",async()=>{
   expect(JSON.parse((f.mock.calls.find(([p])=>p.endsWith("events")) as unknown as [string,RequestInit])[1].body as string)).toEqual({action:"app_open"});
 });
 it("record requires server success, sends only IDs and refreshes membership",async()=>{
-  const f=vi.fn(async(_path:string,_init?:RequestInit)=>new Response(null,{status:204})),s=new MembershipState();
+  const f=vi.fn(async(path:string,_init?:RequestInit)=>path.endsWith("events")?new Response(null,{status:204}):Response.json(membership())),s=new MembershipState();
   s.setOwner("a",f);expect(await s.record("S1","shown")).toBe(true);expect(f.mock.calls[0]?.[0]).toBe("/me/membership/events");
   expect(JSON.parse(String(f.mock.calls[0]?.[1]?.body))).toEqual({surface:"S1",action:"shown"});expect(f.mock.calls[1]?.[0]).toBe("/me/membership");
-  f.mockResolvedValueOnce(new Response("{}",{status:409}));expect(await s.record("S7","shown")).toBe(false);expect(s.read().value).toBeNull();
+  f.mockResolvedValueOnce(new Response("{}",{status:409}));expect(await s.record("S7","shown")).toBe(false);expect(s.read().value).toEqual(membership());
 });
 it("late record acknowledgement cannot authorize another session",async()=>{
   const wait=deferred(),s=new MembershipState();s.setOwner("a",()=>wait.promise);const pending=s.record("S1","shown");s.setOwner("b",api());wait.resolve(new Response(null,{status:204}));expect(await pending).toBe(false);

@@ -15,6 +15,11 @@ describe("contrast in every theme (UI audit P0-6)", () => {
     it(`${id}: accent italics stand apart from the ink`, () => {
       expect(contrast(p.accentText, p.ink)).toBeGreaterThanOrEqual(1.6);
     });
+    it(`${id}: membership text and primary label clear 4.5:1 on their actual opaque materials`,()=>{
+      expect(contrast(p.membershipInk,p.membershipBg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(p.membershipMuted,p.membershipBg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(p.membershipOnAction,p.membershipAction)).toBeGreaterThanOrEqual(4.5);
+    });
   }
 });
 

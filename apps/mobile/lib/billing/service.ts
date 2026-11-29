@@ -1,4 +1,5 @@
 import type { BillingAccess, StoreControllerOptions, VerifiedStorePurchase } from "./store-core";
+import { webBilling } from "../membership/checkout";
 
 const states = new Set(["none", "trialing", "active", "grace", "expired", "revoked"]);
 function access(value: unknown): BillingAccess {
@@ -30,6 +31,7 @@ export function billingService(api: (path: string, init?: RequestInit) => Promis
     return { verified: true, userId, access: access(result.access) };
   };
   return {
+    web:webBilling(api),
     verify,
     async read() { return access((await request("/")).access); },
     async available(platform: "ios" | "android") { return (await request("/")).stores?.[platform] === true; },

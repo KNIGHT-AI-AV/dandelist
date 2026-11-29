@@ -229,15 +229,18 @@ export interface Run {
 }
 
 type Api = (path: string, init?: RequestInit) => Promise<Response>;
+export class MembershipRequestError extends Error {
+  constructor(message:string,readonly status:number,readonly code?:string,readonly resetAt?:string){super(message);}
+}
 
 async function read<T>(res: Response | null, fallback: string): Promise<T> {
   if (!res) throw new Error("Can't reach Dandelist. Check your connection.");
-  const body = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!res.ok || !body) throw new Error(body?.error ?? fallback);
+  const body = (await res.json().catch(() => null)) as (T & { error?: string;code?:string;resetAt?:string }) | null;
+  if (!res.ok || !body) throw new MembershipRequestError(body?.error ?? fallback,res.status,body?.code,body?.resetAt);
   return body;
 }
 
-const json = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const json = (body: unknown,key?:string): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json",...(key?{"Idempotency-Key":key}:{}) }, body: JSON.stringify(body) });
 
 export async function interpretWish(api: Api, text: string) {
   return read<{ draft: Draft; questions: Question[] }>(await api("/agent/interpret", json({ text })).catch(() => null), "Couldn't read that wish. Try again.");
@@ -249,8 +252,8 @@ export async function transcribeWish(api: Api, wav: Uint8Array) {
   return (await read<{ text: string }>(await api("/agent/transcribe", init).catch(() => null), "Couldn't hear that. Try again, or type it.")).text;
 }
 
-export async function startResearch(api: Api, draft: Draft, answers: Answer[]) {
-  return (await read<{ run: Run }>(await api("/agent/runs", json({ draft, answers, persona: currentPersona() })).catch(() => null), "Couldn't start the research.")).run;
+export async function startResearch(api: Api, draft: Draft, answers: Answer[],key?:string) {
+  return (await read<{ run: Run }>(await api("/agent/runs", json({ draft, answers, persona: currentPersona() },key)).catch(() => null), "Couldn't start the research.")).run;
 }
 
 /**
@@ -258,8 +261,8 @@ export async function startResearch(api: Api, draft: Draft, answers: Answer[]) {
  * changed answers, given by question id. `price` is a money or priceless card's "Price it": hunt the words as an
  * ordinary priced wish. Poll it with getRun.
  */
-export async function startHunt(api: Api, wish: { text: string; price?: boolean } | { draft: Draft; answers: Answer[] }) {
-  return (await read<{ run: Run }>(await api("/agent/runs", json({ ...wish, persona: currentPersona() })).catch(() => null), "Couldn't start the research.")).run;
+export async function startHunt(api: Api, wish: { text: string; price?: boolean } | { draft: Draft; answers: Answer[] },key?:string) {
+  return (await read<{ run: Run }>(await api("/agent/runs", json({ ...wish, persona: currentPersona() },key)).catch(() => null), "Couldn't start the research.")).run;
 }
 
 /** A photo the AI found for a wish: its address and the media to save with it. */
@@ -273,8 +276,8 @@ export interface FoundPhoto {
  * where), never one already shown.
  */
 /** A better photo, never one in `exclude`; the first of those is the one being turned down. `page` is where the wish was priced. */
-export async function retakePhoto(api: Api, wish: { title: string; kind: Draft["kind"]; summary?: string; page?: string }, exclude: string[]) {
-  return (await read<{ photo: FoundPhoto }>(await api("/agent/photo", json({ ...wish, exclude: exclude.filter(Boolean).slice(0, 20) })).catch(() => null), "Couldn't find a new photo.")).photo;
+export async function retakePhoto(api: Api, wish: { title: string; kind: Draft["kind"]; summary?: string; page?: string }, exclude: string[],key?:string) {
+  return (await read<{ photo: FoundPhoto }>(await api("/agent/photo", json({ ...wish, exclude: exclude.filter(Boolean).slice(0, 20) },key)).catch(() => null), "Couldn't find a new photo.")).photo;
 }
 
 export async function getRun(api: Api, id: string) {

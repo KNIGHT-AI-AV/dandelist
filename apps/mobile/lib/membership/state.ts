@@ -12,6 +12,8 @@ export interface Membership {
   source:"team"|"judge"|null; trialEligible:boolean;
   allowances:Record<Kind,{used:number;left:number|null;cap:number|null;resetAt:string}>;
   surfaces:SurfaceId[];
+  available?:boolean;
+  billing?:{platform:"web"|"ios"|"android"|null;plan:"monthly"|"yearly"|null;expiresAt:string|null;trialEndsAt:string|null;cancelAtPeriodEnd:boolean};
 }
 export interface MembershipSnapshot { value:Membership|null; checkedAt:number }
 interface AppOpenSession { opened:boolean; backgroundAt:number|null }
@@ -26,6 +28,9 @@ function parse(value:unknown):Membership|null {
     if(!a || !Number.isSafeInteger(a.used) || a.used<0 || ![a.left,a.cap].every(n=>n===null||(Number.isSafeInteger(n)&&n>=0)) || typeof a.resetAt!=="string" || !Number.isFinite(Date.parse(a.resetAt)))return null;
   }
   if(v.tier!=="free" && v.surfaces.some(id=>!["S11","S15","S16","S17"].includes(id)))return null;
+  if(v.available!==undefined && typeof v.available!=="boolean")return null;
+  if(v.billing && (![null,"web","ios","android"].includes(v.billing.platform) || ![null,"monthly","yearly"].includes(v.billing.plan) ||
+    ![v.billing.expiresAt,v.billing.trialEndsAt].every(d=>d===null||(typeof d==="string"&&Number.isFinite(Date.parse(d)))) || typeof v.billing.cancelAtPeriodEnd!=="boolean"))return null;
   if((v.tier==="trial"&&v.state!=="trialing") || (v.tier==="member"&&!["active","grace"].includes(v.state)) || (v.tier==="free"&&!["none","expired","revoked"].includes(v.state)))return null;
   return v;
 }
@@ -46,17 +51,19 @@ export class MembershipState {
     this.api=api;
   }
   clear(){this.request++;this.publish(null);}
-  async refresh():Promise<void>{
+  async refresh():Promise<Membership|null>{
     const api=this.api,owner=this.owner,seq=++this.request;
     this.publish(null);
-    if(!owner||!api)return;
+    if(!owner||!api)return null;
     const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),15000);
     try{
       const res=await api("/me/membership",{signal:abort.signal});
-      const value=res.ok?parse(await res.json()):null;
+      const value=res.status===200?parse(await res.json()):null;
       if(seq===this.request && owner===this.owner)this.publish(value,value?Date.now():0);
+      return seq===this.request && owner===this.owner?value:null;
     }catch{if(seq===this.request && owner===this.owner)this.publish(null);}
     finally{clearTimeout(timer);}
+    return null;
   }
   background(now=Date.now()){if(this.opens.backgroundAt===null)this.opens.backgroundAt=now;this.clear();}
   /** Cold start, or return after >=30 minutes in background. Screen focus alone is not an app open. */
@@ -75,14 +82,14 @@ export class MembershipState {
     try{
       const res=await api("/me/membership/events",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({surface,action})});
       if(owner!==this.owner||seq!==this.request)return false;
-      if(!res.ok)return false;
-      await this.refresh();return true;
+      if(res.status!==204){await this.refresh();return false;}
+      return !!(await this.refresh());
     }catch{return false;}
   }
 }
 
 /** Unmounted until Job 4. Focus, foreground returns and completed activity/hunt revisions refresh authority. */
-export function useMembership(options:{enabled?:boolean;huntRevision?:unknown}={}){
+export function useMembership(options:{enabled?:boolean;huntRevision?:unknown;lifetime?:boolean}={}){
   const {status,user,api}=useAuth();
   const owner=options.enabled!==false&&status==="signedIn"?user?.id??null:null;
   const session=currentSignIn(),key=owner?`${owner}:${session}`:null;
@@ -91,12 +98,12 @@ export function useMembership(options:{enabled?:boolean;huntRevision?:unknown}={
   const tasks=useTasks(owner),previousTasks=useRef(tasks.length);
   const snapshot=useSyncExternalStore(store.subscribe,store.read,store.read);
   useEffect(()=>{store.setOwner(key,bound);return ()=>store.setOwner(null,null);},[store,key,bound]);
-  useFocusEffect(useCallback(()=>{if(key)void store.focus();return ()=>store.clear();},[store,key]));
+  useFocusEffect(useCallback(()=>{if(options.lifetime)return; if(key)void store.focus();return ()=>store.clear();},[store,key,options.lifetime]));
   useEffect(()=>{
     const subscription=AppState.addEventListener("change",state=>{if(state==="active"){if(key)void store.focus();}else if(state==="background")store.background();});
     return ()=>subscription.remove();
   },[store,key]);
-  useEffect(()=>{if(key)void store.refresh();},[store,key,options.huntRevision]);
+  useEffect(()=>{if(key)void (options.lifetime?store.focus():store.refresh());},[store,key,options.huntRevision,options.lifetime]);
   useEffect(()=>{if(key&&tasks.length<previousTasks.current)void store.refresh();previousTasks.current=tasks.length;},[store,key,tasks.length]);
-  return {...snapshot,refresh:useCallback(()=>store.refresh(),[store]),afterHunt:useCallback(()=>store.refresh(),[store]),record:useCallback((surface:SurfaceId,action:"shown"|"dismissed"|"converted"|"opened")=>store.record(surface,action),[store])};
+  return {...snapshot,read:store.read,refresh:useCallback(()=>store.refresh(),[store]),afterHunt:useCallback(()=>store.refresh(),[store]),record:useCallback((surface:SurfaceId,action:"shown"|"dismissed"|"converted"|"opened")=>store.record(surface,action),[store])};
 }

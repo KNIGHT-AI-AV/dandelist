@@ -63,6 +63,12 @@ function palette(b: Base) {
     onPhotoTrack: "rgba(237, 230, 216, 0.28)",
     /** Text on an ink-filled button. */
     onAccent: b.bg,
+    // Membership text sits on an opaque page material, so photography cannot change its contrast.
+    membershipBg: b.bg,
+    membershipInk: b.ink,
+    membershipMuted: `rgba(${b.inkRgb}, ${b.ink2 ?? 0.76})`,
+    membershipAction: accentText,
+    membershipOnAction: b.bg,
   };
 }
 

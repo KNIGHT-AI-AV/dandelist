@@ -1,0 +1,9 @@
+import { afterEach,beforeEach,expect,it,vi } from "vitest";
+import { keepContinuation,takeContinuation,handoffWish,takeWish } from "./continuation";
+let data=new Map<string,string>();
+beforeEach(()=>{data=new Map();vi.stubGlobal("sessionStorage",{setItem:(k:string,v:string)=>data.set(k,v),getItem:(k:string)=>data.get(k)??null,removeItem:(k:string)=>data.delete(k)});});
+afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
+it("checkout continuation keeps the wish, consumes once and never crosses accounts",()=>{keepContinuation("a",{type:"wish",text:"Synthetic wish"});expect(takeContinuation("a")).toEqual({type:"wish",text:"Synthetic wish"});expect(takeContinuation("a")).toBeNull();keepContinuation("a",{type:"retake",wishId:"synthetic"});expect(takeContinuation("b")).toBeNull();expect(data.size).toBe(0);});
+it("checkout continuation expires after thirty minutes",()=>{vi.useFakeTimers();keepContinuation("a",{type:"recheck",wishId:"synthetic"});vi.advanceTimersByTime(30*60_000+1);expect(takeContinuation("a")).toBeNull();});
+it("checkout preserves the exact research request, then hands it to the resumed composer once",()=>{const request={text:"Synthetic wish",price:true};keepContinuation("a",{type:"wish",text:"Synthetic wish",request});expect(takeContinuation("a")).toEqual({type:"wish",text:"Synthetic wish",request});handoffWish("a",request);expect(takeWish("a")).toEqual(request);expect(takeWish("a")).toBeNull();handoffWish("a",request);expect(takeWish("b")).toBeNull();});
+it("malformed or oversized stored data is never an action",()=>{for(const intent of [{type:"wish",text:"x".repeat(301)},{type:"retake",wishId:"https://foreign.invalid"},{type:"other",text:"synthetic"}]){data.set("dandelist.membership.continuation",JSON.stringify({owner:"a",until:Date.now()+1000,intent}));expect(takeContinuation("a")).toBeNull();}});

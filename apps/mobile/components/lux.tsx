@@ -287,7 +287,7 @@ export function IconButton({ icon, label, onPress, style }: { icon: "back" | "cl
  * outline whose fill fades in when it becomes available; busy crossfades the label (to `busyLabel` when given) at
  * a fixed width. `commit` adds the soft haptic for actions that keep something.
  */
-export function PrimaryButton({ label, busyLabel, onPress, busy = false, disabled = false, commit = false, style }: { label: string; busyLabel?: string; onPress(): void; busy?: boolean; disabled?: boolean; commit?: boolean; style?: StyleProp<ViewStyle> }) {
+export function PrimaryButton({ label, busyLabel, onPress, busy = false, disabled = false, commit = false, accent = false, wrap = false, style }: { label: string; busyLabel?: string; onPress(): void; busy?: boolean; disabled?: boolean; commit?: boolean; accent?: boolean; wrap?:boolean;style?: StyleProp<ViewStyle> }) {
   const p = usePalette();
   const reduced = useReducedMotion();
   const press = usePress(0.97);
@@ -327,19 +327,20 @@ export function PrimaryButton({ label, busyLabel, onPress, busy = false, disable
             borderRadius: radius.control,
             borderCurve: "continuous",
             borderWidth: 1,
-            borderColor: fill.interpolate({ inputRange: [0, 1], outputRange: [`rgba(${p.inkRgb}, 0.28)`, p.ink] }),
-            backgroundColor: fill.interpolate({ inputRange: [0, 1], outputRange: [`rgba(${p.inkRgb}, 0)`, p.ink] }),
+            borderColor: fill.interpolate({ inputRange: [0, 1], outputRange: [`rgba(${p.inkRgb}, 0.28)`, accent ? p.membershipAction : p.ink] }),
+            backgroundColor: fill.interpolate({ inputRange: [0, 1], outputRange: [`rgba(${p.inkRgb}, 0)`, accent ? p.membershipAction : p.ink] }),
             alignItems: "center",
             justifyContent: "center",
             paddingHorizontal: 24,
+            paddingVertical:wrap?16:0,
           }}
         >
-          <Animated.Text style={[type.button, { color: labelColor, opacity: busyLabel ? swap.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) : breathe }]} numberOfLines={1}>
+          <Animated.Text style={[type.button, { color: labelColor, opacity: busyLabel ? swap.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) : breathe }]} numberOfLines={wrap?undefined:1}>
             {label}
           </Animated.Text>
           {busyLabel ? (
             <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center", opacity: swap }]}>
-              <Animated.Text style={[type.button, { color: labelColor }]} numberOfLines={1}>
+              <Animated.Text style={[type.button, { color: labelColor }]} numberOfLines={wrap?undefined:1}>
                 {busyLabel}
               </Animated.Text>
             </Animated.View>
