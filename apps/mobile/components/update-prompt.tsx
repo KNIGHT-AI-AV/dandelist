@@ -4,7 +4,9 @@ import { Animated, AppState, Modal, Platform, Pressable, StyleSheet, Text, TextI
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ease, native, spring, step, useReducedMotion } from "../lib/motion";
 import { layout, radius, shadow, space, type, usePalette } from "../lib/theme";
-import { LAUNCH, fetchLatest, offerFor, promptDue, promptStep, updater, type Offer, type Running } from "../lib/update";
+import { useTasks } from "../lib/activity";
+import { useMembershipUI } from "../lib/membership/ui";
+import { LAUNCH, fetchLatest, isRequired, offerFor, onManualOffer, promptDue, promptStep, promptWaits, updater, type CheckResult, type Offer, type Running } from "../lib/update";
 import { SCRIM } from "./list/metrics";
 import { Glass, PrimaryButton, QuietButton } from "./lux";
 
@@ -22,12 +24,46 @@ const CARD_WIDTH = 360;
 const COPY = {
   store: { title: "A new version is out", line: "Update to get it. Your list stays just as it is.", go: "Update" },
   reload: { title: "A new version is out", line: "Reload to get it. Your list stays just as it is.", go: "Reload" },
+  // UNCLEANED: must go through aitextclean.com Copy Output before release
+  storeNamed: (version: string) => `Update to get version ${version}. Your list stays just as it is.`,
+  // UNCLEANED: must go through aitextclean.com Copy Output before release
+  required: { title: "Update required", line: "Update to keep using Dandelist. Your list stays just as it is.", go: "Update" },
+  // UNCLEANED: must go through aitextclean.com Copy Output before release
+  requiredNamed: (version: string) => `Update to version ${version} to keep using Dandelist. Your list stays just as it is.`,
 } as const;
+
+/** Settings' "Check for updates" row (components/home/settings-page.tsx) and the note under it after a check. */
+export const CHECK_COPY = {
+  // UNCLEANED: must go through aitextclean.com Copy Output before release
+  action: "Check for updates",
+  // UNCLEANED: must go through aitextclean.com Copy Output before release
+  checking: "Checking now",
+  // UNCLEANED: must go through aitextclean.com Copy Output before release
+  latest: "You have the latest version",
+  // UNCLEANED: must go through aitextclean.com Copy Output before release
+  failed: "Couldn't check right now",
+} as const;
+
+/** The note under Settings' row: nothing before a check, or when the check found an update (the prompt shows it). */
+export function checkNote(state: CheckResult | "checking" | null): string | null {
+  return state === "checking" ? CHECK_COPY.checking : state === "none" ? CHECK_COPY.latest : state === "failed" ? CHECK_COPY.failed : null;
+}
+
+/**
+ * The card's words for an offer. A store offer names its version when latest.json gives a valid one; a reload never
+ * does, since the web's version is a commit. A required update has its own title and no Later.
+ */
+export function copyFor(offer: Offer): { title: string; line: string; go: string; later: boolean } {
+  if (offer.kind === "reload") return { ...COPY.reload, later: true };
+  if (isRequired(offer)) return { ...COPY.required, line: offer.version ? COPY.requiredNamed(offer.version) : COPY.required.line, later: false };
+  return { ...COPY.store, line: offer.version ? COPY.storeNamed(offer.version) : COPY.store.line, later: true };
+}
 
 /**
  * Offers the newest version (lib/update-core.ts has the rules). Checks quietly at launch and on each return after 30
- * minutes away, and shows the prompt once the home is calm. Renders nothing in development and on a web build that
- * doesn't know its version.
+ * minutes away, and shows the prompt once the home is calm: never while a membership sheet is up, a purchase is under
+ * way or the Dandy is working on something (promptWaits). Settings' "Check for updates" hands it an offer at once.
+ * Renders nothing in development and on a web build that doesn't know its version.
  */
 export function UpdatePrompt() {
   return updater.running ? <Check running={updater.running} /> : null;
@@ -51,10 +87,12 @@ function Check({ running }: { running: Running }) {
   useEffect(() => {
     void fetchLatest(updater.source).then((latest) => dispatch({ type: "checked", visit, offer: offerFor(running, latest, updater.tried()) }));
   }, [visit, running]);
+  useEffect(() => onManualOffer((offer) => dispatch({ type: "manual", offer })), []);
 
+  const waits = promptWaits(useMembershipUI(), useTasks());
   const due = promptDue(state);
-  const settled = useSettled(due && pathname === HOME);
-  if (!due || !settled || !state.offer) return null;
+  const settled = useSettled(due && pathname === HOME && !waits);
+  if (!due || !settled || waits || !state.offer) return null;
   return <UpdateCard offer={state.offer} reduced={reduced} onAnswer={() => dispatch({ type: "answered" })} />;
 }
 
@@ -88,7 +126,9 @@ function typing(): boolean {
 /**
  * A small glass card over the receding page: a title, one line, the update and Later. The scrim fades in over
  * step.inMs and the card rises into place on spring.snap; both leave in step.outMs. Reduced motion: opacity only.
- * Later, a tap on the page around the card, Escape on the web and Android's back all close it for this visit.
+ * Later, a tap on the page around the card, Escape on the web and Android's back all close it for this visit. A
+ * required update has no Later and none of those close it; its button opens the link and the card stays, so it is
+ * still there when the person comes back.
  */
 function UpdateCard({ offer, reduced, onAnswer }: { offer: Offer; reduced: boolean; onAnswer(): void }) {
   const p = usePalette();
@@ -97,7 +137,7 @@ function UpdateCard({ offer, reduced, onAnswer }: { offer: Offer; reduced: boole
   const scrim = useRef(new Animated.Value(0)).current;
   const card = useRef(new Animated.Value(0)).current;
   const leaving = useRef(false);
-  const copy = COPY[offer.kind];
+  const copy = copyFor(offer);
 
   useEffect(() => {
     Animated.parallel([
@@ -109,14 +149,15 @@ function UpdateCard({ offer, reduced, onAnswer }: { offer: Offer; reduced: boole
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const close = () => {
-    if (leaving.current) return;
+    if (!copy.later || leaving.current) return;
     leaving.current = true;
     const out = (v: Animated.Value) => Animated.timing(v, { toValue: 0, duration: step.outMs, easing: ease.out, useNativeDriver: native });
     Animated.parallel([out(scrim), out(card)]).start(() => onAnswer());
   };
   const update = () => {
     if (leaving.current) return;
-    // A phone opens the link (and comes back to a closed card); the web reloads.
+    // A phone opens the link (and comes back to a closed card, or to the same card when the update is required); the
+    // web reloads.
     updater.go(offer);
     close();
   };
@@ -148,7 +189,7 @@ function UpdateCard({ offer, reduced, onAnswer }: { offer: Offer; reduced: boole
             <Text style={[type.callout, { color: p.ink2, textAlign: "center" }]}>{copy.line}</Text>
             <View style={{ marginTop: layout.stack.base, gap: space[4] }}>
               <PrimaryButton label={copy.go} onPress={update} />
-              <QuietButton label="Later" onPress={close} />
+              {copy.later ? <QuietButton label="Later" onPress={close} /> : null}
             </View>
           </Glass>
         </Animated.View>
