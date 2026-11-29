@@ -22,7 +22,7 @@ export function MemberCardView({membership,name,onOpen,onPortal,onYearly,compact
     {!compact?(["hunt","concierge","pick","retake"] as const).map(kind=><AllowanceMeterView key={kind} membership={m} kind={kind}/>):null}
     {web&&canSell(m)&&onOpen?<QuietButton label={copy.seeMembership} onPress={onOpen}/>:null}
     {web&&m.tier==="member"&&m.billing?.platform==="web"&&onPortal?<QuietButton label={copy.manage} onPress={onPortal}/>:null}
-    {yearlyAllowed&&web&&m.tier==="member"&&m.state==="active"&&m.billing?.plan==="monthly"&&m.available===true&&(onYearly||m.billing.platform==="web"&&onPortal)?<YearlyCardView onOpen={onYearly??onPortal!}/>:null}
+    {yearlyAllowed&&web&&m.tier==="member"&&m.state==="active"&&m.billing?.platform==="web"&&m.billing.plan==="monthly"&&m.available===true&&(onYearly||onPortal)?<YearlyCardView onOpen={onYearly??onPortal!}/>:null}
   </View>;
 }
 export function MemberCard({name}:{name?:string|null}){const ui=useMembershipUI();return ui.value?<View style={{width:"100%",maxWidth:Platform.OS==="web"?560/zoom():undefined,alignSelf:"center",gap:16}}><MemberCardView membership={ui.value} name={name} yearlyAllowed={!!ui.permits?.("S15",true)} onOpen={()=>void ui.open()} onPortal={()=>void ui.portal()} onYearly={()=>void ui.open("S15")}/><TrialTimelineEntry/></View>:null;}

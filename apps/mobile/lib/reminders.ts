@@ -118,7 +118,7 @@ export function planReminders(input: PlanInput): Planned[] {
   const out: Planned[] = [];
   const membership=input.membership,windows=new Set<number>();
   const pickExists=(at:Date)=>{
-    if(!membership)return false;
+    if(!membership||membership.available===false)return false;
     const end=membership.tier==="trial"?membership.billing?.trialEndsAt:membership.tier==="member"?membership.billing?.expiresAt:null;
     if(end&&at.getTime()>=Date.parse(end))return false;
     const a=membership.allowances.pick,reset=Date.parse(a.resetAt);

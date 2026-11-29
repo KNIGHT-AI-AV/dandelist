@@ -14,6 +14,8 @@ import { useWishes } from "../../lib/wishes";
 import { AgentDot, Eyebrow, Glass, IconButton, Photo, PrimaryButton, QuietButton, Shade } from "../lux";
 import { Presence } from "./presence";
 import { PickTeaser } from "../membership/inline-surfaces";
+import { useMembershipUI } from "../../lib/membership/ui";
+import { reminderWords } from "../../lib/membership/words";
 
 /** A request still waiting after this shows "Finding today's pick" in the Dandy's corner. */
 const SLOW_MS = 800;
@@ -247,6 +249,7 @@ function PickCard({ pick, noted, onOpen, onAdd, onSkip, onClose }: { pick: Today
  * "Yes" asks the phone (provisionally on iOS, so picks arrive quietly until they choose Keep); "Not now" waits a month.
  */
 function AskCard({ hold }: { hold: boolean }) {
+  const message=reminderWords(useMembershipUI().value);
   const p = usePalette();
   const { wishes } = useWishes();
   const { ask } = useReminderState();
@@ -270,8 +273,8 @@ function AskCard({ hold }: { hold: boolean }) {
     <Presence show={show}>
       <Glass style={{ borderRadius: radius.lg, borderCurve: "continuous", padding: layout.cardPad, gap: layout.stack.base }}>
         <View style={{ gap: layout.stack.tight }}>
-          <Text style={[type.title3, { color: p.ink }]}>Want a daily pick and the odd nudge?</Text>
-          <Text style={[type.callout, { color: p.ink2 }]}>One new find each morning, and once in a while a reminder to add what you've spotted. You can change both in Settings.</Text>
+          <Text style={[type.title3, { color: p.ink }]}>{message.title}</Text>
+          <Text style={[type.callout, { color: p.ink2 }]}>{message.body}</Text>
         </View>
         <View style={{ gap: space[4] }}>
           <PrimaryButton label="Yes" busy={busy} onPress={() => void yes()} />

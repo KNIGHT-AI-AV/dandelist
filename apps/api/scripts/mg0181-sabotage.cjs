@@ -35,7 +35,11 @@ mobile('S15-price','apps/mobile/components/membership/inline-surfaces.tsx','acce
 mobile('S16-native','apps/mobile/components/membership/inline-surfaces.tsx','web&&onManage&&Platform.OS==="web"?','onManage?',surface,'MG181 S16 billing banner');
 mobile('reminders-free','apps/mobile/lib/reminders.ts','if(windows.has(window))return false;','if(false&&windows.has(window))return false;','lib/reminders.test.ts','MG181 free reminders');
 mobile('reminders-empty','apps/mobile/lib/reminders.ts','if(at.getTime()<reset&&a.left===0)return false;','if(false&&at.getTime()<reset&&a.left===0)return false;','lib/reminders.test.ts','MG181 free reminders never');
-mobile('reminders-null','apps/mobile/lib/reminders.ts','if(!membership)return false;','if(!membership)return true;','lib/reminders.test.ts','MG181 a missing membership');
+mobile('reminders-null','apps/mobile/lib/reminders.ts','if(!membership||membership.available===false)return false;','if(!membership)return true; if(membership.available===false)return false;','lib/reminders.test.ts','MG181 a missing membership');
+mobile('reminders-available','apps/mobile/lib/reminders.ts','if(!membership||membership.available===false)return false;','if(!membership)return false;','lib/reminders.test.ts','MG181 unavailable research');
+mobile('reminders-copy','apps/mobile/lib/membership/words.ts','m?.tier==="free"?','false?','lib/membership/remaining-wiring.test.ts','MG181 free notification permission');
+mobile('S15-billing',gate,'||m.billing?.platform!=="web"','',provider,'MG181 S15 .*billing cannot lead');
+mobile('S15-billing-card','apps/mobile/components/membership/member-card.tsx','m.billing?.platform==="web"&&m.billing.plan','true&&m.billing?.plan',surface,'MG181 web Settings keeps');
 mobile('reminders-expiry','apps/mobile/lib/reminders.ts','if(end&&at.getTime()>=Date.parse(end))return false;','if(false&&end&&at.getTime()>=Date.parse(end))return false;','lib/reminders.test.ts','MG181 .*verified access exists');
 mobile('S4-compact',ui,'surface==="S4"&&seenLimit.current','false&&seenLimit.current',provider,'MG181 concierge limit');
 mobile('S4-free-close','apps/mobile/components/membership/limit-sheet.tsx','ui.dismiss();pending.free();','pending.free();',surface,'MG181 keeping a compact conversation');
