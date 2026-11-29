@@ -66,7 +66,8 @@ it.each(["404","offline"])("R3-2 flag off foreground waits for %s then replaces 
 });
 it.each(["free","trial","member"] as const)("R3-2 %s foreground with unchanged fields replaces exactly once after valid 200",async tier=>{
   const value=membership(tier);await start(value);await emit("background");expect(h.replace).not.toHaveBeenCalled();
-  let resolve!:(r:Response)=>void;h.api.mockImplementationOnce(()=>new Promise<Response>(r=>{resolve=r;}));
+  vi.setSystemTime(new Date("2026-11-29T12:00:00Z"));
+  let resolve!:(r:Response)=>void;h.api.mockImplementation((path:string)=>path.endsWith("events")?Promise.resolve(new Response(null,{status:204})):new Promise<Response>(r=>{resolve=r;}));
   await emit("active");expect(h.replace).not.toHaveBeenCalled();
   await act(async()=>{resolve(Response.json(value));});expect(h.replace).toHaveBeenCalledOnce();
   expect(h.replace.mock.calls[0]![0]).toEqual(planReminders({...inputs(),membership:value}));

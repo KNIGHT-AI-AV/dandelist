@@ -10,6 +10,7 @@ add("R3-3-past-priority","apps/mobile/components/membership/inline-surfaces.tsx"
 add("R3-3-image-failure","apps/mobile/components/membership/inline-surfaces.tsx",'photo&&photo!==failedPhoto?','photo?',"components/membership/surfaces.test.tsx","R3-3 failed teaser");
 add("R3-3-shared-photo","apps/mobile/components/lux.tsx",'const p = usePalette();','/* unwanted shared photo side effect */ const p = usePalette();',"lib/membership/photos.test.ts","R3-3 the shared Photo");
 add("R3-4-user-wait","apps/mobile/lib/membership/provider.tsx",'await membership.fresh(true)','await membership.fresh()',"lib/membership/provider.test.tsx","R3-4 a member mark");
+add("R3-1-unknown-action","apps/mobile/lib/membership/state.ts",'||this.snapshot.status==="unknown"','',"lib/membership/state.test.ts","R3-1 only a server 404");
 const chosen=plants.filter(p=>!process.argv[3]||new RegExp(process.argv[3]).test(p.name));if(!chosen.length)throw Error('No plants');
 const originals=new Map(chosen.map(p=>[p.file,fs.readFileSync(path.join(root,p.file))])),results=[];
 function run(p,suffix){const r=spawnSync(process.execPath,[path.join(root,'node_modules/vitest/vitest.mjs'),'run',p.test,'-t',p.selector,'--maxWorkers=1','--minWorkers=1','--cache=false'],{cwd:path.join(root,'apps',p.app),encoding:'utf8',env:{...process.env,NO_COLOR:'1'}});const output=(r.stdout||'')+(r.stderr||'');fs.writeFileSync(path.join(logs,`${p.name}-${suffix}.log`),output);return {status:r.status,nonempty:/[1-9]\d* passed/.test(output),assertion:/AssertionError/.test(output)};}

@@ -81,7 +81,7 @@ export class MembershipState {
       finally{stop();}
       return owner===this.owner&&this.snapshot.status==="valid"?this.snapshot.value:null;
     }
-    if(this.snapshot.status==="off"||this.snapshot.revalidating)return null;
+    if(this.snapshot.status==="off"||this.snapshot.status==="unknown"||this.snapshot.revalidating)return null;
     const now=Date.now();
     if(now-this.snapshot.checkedAt>=30000){
       if(now-this.actionRefreshAt<30000)return null;
