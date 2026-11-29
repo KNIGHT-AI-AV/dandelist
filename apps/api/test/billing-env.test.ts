@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { readEnv } from "../src/env";
+import { configureBilling } from "../src/billing/configure";
 const fixture = { DATABASE_URL: "postgres://fixture.invalid/local-only", JWT_SECRET: "fixture-secret-at-least-32-characters", CODE_PEPPER: "fixture-pepper-at-least-16-characters", RESEND_API_KEY: "fixture-never-sent" };
 it("billing transport remains absent by default, including production", () => {
   expect(readEnv(fixture).BILLING_SANDBOX_ENABLED).toBe(false);
@@ -11,4 +12,38 @@ it.each(["1", "true", "on", "yes"])("production refuses sandbox opt-in before op
 it("only explicit development opt-in mounts the sandbox transport", () => {
   expect(readEnv({ ...fixture, BILLING_SANDBOX_ENABLED: "1" }).BILLING_SANDBOX_ENABLED).toBe(true);
   expect(readEnv({ ...fixture, BILLING_SANDBOX_ENABLED: "0" }).BILLING_SANDBOX_ENABLED).toBe(false);
+});
+const stripe = { STRIPE_SECRET_KEY: "rk_test_synthetic", STRIPE_WEBHOOK_SECRET: "whsec_synthetic", STRIPE_MONTHLY_PRICE_ID: "price_month", STRIPE_YEARLY_PRICE_ID: "price_year", BILLING_WEB_ORIGIN: "https://web.fixture.invalid" };
+it.each(Object.keys(stripe))("membership production fails closed without %s", key => {
+  const source: Record<string, string | undefined> = { ...fixture, ...stripe, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1" }; delete source[key];
+  expect(() => readEnv(source)).toThrow("Stripe settings required");
+});
+it("membership production starts with complete Stripe settings and no store settings", () => {
+  const env = readEnv({ ...fixture, ...stripe, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1" });
+  expect(env.ENTITLEMENTS_ENABLED).toBe(true);
+  const configured = configureBilling(env, { query: async () => { throw Error("startup DB forbidden"); }, exec: async () => {} }, { sendCode: async () => {} });
+  expect(configured.billing?.stripe).toBeDefined(); expect(configured.billing?.apple).toBe(false); expect(configured.billing?.google).toBe(false);
+});
+it("flag off requires no billing settings and constructs no providers even with stale invalid settings", () => {
+  const env = readEnv({ ...fixture, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "0", BILLING_WEB_ORIGIN: "not-a-url", STRIPE_SECRET_KEY: "not-a-key", BILLING_GOOGLE_SERVICE_ACCOUNT_JSON: "not-json" });
+  expect(configureBilling(env, {} as never, {} as never)).toEqual({});
+});
+it.each([
+  { STRIPE_SECRET_KEY: "sk_test_synthetic" }, { BILLING_WEB_ORIGIN: "http://web.fixture.invalid" },
+  { BILLING_WEB_ORIGIN: "https://web.fixture.invalid/path" }, { BILLING_WEB_ORIGIN: "https://name:password@web.fixture.invalid" },
+  { STRIPE_YEARLY_PRICE_ID: "price_month" }, { STRIPE_WEBHOOK_SECRET: "invalid" }, { BILLING_INTERNAL_TOKEN: "short" },
+])("production refuses invalid billing configuration: %j", patch => {
+  expect(() => readEnv({ ...fixture, ...stripe, ...patch, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1" })).toThrow();
+});
+it.each([
+  { BILLING_APPLE_BUNDLE_ID: "com.knightaiav.dandelist" },
+  { BILLING_APPLE_BUNDLE_ID: "com.knightaiav.dandelist", BILLING_APPLE_ENVIRONMENT: "Sandbox" },
+  { BILLING_APPLE_BUNDLE_ID: "com.knightaiav.dandelist", BILLING_APPLE_ENVIRONMENT: "Production" },
+  { BILLING_GOOGLE_PACKAGE_NAME: "com.knightaiav.dandelist" },
+])("production refuses partial or sandbox store configuration: %j", patch => {
+  expect(() => readEnv({ ...fixture, ...stripe, ...patch, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1" })).toThrow();
+});
+it("Apple production configuration builds the offline verifier without store credentials", () => {
+  const env = readEnv({ ...fixture, ...stripe, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1", BILLING_APPLE_BUNDLE_ID: "com.knightaiav.dandelist", BILLING_APPLE_ENVIRONMENT: "Production", BILLING_APPLE_APP_ID: "123456789" });
+  const configured = configureBilling(env, {} as never, {} as never); expect(configured.billing?.apple).toBe(true);
 });
