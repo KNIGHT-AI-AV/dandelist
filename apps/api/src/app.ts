@@ -149,7 +149,7 @@ export function createApp(deps: AppDeps) {
     // The account goes, and in the same statement its help reports' private copies are queued for deletion: none can be
     // missed, and any that can't be deleted now are retried by sweepHelp (review of #140).
     const queued = await db.query<{ id: string }>(
-      "with gone as (delete from users where id = $1 returning id) insert into help_deletions (id) select r.id from help_reports r join gone on r.user_id = gone.id on conflict (id) do nothing returning id",
+      "with gone as (delete from users where id = $1 returning id, email), codes as (delete from email_codes where email in (select email from gone)) insert into help_deletions (id) select r.id from help_reports r join gone on r.user_id = gone.id on conflict (id) do nothing returning id",
       [c.get("userId")],
     );
     // Their profile photo goes too. Avatar keys belong to one person, and the store deletes nothing else.

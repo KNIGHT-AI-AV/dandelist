@@ -1,5 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { migrate, type Db } from "../src/db";
 import { assertBudget, recordSpend, SpendLimitError } from "../src/spend";
@@ -170,6 +170,28 @@ describe("email-code sign-in", () => {
     expect(del.status).toBe(204);
     expect((await get("/me", s.accessToken)).status).toBe(401);
     expect((await db.query("select count(*) as n from sessions")).rows[0]).toEqual({ n: 0 });
+  });
+
+  it("MG0197 deletion clears account email codes and deidentifies spend holds without touching other accounts", async () => {
+    const s = await signIn();
+    await post("/auth/email/start", { email: s.user.email });
+    await post("/auth/email/start", { email: "other@example.com" });
+    await db.query("insert into spend_reservations(id,pool,user_id,usd,mine_usd,expires_at) values(gen_random_uuid(),'claude',$1,0.05,0.05,now()+interval '1 hour')", [s.user.id]);
+    expect((await app.request("/me", { method: "DELETE", headers: { Authorization: `Bearer ${s.accessToken}` } })).status).toBe(204);
+    expect((await db.query("select email from email_codes order by email")).rows).toEqual([{ email: "other@example.com" }]);
+    expect((await db.query("select user_id,usd from spend_reservations")).rows).toEqual([{ user_id: null, usd: "0.050000" }]);
+    expect((await db.query("select id from users where id=$1", [s.user.id])).rows).toEqual([]);
+  });
+
+  it("MG0197 email-code cleanup and account deletion roll back together", async () => {
+    const s = await signIn();
+    await db.exec("create function reject_code_delete() returns trigger language plpgsql as $$ begin raise exception 'synthetic cleanup failure'; end $$; create trigger reject_code_delete before delete on email_codes for each row execute function reject_code_delete()");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await app.request("/me", { method: "DELETE", headers: { Authorization: `Bearer ${s.accessToken}` } })).status).toBe(500);
+      expect((await get("/me", s.accessToken)).status).toBe(200);
+      expect((await db.query("select email from email_codes")).rows).toEqual([{ email: s.user.email }]);
+    } finally { log.mockRestore(); }
   });
 
   it("rejects requests without a token", async () => {
