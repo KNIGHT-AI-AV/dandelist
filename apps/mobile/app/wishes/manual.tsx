@@ -1,6 +1,6 @@
 import type { Period } from "@dandelist/cost";
 import { router,useLocalSearchParams } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect,useRef,useState } from "react";
 import { Text, View, useWindowDimensions, type TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Field, FieldError, KeyboardDock, KeyboardScroll, MoneyField, dockRoom } from "../../components/inputs";
@@ -11,6 +11,8 @@ import { layout, space, usePalette, useType } from "../../lib/theme";
 import { MAIN } from "../../lib/landmark";
 import { useWishes, type WishKind, type WishTier } from "../../lib/wishes";
 import { Atmosphere } from "../../components/atmosphere";
+import { useMembershipUI } from "../../lib/membership/ui";
+import { keptWishName } from "../../lib/membership/continuation";
 
 const KINDS: { value: WishKind; label: string }[] = [
   { value: "buy", label: "Get" },
@@ -39,13 +41,15 @@ const NAME_MISSING = "Give the wish a name.";
 
 export default function ManualWish() {
   const params=useLocalSearchParams<{name?:string}>();
+  const membership=useMembershipUI(),handed=useRef(false);
   const { add } = useWishes();
   const p = usePalette();
   const t = useType();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const gutter = layout.gutter(width);
-  const [name, setName] = useState(typeof params.name==="string"?params.name.slice(0,300):"");
+  const [name, setName] = useState("");
+  useEffect(()=>{if(!membership.value||handed.current)return;handed.current=true;const kept=keptWishName(!!membership.value,params.name,name);if(kept!==null)setName(kept);},[membership.value,params.name]);
   const [kind, setKind] = useState<WishKind>("buy");
   const [tier, setTier] = useState<WishTier>("nice");
   const [upfrontCents, setUpfrontCents] = useState<number | null>(null);

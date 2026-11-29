@@ -5,6 +5,8 @@ let handoff:{owner:string;request:HuntInput}|null=null;
 export function handoffWish(owner:string,request:HuntInput){handoff={owner,request};}
 export function takeWish(owner:string){const value=handoff;handoff=null;return value?.owner===owner?value.request:null;}
 const KEY="dandelist.membership.continuation";
+/** The manual free path inherits the same 200 gate and never replaces words already being typed. */
+export const keptWishName=(ready:boolean,name:unknown,typed:string)=>ready&&typeof name==="string"&&!typed?name.slice(0,300):null;
 /** Tab-local, owner-scoped and short lived. No membership authority or billing data is persisted. */
 export function keepContinuation(owner:string,intent:Continuation){try{sessionStorage.setItem(KEY,JSON.stringify({owner,intent,until:Date.now()+30*60_000}));}catch{/* Same-page trial still resumes in memory. */}}
 export function takeContinuation(owner:string):Continuation|null{

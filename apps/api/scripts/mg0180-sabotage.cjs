@@ -50,6 +50,7 @@ mobile('not-now',frame,'label={copy.notNow}','label={copy.close}',surfaceTests,'
 mobile('free-path',frame,'{copy.freePath}','{null}',surfaceTests,'G6 rendered');
 mobile('no-toggle','apps/mobile/components/membership/plan-cards.tsx','return <View accessibilityRole="radiogroup"','return <View accessibilityRole="switch"',surfaceTests,'G6 rendered');
 mobile('limit-free','apps/mobile/components/membership/limit-sheet.tsx','label={copy.saveFree}','label={copy.notNow}',surfaceTests,'S4 keeps');
+mobile('free-prefill','apps/mobile/lib/membership/continuation.ts','=>ready&&typeof name','=>typeof name','lib/membership/continuation.test.ts','manual free path stays unchanged');
 mobile('limit-reset','apps/mobile/components/membership/limit-sheet.tsx','date:localDate(date)','date:""',surfaceTests,'S4 keeps');
 mobile('limit-resume',ui,'action.resume();return;','return;',providerTests,'S4 resumes once');
 mobile('S17-close','apps/mobile/components/membership/member-welcome.tsx','<Frame welcome onClose={onClose}>','<Frame welcome onClose={onContinue}>',surfaceTests,'S17 close and Not now');
