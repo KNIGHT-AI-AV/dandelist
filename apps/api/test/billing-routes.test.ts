@@ -75,6 +75,11 @@ it("native-only billing omits web checkout, portal and trial and admits a config
   for(const platform of ["web","android"]) expect((await call("POST","/me/billing/trial",a.token,{platform})).status).toBe(404);
   expect((await db.query("select * from entitlements")).rows).toHaveLength(0);
   app = configure(true);
+  for(const browserHeader of [{Origin:"http://localhost:8081"},{"Sec-Fetch-Mode":"same-origin"}] as Record<string,string>[]){
+    const denied=await app.request("/me/billing/trial",{method:"POST",headers:{...browserHeader,Authorization:`Bearer ${a.token}`,"Content-Type":"application/json"},body:JSON.stringify({platform:"android"})});
+    expect(denied.status).toBe(404);
+  }
+  expect((await db.query("select * from entitlements")).rows).toHaveLength(0);
   const allowed = await call("POST","/me/billing/trial",a.token,{platform:"android"});
   expect(allowed.status).toBe(200);
   expect(await allowed.json()).toMatchObject({access:{state:"trialing"}});

@@ -7,6 +7,7 @@ import { bindMembershipAdmission } from "./membership-lifecycle";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { SURFACES, eligibleSurfaces, recordUpsell, scheduleSnapshot } from "./membership-schedule";
+import { isBrowserRequest } from "./billing/browser-request";
 
 export interface MembershipDeps extends AuthDeps {entitlementsEnabled?:boolean; nativeOnlyBilling?:boolean; available?:()=>boolean}
 export const membershipService=(deps:{db:AuthDeps["db"];entitlementsEnabled?:boolean;judge?:{email:string}})=>new EntitlementService(deps.db,{enabled:deps.entitlementsEnabled===true,judge:deps.judge});
@@ -71,7 +72,7 @@ export function membershipRoutes(deps:MembershipDeps){
       : [];
     const surfaces=eligibleSurfaces(snapshot,deps.now().getTime(),available);
     // Already-open web clients read the original surfaces array. Keep their account notices.
-    const legacyWeb=deps.nativeOnlyBilling && deps.webOrigins?.includes(c.req.header("Origin") ?? "");
+    const legacyWeb=deps.nativeOnlyBilling && isBrowserRequest(c.req.raw.headers);
     return c.json({...allowance,available,...(deps.nativeOnlyBilling ? {webCheckoutAvailable:false} : {}),billing:{platform:e.platform,plan:e.product===PRODUCTS.monthly?"monthly":e.product===PRODUCTS.annual?"yearly":null,
       expiresAt:e.expires_at?new Date(e.expires_at).toISOString():null,trialEndsAt:e.trial_ends_at?new Date(e.trial_ends_at).toISOString():null,
       cancelAtPeriodEnd:e.cancel_at_period_end,...(recoveryPlatforms.length?{recoveryPlatforms}:{})},
