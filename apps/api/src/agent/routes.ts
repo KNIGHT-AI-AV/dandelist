@@ -1,6 +1,6 @@
 import { inferenceFor, inferenceReady, inferenceAvailable, INFERENCE_UNAVAILABLE, VOICE_UNAVAILABLE, type InferenceSetup } from "../inference";
 import { reservedFetch } from "../spend";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Alive } from "../alive";
 import { MetaApiError, TRANSCRIBE_MODEL } from "@dandelist/meta";
 import { Hono } from "hono";
@@ -22,9 +22,9 @@ import { personaSchema, voiceLine } from "./persona";
 import { moneyPhoto, photoMedia, pricelessPhoto } from "./worth";
 import { stoppable } from "../sse";
 import { notesFor, withNotes } from "../notes";
-import { admitMembership,requireResearchLeft,validateCachedMembership } from "../membership";
+import { admitMembership, membershipFingerprint, membershipService, requireResearchLeft, validateCachedMembership } from "../membership";
 import { MembershipError } from "../membership-errors";
-import { retainMembershipWork } from "../membership-lifecycle";
+import { bindMembershipAdmission, retainMembershipWork } from "../membership-lifecycle";
 
 export const RUNS_PER_USER_PER_DAY = 40;
 /** Every judge shares one account, so it gets more runs; its share of the daily spend cap still bounds it. */
@@ -100,6 +100,9 @@ const resultOf = (r: HuntResult) => ({ options: r.options, explanation: r.explan
 /** How long a money run looks for its photo before it ends without one. */
 const MONEY_PHOTO_MS = 20_000;
 const PRICELESS_PHOTO_MS = 40_000;
+// A hunt and optional photo get at most 100 s of provider work, plus time for the final DB write.
+const RUN_STALE_MS = HUNT_STOP_MS + PRICELESS_PHOTO_MS + 20_000;
+const RUN_TIMEOUT = "That took too long. Try again.";
 
 type RunRow = {
   id: string;
@@ -271,55 +274,71 @@ export function agentRoutes(deps: AgentDeps) {
     const mayPriceProduct = !draft || (draft.kind === "buy" && (price || !unpriced(draft)));
     const key = mayPriceProduct ? hash([...fingerprint, "current-product-offer-v2"]) : oldKey;
 
-    // A typed wish has no kind until it is read. Reuse old non-product results without model work.
-    const cached = await db.query<RunRow>(
-      `select ${RUN_COLUMNS} from agent_runs where user_id = $1 and status = 'done' and created_at > $3
-       and (cache_key = $2 or (cache_key = $4 and
-         (draft->>'kind' in ('own', 'do', 'visit') or (not $5 and draft->>'worth' in ('money', 'priceless')))))
-       order by created_at desc limit 1`,
-      [userId, key, new Date(now.getTime() - CACHE_MS).toISOString(), draft ? null : oldKey, price === true],
-    );
-    if (cached.rows[0]) {
-      await validateCachedMembership(deps,c,"hunt",body.data);
-      return c.json({ run: { ...toRun(cached.rows[0]), cached: true } });
-    }
+    const fingerprintForMembership = membershipFingerprint("hunt", body.data);
+    // Active work has a narrower identity than a finished price cache: the model sees the whole request.
+    const reuseArgs = [userId, key, draft ? null : oldKey, price === true, new Date(now.getTime() - CACHE_MS).toISOString(),
+      fingerprintForMembership, new Date(now.getTime() - RUN_STALE_MS).toISOString()];
+    const findReuse = async () => (await db.query<RunRow>(`select ${RUN_COLUMNS} from agent_reusable_run($1,$2,$3,$4,$5,$6,$7)`, reuseArgs)).rows[0];
+    const reuse = async (row: RunRow) => {
+      const running = row.status === "running";
+      await validateCachedMembership(deps, c, "hunt", body.data, running);
+      return running ? c.json({ run: toRun(row) }, 202) : c.json({ run: { ...toRun(row), cached: true } });
+    };
+    const existing = await findReuse();
+    if (existing) return reuse(existing);
 
-    try {
-      await admitMembership(deps,c,"hunt",body.data);
-      await inferenceReady(deps, userId, USER_DAILY_USD);
-    } catch (e) {
-      if(e instanceof MembershipError)return e.getResponse();
-      return c.json({ error: friendly(e) }, 429);
+    const explicitKey = deps.entitlementsEnabled ? c.req.header("Idempotency-Key") : undefined;
+    if (explicitKey !== undefined && !/^[a-zA-Z0-9_-]{8,100}$/.test(explicitKey)) return new MembershipError("invalid").getResponse();
+    const allowance = deps.entitlementsEnabled ? await membershipService(deps).allowance(userId) : undefined;
+    const overQuota = allowance?.allowances.hunt.left === 0;
+    let refusal: { error: unknown } | undefined;
+    if (overQuota) {
+      refusal = { error: new MembershipError(allowance.tier === "free" ? "allowance_free" : "allowance_member", allowance.allowances.hunt.resetAt) };
+    } else {
+      try { await inferenceReady(deps, userId, USER_DAILY_USD); }
+      catch (e) { refusal = { error: e }; }
     }
-
     // The person's own notes join the calls that plan for them: the reading, the questions and the research (notes.ts).
-    const notes = await notesFor(db, userId);
-
-    // Count and insert in one statement. Parallel requests can still overshoot by a few; the per-person spend cap
-    // above bounds what that costs.
-    const since = new Date(now.getTime() - CACHE_MS).toISOString();
-    const runCap = (await isJudge(db, userId, deps.judge)) ? RUNS_PER_JUDGE_PER_DAY : RUNS_PER_USER_PER_DAY;
-    const { rows } = await db.query<RunRow>(
-      `insert into agent_runs (user_id, cache_key, draft, answers, created_at, updated_at)
-       select $1, $2, $3::jsonb, $4::jsonb, $5, $5
-       where (select count(*) from agent_runs where user_id = $1 and created_at > $6) < $7
-       returning ${RUN_COLUMNS}`,
-      [userId, key, JSON.stringify(draft ?? pendingDraft(text!)), JSON.stringify(answers), now.toISOString(), since, runCap],
+    const notes = refusal ? "" : await notesFor(db, userId);
+    // The claim still checks for a winner if a parallel run used the last headroom. A refused request never
+    // inserts a run, and any admission needed to validate its explicit key is released in the same transaction.
+    const runCap = refusal ? null : (await isJudge(db, userId, deps.judge)) ? RUNS_PER_JUDGE_PER_DAY : RUNS_PER_USER_PER_DAY;
+    const request = explicitKey ?? (deps.entitlementsEnabled && (!refusal || overQuota) ? randomUUID() : null);
+    const token = request === null ? null : randomUUID();
+    const { rows: [claim] } = await db.query<{ outcome: string; run: RunRow | null }>(
+      "select outcome, run from agent_claim_run($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
+      [...reuseArgs, deps.now().toISOString(), JSON.stringify(draft ?? pendingDraft(text!)), JSON.stringify(answers), runCap,
+        request, request === null ? null : fingerprintForMembership, token],
     );
-    if (!rows[0]) return c.json({ error: `You can research up to ${runCap} wishes a day.` }, 429);
-    const run = rows[0]!;
+    if (claim?.outcome === "reuse" && claim.run) return reuse(claim.run);
+    if (claim?.outcome === "not_ready" && refusal) {
+      if (refusal.error instanceof MembershipError) return refusal.error.getResponse();
+      return c.json({ error: friendly(refusal.error) }, 429);
+    }
+    if (claim?.outcome === "daily_limit") return c.json({ error: `You can research up to ${runCap} wishes a day.` }, 429);
+    if (claim?.outcome === "conflict" || claim?.outcome === "duplicate") return new MembershipError(claim.outcome).getResponse();
+    if (claim?.outcome === "allowance_free" || claim?.outcome === "allowance_member") {
+      const { allowances } = await membershipService(deps).allowance(userId);
+      return new MembershipError(claim.outcome, allowances.hunt.resetAt).getResponse();
+    }
+    if (claim?.outcome !== "claimed" || !claim.run) throw new Error("Research claim unavailable");
+    const run = claim.run;
+    if (request !== null && token !== null) bindMembershipAdmission(db, { userId, request, token, owned: true });
 
     const touch = () => deps.now().toISOString();
     const addCost = async (usd: number) => void (await db.query("update agent_runs set cost_usd = cost_usd + $1 where id = $2", [usd.toFixed(6), run.id]));
     const onStep = async (step: Step) =>
-      void (await db.query("update agent_runs set steps = steps || $1::jsonb, updated_at = $2 where id = $3", [JSON.stringify([step]), touch(), run.id]));
+      void (await db.query("update agent_runs set steps = steps || $1::jsonb, updated_at = $2 where id = $3 and status = 'running'", [JSON.stringify([step]), touch(), run.id]));
     // The agent keeps working after this response; the app polls GET /agent/runs/:id for its trail. The fast card
     // lands in the run's result while it still runs (provisional: true), and the run ends with its best by 60 s.
     const startedAt = Date.now();
     const stop = new AbortController();
+    const elapsed = deps.now().getTime() - new Date(run.created_at).getTime();
+    const remaining = HUNT_STOP_MS + PRICELESS_PHOTO_MS - Math.max(0, elapsed);
+    const deadline = remaining > 0 ? AbortSignal.timeout(remaining) : AbortSignal.abort();
     const shopping = shoppingFor(userId, draft?.region ?? "US", draft?.currency ?? "USD", addCost);
     const fast: { result: ReturnType<typeof resultOf> | null } = { result: null };
-    const hunt = huntWish(withNotes(metaFor(userId, "research", addCost, stop.signal), notes), {
+    const hunt = huntWish(withNotes(metaFor(userId, "research", addCost, AbortSignal.any([stop.signal, deadline])), notes), {
       text,
       draft,
       answers,
@@ -333,7 +352,7 @@ export function agentRoutes(deps: AgentDeps) {
       archive,
       contributor: userId,
       voice: voiceLine(body.data.persona),
-      onDraft: async (d) => void (await db.query("update agent_runs set draft = $1::jsonb, updated_at = $2 where id = $3", [JSON.stringify(d), touch(), run.id])),
+      onDraft: async (d) => void (await db.query("update agent_runs set draft = $1::jsonb, updated_at = $2 where id = $3 and status = 'running'", [JSON.stringify(d), touch(), run.id])),
       onProvisional: async (r) => {
         fast.result = resultOf(r);
         await db.query("update agent_runs set result = $1::jsonb, updated_at = $2 where id = $3 and status = 'running'", [JSON.stringify(fast.result), touch(), run.id]);
@@ -345,15 +364,16 @@ export function agentRoutes(deps: AgentDeps) {
       .then(async (outcome) => {
         clearTimeout(timer);
         stop.abort(); // anything still running stops spending
-        const done = (result: unknown) => db.query("update agent_runs set status = 'done', result = $1::jsonb, updated_at = $2 where id = $3", [JSON.stringify(result), touch(), run.id]);
+        const done = (result: unknown) => db.query("update agent_runs set status = 'done', result = $1::jsonb, updated_at = $2 where id = $3 and status = 'running'", [JSON.stringify(result), touch(), run.id]);
         const hunted = outcome !== "late" && "r" in outcome ? outcome.r : null;
         if (hunted?.worth) {
           // The amount is the person's to pick, so the card shows at once while the run looks for a checked photo:
           // money's gold bars, or a priceless wish's own (owner, 2026-10-30: "own the moon" needs "a great image").
           const result = resultOf(hunted);
+          if (deadline.aborted) return done(result);
           await db.query("update agent_runs set result = $1::jsonb, updated_at = $2 where id = $3 and status = 'running'", [JSON.stringify({ ...result, provisional: true }), touch(), run.id]);
           const shot = new AbortController();
-          const looking = metaFor(userId, "research", addCost, shot.signal);
+          const looking = metaFor(userId, "research", addCost, AbortSignal.any([shot.signal, deadline]));
           const fetcher = deps.webFetch ?? publicFetch;
           const photo = await (hunted.worth.worth === "money" ? moneyPhoto(looking, { fetcher, archive, by: Date.now() + MONEY_PHOTO_MS }) : pricelessPhoto(looking, hunted.draft, { fetcher, by: Date.now() + PRICELESS_PHOTO_MS }))
             .catch(() => null)
@@ -365,7 +385,7 @@ export function agentRoutes(deps: AgentDeps) {
         if (fast.result) return done({ ...fast.result, provisional: false });
         const e: unknown = outcome === "late" ? null : "e" in outcome ? outcome.e : null;
         if (e) console.error("research failed", run.id, e instanceof MetaApiError ? `${e.status} ${e.body.slice(0, 200)}` : e);
-        return db.query("update agent_runs set status = 'error', error = $1, updated_at = $2 where id = $3", [e ? friendly(e) : "That took too long. Try again.", touch(), run.id]);
+        return db.query("update agent_runs set status = 'error', error = $1, updated_at = $2 where id = $3 and status = 'running'", [e ? friendly(e) : RUN_TIMEOUT, touch(), run.id]);
       })
       .catch((e) => console.error("could not record research outcome", run.id, e)));
     // The hunt goes on with the phone gone: the instance stays awake until it's recorded (alive.ts).
@@ -377,9 +397,22 @@ export function agentRoutes(deps: AgentDeps) {
   app.get("/runs/:id", async (c) => {
     const id = z.string().uuid().safeParse(c.req.param("id"));
     if (!id.success) return c.json({ error: "That research wasn't found." }, 404);
-    const { rows } = await db.query<RunRow>(`select ${RUN_COLUMNS} from agent_runs where id = $1 and user_id = $2`, [id.data, c.get("userId")]);
-    if (!rows[0]) return c.json({ error: "That research wasn't found." }, 404);
-    return c.json({ run: toRun(rows[0]) });
+    const args = [id.data, c.get("userId")];
+    const read = async () => (await db.query<RunRow>(`select ${RUN_COLUMNS} from agent_runs where id = $1 and user_id = $2`, args)).rows[0];
+    let row = await read();
+    const now = deps.now();
+    const cutoff = new Date(now.getTime() - RUN_STALE_MS);
+    if (row?.status === "running" && new Date(row.created_at) <= cutoff) {
+      const { rows: [expired] } = await db.query<RunRow>(
+        `update agent_runs set status = 'error', error = $4, result = null, updated_at = $5
+         where id = $1 and user_id = $2 and status = 'running' and created_at <= $3 returning ${RUN_COLUMNS}`,
+        [...args, cutoff.toISOString(), RUN_TIMEOUT, now.toISOString()],
+      );
+      // A final result may beat this poll to the row. Read the winner, or 404 if it was removed.
+      row = expired ?? await read();
+    }
+    if (!row) return c.json({ error: "That research wasn't found." }, 404);
+    return c.json({ run: toRun(row) });
   });
 
   return app;

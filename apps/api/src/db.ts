@@ -54,8 +54,9 @@ export async function migrate(db: Db, dir = SQL_DIR): Promise<string[]> {
   for (const f of files) {
     if (done.has(f)) continue;
     await db.exec(await readFile(join(dir, f), "utf8"));
-    await db.query("insert into schema_migrations (id) values ($1)", [f]);
-    applied.push(f);
+    // Replayable migrations may finish on two instances before either records the filename.
+    const { rows } = await db.query("insert into schema_migrations (id) values ($1) on conflict do nothing returning id", [f]);
+    if (rows.length) applied.push(f);
   }
   return applied;
 }

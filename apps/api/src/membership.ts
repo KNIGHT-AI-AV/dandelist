@@ -42,12 +42,13 @@ export async function admitMembership(deps:MembershipDeps,c:Context<{Variables:A
   throw new Error("Admission unavailable");
 }
 /** Validate a reused key even on a cache hit, without charging the cached result. */
-export async function validateCachedMembership(deps:MembershipDeps,c:Context<{Variables:AuthVars}>,kind:AllowanceKind,body:unknown){
+export async function validateCachedMembership(deps:MembershipDeps,c:Context<{Variables:AuthVars}>,kind:AllowanceKind,body:unknown,rejectDuplicate=false){
   if(!deps.entitlementsEnabled)return;
   const request=c.req.header("Idempotency-Key");if(!request)return;
   if(!/^[a-zA-Z0-9_-]{8,100}$/.test(request))throw new MembershipError("invalid");
   const result=await membershipService(deps).cache(c.get("userId"),kind,request,membershipFingerprint(kind,body));
   if(result==="conflict")throw new MembershipError("conflict");
+  if(result==="duplicate"&&rejectDuplicate)throw new MembershipError("duplicate");
 }
 export async function requireResearchLeft(deps:MembershipDeps,userId:string){
   if(!deps.entitlementsEnabled)return;

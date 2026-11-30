@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { HAIKU_MODEL } from "@dandelist/meta";
+import { HAIKU_MODEL, parseResponses } from "@dandelist/meta";
 import { createApp } from "../src/app";
 import { migrate, type Db } from "../src/db";
 import { EntitlementService, PRODUCTS, type AllowanceKind } from "../src/entitlements";
@@ -17,7 +17,7 @@ import { emptyState } from "../src/dream/types";
 let pg: PGlite, db: Db, app: ReturnType<typeof createApp>, service: EntitlementService;
 let clock: Date, token: string, userId: string, setup: InferenceSetup;
 let background: Promise<unknown>[], enabled: boolean;
-const respond = vi.fn(async () => { throw Error("Synthetic provider failure"); });
+const respond = vi.fn<NonNullable<InferenceSetup["transport"]>["respond"]>(async () => { throw Error("Synthetic provider failure"); });
 const fp = "a".repeat(64);
 const paths = [
   ["hunt", "/agent/runs", { text: "A camera" }],
@@ -68,6 +68,177 @@ beforeEach(async () => {
 });
 afterAll(async () => { await pg.close(); });
 
+it("resumes the same research after a lost response in the free pilot", async () => {
+  enabled = false;
+  rebuild();
+  let unblock!: () => void;
+  const waiting = new Promise<void>(resolve => { unblock = resolve; });
+  respond.mockImplementation(async () => { await waiting; throw Error("Synthetic provider failure"); });
+  const body = { text: "A synthetic camera" };
+  try {
+    // Keep the provider pending while the phone sends the same request again.
+    const first = await call("/agent/runs", body);
+    const retries = await Promise.all([call("/agent/runs", body), call("/agent/runs", body)]);
+    expect([first, ...retries].map(r => r.status)).toEqual([202, 202, 202]);
+    const ids = await Promise.all([first, ...retries].map(async r => (await r.json()).run.id));
+    const rows = await db.query("select id from agent_runs where user_id=$1", [userId]);
+    unblock();
+    await Promise.all(background);
+    // This failed hunt makes four calls (including its own draft retry). There is still just one hunt.
+    expect({ ids: new Set(ids).size, rows: rows.rows.length, jobs: background.length, providerDispatches: respond.mock.calls.length })
+      .toEqual({ ids: 1, rows: 1, jobs: 1, providerDispatches: 4 });
+  } finally {
+    unblock();
+    await Promise.all(background);
+    respond.mockImplementation(async () => { throw Error("Synthetic provider failure"); });
+  }
+});
+
+it("coalesces competing member claims without changing keyed duplicate and conflict responses", async () => {
+  let unblock!: () => void;
+  const waiting = new Promise<void>(resolve => { unblock = resolve; });
+  respond.mockImplementation(async () => { await waiting; throw Error("Synthetic provider failure"); });
+  const body = { text: "A synthetic camera" };
+  const key = "synthetic_camera_first";
+  try {
+    const competing = await Promise.all([call("/agent/runs", body, key), call("/agent/runs", body, key)]);
+    expect(competing.map(r => r.status).sort()).toEqual([202, 409]);
+    const id = (await competing.find(r => r.status === 202)!.json()).run.id;
+    expect(await competing.find(r => r.status === 409)!.json()).toMatchObject({ code: "duplicate" });
+    const conflict = await call("/agent/runs", { ...body, persona: "heir" }, key);
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({ code: "conflict" });
+
+    const attachedKey = "synthetic_camera_attached";
+    const joined = await Promise.all([call("/agent/runs", body), call("/agent/runs", body, attachedKey)]);
+    expect(joined.map(r => r.status)).toEqual([202, 202]);
+    for (const r of joined) expect((await r.json()).run.id).toBe(id);
+    expect((await call("/agent/runs", body, attachedKey)).status).toBe(409);
+    expect(await usage("hunt")).toBe(1);
+    expect(background).toHaveLength(1);
+
+    // A changed request gets separate work even when the completed-cache fingerprint matches.
+    const changed = await call("/agent/runs", { ...body, persona: "heir" });
+    expect(changed.status).toBe(202);
+    const changedId = (await changed.json()).run.id;
+    expect(changedId).not.toBe(id);
+    expect(await usage("hunt")).toBe(2);
+    // The earlier job can finish before the second one. The second device still polls its own in-flight work.
+    await db.query("update agent_runs set status='done' where id=$1", [id]);
+    const retry = await call("/agent/runs", { ...body, persona: "heir" });
+    expect(retry.status).toBe(202);
+    expect((await retry.json()).run.id).toBe(changedId);
+  } finally {
+    unblock();
+    await Promise.all(background);
+    respond.mockImplementation(async () => { throw Error("Synthetic provider failure"); });
+  }
+});
+
+it("isolates accounts and replaces stale or failed work with a new run", async () => {
+  enabled = false;
+  rebuild();
+  const body = { text: "A synthetic camera" };
+  const { run: first } = await (await call("/agent/runs", body)).json();
+  await Promise.all(background);
+  const getRun = (id: string) => app.request(`/agent/runs/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+  expect((await (await getRun(first.id)).json()).run.status).toBe("error");
+
+  // Simulate an abandoned worker. A second user's fresh run with the same intent is also off-limits.
+  await db.query("update agent_runs set status='running',created_at=$2,updated_at=$2 where id=$1", [first.id, new Date(clock.getTime() - 121_000)]);
+  const other = (await db.query<{ id: string }>("insert into users(email) values('other@example.invalid') returning id")).rows[0]!.id;
+  const foreign = (await db.query<{ id: string }>(`insert into agent_runs(user_id,cache_key,intent_key,draft,created_at,updated_at)
+    select $2,cache_key,intent_key,draft,$3,$3 from agent_runs where id=$1 returning id`, [first.id, other, clock])).rows[0]!.id;
+  expect((await getRun(foreign)).status).toBe(404);
+  expect((await (await getRun(first.id)).json()).run).toMatchObject({ status: "error", result: null });
+
+  const retry = await call("/agent/runs", body);
+  expect(retry.status).toBe(202);
+  const own = (await retry.json()).run.id;
+  expect(own).not.toBe(first.id);
+  expect(own).not.toBe(foreign);
+  await Promise.all(background);
+  expect((await db.query("select status from agent_runs where id=$1", [first.id])).rows).toEqual([{ status: "error" }]);
+  expect((await db.query("select status from agent_runs where id=$1", [foreign])).rows).toEqual([{ status: "running" }]);
+
+  const next = await call("/agent/runs", body);
+  expect(next.status).toBe(202);
+  expect((await next.json()).run.id).not.toBe(own);
+  await Promise.all(background);
+});
+
+it.each(["replacement", "timeout poll"])("keeps a run expired by %s failed even if its original provider returns a result later", async expiresBy => {
+  enabled = false;
+  rebuild();
+  let unblock!: () => void, seen!: () => void, firstDraft = true;
+  const waiting = new Promise<void>(resolve => { unblock = resolve; });
+  const dispatched = new Promise<void>(resolve => { seen = resolve; });
+  respond.mockImplementation(async body => {
+    if (!firstDraft || (body.text as { format?: { name?: string } })?.format?.name !== "wish_draft") throw Error("Synthetic provider failure");
+    firstDraft = false;
+    seen();
+    await waiting;
+    const text = JSON.stringify({ title: "One hundred dollars", kind: "buy", summary: "One hundred dollars", specifics: [],
+      region: "US", currency: "USD", unknowns: [], worth: "money", amount: 100, line: "" });
+    const fixture = parseResponses({ id: "synthetic-late-draft", output: [{ type: "message", content: [{ type: "output_text", text }] }],
+      usage: { input_tokens: 1, output_tokens: 1 } }, "muse-spark-1.3");
+    return { ...fixture, usage: { ...fixture.usage, model: HAIKU_MODEL } };
+  });
+  const spy = vi.spyOn(db, "query");
+  try {
+    const body = { text: "One hundred dollars" };
+    const response = await call("/agent/runs", body);
+    expect(response.status).toBe(202);
+    const { run: old } = await response.json();
+    await dispatched;
+    await db.query("update agent_runs set created_at=$2 where id=$1", [old.id, new Date(clock.getTime() - 121_000)]);
+    if (expiresBy === "replacement") {
+      const replacement = await call("/agent/runs", body);
+      expect(replacement.status).toBe(202);
+      expect((await replacement.json()).run.id).not.toBe(old.id);
+    } else {
+      const poll = await app.request(`/agent/runs/${old.id}`, { headers: { Authorization: `Bearer ${token}` } });
+      expect(poll.status).toBe(200);
+      expect((await poll.json()).run).toMatchObject({ id: old.id, status: "error", result: null });
+      expect((await db.query("select status from agent_runs")).rows).toEqual([{ status: "error" }]);
+    }
+    unblock();
+    await Promise.all(background);
+    expect(spy.mock.calls.some(([query, params]) => query.startsWith("update agent_runs set status = 'done'") && params?.[2] === old.id)).toBe(true);
+    expect((await db.query("select status,error,result from agent_runs where id=$1", [old.id])).rows)
+      .toEqual([{ status: "error", error: "That took too long. Try again.", result: null }]);
+    if (expiresBy === "timeout poll") {
+      const replacement = await call("/agent/runs", body);
+      expect(replacement.status).toBe(202);
+      expect((await replacement.json()).run.id).not.toBe(old.id);
+    }
+  } finally {
+    unblock();
+    await Promise.all(background);
+    spy.mockRestore();
+    respond.mockImplementation(async () => { throw Error("Synthetic provider failure"); });
+  }
+});
+
+it("returns the actual result if settlement beats a timeout poll to the row", async () => {
+  const { rows: [old] } = await db.query<{ id: string }>(`insert into agent_runs(user_id,cache_key,draft,created_at,updated_at)
+    values($1,'synthetic-cache','{}',$2,$2) returning id`, [userId, new Date(clock.getTime() - 121_000)]);
+  const finalResult = { options: [], provisional: false };
+  const spy = vi.spyOn(db, "query").mockImplementation(async <T>(query: string, params?: unknown[]) => {
+    if (query.startsWith("update agent_runs set status = 'error'") && query.includes("user_id = $2")) {
+      await pg.query("update agent_runs set status='done',result=$2::jsonb where id=$1 and status='running'", [old!.id, JSON.stringify(finalResult)]);
+    }
+    return pg.query(query, params) as Promise<{ rows: T[] }>;
+  });
+  try {
+    const poll = await app.request(`/agent/runs/${old!.id}`, { headers: { Authorization: `Bearer ${token}` } });
+    expect(poll.status).toBe(200);
+    expect((await poll.json()).run).toMatchObject({ id: old!.id, status: "done", error: null, result: finalResult });
+  } finally {
+    spy.mockRestore();
+  }
+});
+
 it.each(["ios", "android"] as const)("keeps AI, allowances and %s renewal recovery available while removing browser sales", async platform => {
   rebuild(true);
   await db.query(`select entitlement_apply_event($1,$2,'fixture-purchase','fixture-event','fixture-original',$3,'active',$4,$5,false,null,null)`,
@@ -109,7 +280,8 @@ describe("F1 pre-dispatch refusals", () => {
       try {
         await finish(await call(path, body));
         expect(await usage(kind)).toBe(0); expect(respond).not.toHaveBeenCalled();
-        if (reason === "unavailable" || reason === "consent") expect(spy.mock.calls.some(([q]) => q.includes("select entitlement_admit("))).toBe(false);
+        if (kind === "hunt") expect((await db.query("select id from agent_runs where user_id=$1", [userId])).rows).toEqual([]);
+        else if (reason === "unavailable" || reason === "consent") expect(spy.mock.calls.some(([q]) => q.includes("select entitlement_admit("))).toBe(false);
         else expect(spy.mock.calls.some(([q]) => q.includes("select entitlement_admit("))).toBe(true);
       } finally { spy.mockRestore(); }
     });
@@ -194,8 +366,8 @@ describe("F1 pre-dispatch refusals", () => {
       expect((await db.query("select * from spend_reservations")).rows).toHaveLength(0);
     } finally { spy.mockRestore(); }
   });
-  it("cleanup failure falls back to the bounded crash lease", async () => {
-    await charge(.5, null, clock.toISOString(), "free");
+  it("cleanup failure after a claimed run falls back to the bounded crash lease", async () => {
+    setup.transport!.quote = () => { throw Error("Synthetic preparation error"); };
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const spy = vi.spyOn(db, "query").mockImplementation(async <T>(q: string, p?: unknown[]) => {
       if (q.startsWith("select entitlement_release(")) throw Error("Synthetic database interruption");
