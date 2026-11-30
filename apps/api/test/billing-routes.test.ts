@@ -67,6 +67,18 @@ it("refuses a synthetic iPhone server trial", async () => {
   const a = await account(); expect((await call("POST", "/me/billing/trial", a.token, { platform: "ios" })).status).toBe(400);
   expect((await db.query("select * from entitlements")).rows).toHaveLength(0);
 });
+it("native-only billing omits web checkout, portal and trial and admits a configured Android trial", async () => {
+  const a = await account();
+  const configure = (google:boolean) => createApp({...deps(),nativeOnlyBilling:true,billing:{enabled:true,service,apple:true,google}});
+  app = configure(false);
+  for(const route of ["checkout","portal"]) expect((await call("POST","/me/billing/"+route,a.token,{})).status).toBe(404);
+  for(const platform of ["web","android"]) expect((await call("POST","/me/billing/trial",a.token,{platform})).status).toBe(404);
+  expect((await db.query("select * from entitlements")).rows).toHaveLength(0);
+  app = configure(true);
+  const allowed = await call("POST","/me/billing/trial",a.token,{platform:"android"});
+  expect(allowed.status).toBe(200);
+  expect(await allowed.json()).toMatchObject({access:{state:"trialing"}});
+});
 it("verifies an account-bound Apple receipt before reporting completion and deduplicates its replay", async () => {
   const a = await account(); const signedTransaction = transaction(a.id);
   const first = await call("POST", "/me/billing/apple", a.token, { signedTransaction }); expect(first.status).toBe(200);

@@ -13,6 +13,7 @@ export interface BillingRoutesOptions {
   apple: boolean;
   google: boolean;
   allowTrial?: boolean;
+  nativeOnlyBilling?: boolean;
   stripe?: StripeBilling;
   available?: () => boolean;
 }
@@ -64,6 +65,7 @@ export function billingRoutes(auth: Pick<AuthDeps, "db" | "jwtSecret" | "now">, 
   if (options.allowTrial !== false) app.post("/trial", async c => {
     const parsed = trialBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "Invalid trial request." }, 400);
+    if (options.nativeOnlyBilling && (parsed.data.platform === "web" || !options.google)) return c.json({ code: "billing_unavailable" }, 404);
     if (options.membership && !options.available?.()) return c.json({error:MEMBERSHIP_COPY.billingUnavailable,code:"ai_unavailable"},503);
     try { return c.json({ access: view(await options.service.startTrial(c.get("userId"), parsed.data.platform)) }); }
     catch { return c.json({ error: "Trial activation unavailable." }, 503); }

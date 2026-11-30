@@ -4,19 +4,20 @@ import { afterEach,beforeEach,expect,it,vi } from "vitest";
 const globals=globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean;IS_REACT_NATIVE_TEST_ENVIRONMENT?:boolean};
 globals.IS_REACT_ACT_ENVIRONMENT=true;globals.IS_REACT_NATIVE_TEST_ENVIRONMENT=true;
 const mocks=vi.hoisted(()=>({
-  api:vi.fn(),session:1,owner:"a" as string|null,tasks:[] as {id:string;text:string;startedAt:number}[],
+  api:vi.fn(),session:1,platform:"web",owner:"a" as string|null,tasks:[] as {id:string;text:string;startedAt:number}[],
   focus:null as (()=>(()=>void)|void)|null,appState:null as ((state:string)=>void)|null,
 }));
 vi.mock("../auth",()=>({useAuth:()=>({status:mocks.owner?"signedIn":"signedOut",user:mocks.owner?{id:mocks.owner}:null,api:mocks.api}),currentSignIn:()=>mocks.session,bindToSignIn:(api:unknown)=>api}));
 vi.mock("../activity",()=>({useTasks:()=>mocks.tasks}));
-vi.mock("react-native",()=>({AppState:{addEventListener:(_name:string,fn:(state:string)=>void)=>{mocks.appState=fn;return{remove:()=>{mocks.appState=null;}};}}}));
+vi.mock("react-native",()=>({Platform:{get OS(){return mocks.platform;}},AppState:{addEventListener:(_name:string,fn:(state:string)=>void)=>{mocks.appState=fn;return{remove:()=>{mocks.appState=null;}};}}}));
 vi.mock("expo-router",()=>({useFocusEffect:(callback:()=>void)=>{useEffect(callback,[callback]);mocks.focus=callback;}}));
 import { MembershipState,useMembership,type Membership } from "./state";
+import { surfaceAllowed } from "./surfaces";
 const membership=():Membership=>({tier:"free",state:"none",source:null,trialEligible:true,surfaces:["S2","S8"],allowances:Object.fromEntries(["hunt","concierge","pick","retake"].map(k=>[k,{used:0,left:1,cap:1,resetAt:"2026-12-01T00:00:00Z"}])) as Membership["allowances"]});
 const api=()=>vi.fn(async(path:string)=>path.endsWith("events")?new Response(null,{status:204}):Response.json(membership()));
 const deferred=()=>{let resolve!:(response:Response)=>void;const promise=new Promise<Response>(r=>{resolve=r;});return{promise,resolve};};
 let root:ReactTestRenderer|null=null;
-beforeEach(()=>{mocks.owner="a";mocks.session=1;mocks.tasks=[];mocks.api.mockReset().mockImplementation(api());});
+beforeEach(()=>{mocks.owner="a";mocks.session=1;mocks.platform="web";mocks.tasks=[];mocks.api.mockReset().mockImplementation(api());});
 afterEach(async()=>{await act(async()=>root?.unmount());root=null;vi.useRealTimers();});
 it("state refresh reads server authority and emits changes",async()=>{
   const f=api(),s=new MembershipState(),heard=vi.fn();s.setOwner("a",f);const stop=s.subscribe(heard);await s.refresh();
@@ -26,6 +27,19 @@ it("state clears immediately on owner change and ignores late responses",async()
   const wait=deferred(),s=new MembershipState();s.setOwner("a",()=>wait.promise);const old=s.refresh();s.setOwner("b",api());
   expect(s.read().value).toBeNull();await s.refresh();const current=s.read();wait.resolve(Response.json({...membership(),surfaces:["S1"]}));await old;expect(s.read()).toBe(current);
   s.setOwner(null,null);await s.refresh();expect(s.read().value).toBeNull();
+});
+it.each(["web","ios","android"])("keeps store-only offers on the appropriate platform (%s)",async platform=>{
+  mocks.platform=platform;
+  const s=new MembershipState();
+  s.setOwner("a",async()=>Response.json({...membership(),available:true,webCheckoutAvailable:false}));
+  await s.refresh();
+  expect(s.read().value?.surfaces).toEqual(platform==="web"?[]:["S2","S8"]);
+  expect(s.read().value?.available).toBe(true);
+});
+it("explicitly opening a web sales sheet cannot restore checkout in native-only mode",()=>{
+  const m:Membership={...membership(),available:true,webCheckoutAvailable:false,tier:"member",state:"active",billing:{platform:"web",plan:"monthly",expiresAt:null,trialEndsAt:null,cancelAtPeriodEnd:false}};
+  expect(surfaceAllowed(m,"S15",true,true,true)).toBe(false);
+  expect(surfaceAllowed({...m,state:"grace",surfaces:["S16"]},"S16",true)).toBe(true);
 });
 it("state newest refresh wins within the same account",async()=>{
   const wait=deferred(),f=api(),s=new MembershipState();f.mockImplementationOnce(()=>wait.promise);s.setOwner("a",f);

@@ -23,8 +23,8 @@ export function MemberCardView({membership,name,onOpen,onPortal,onYearly,nativeS
     </View>
     {!compact?(["hunt","concierge","pick","retake"] as const).map(kind=><AllowanceMeterView key={kind} membership={m} kind={kind}/>):null}
     {(web||nativeStore)&&canSell(m)&&onOpen?<QuietButton label={copy.seeMembership} onPress={onOpen}/>:null}
-    {web&&m.tier==="member"&&m.billing?.platform==="web"&&onPortal?<QuietButton label={copy.manage} onPress={onPortal}/>:null}
-    {yearlyAllowed&&web&&m.tier==="member"&&m.state==="active"&&m.billing?.platform==="web"&&m.billing.plan==="monthly"&&m.available===true&&(onYearly||onPortal)?<YearlyCardView onOpen={onYearly??onPortal!}/>:null}
+    {web&&m.webCheckoutAvailable!==false&&m.tier==="member"&&m.billing?.platform==="web"&&onPortal?<QuietButton label={copy.manage} onPress={onPortal}/>:null}
+    {yearlyAllowed&&web&&m.webCheckoutAvailable!==false&&m.tier==="member"&&m.state==="active"&&m.billing?.platform==="web"&&m.billing.plan==="monthly"&&m.available===true&&(onYearly||onPortal)?<YearlyCardView onOpen={onYearly??onPortal!}/>:null}
     {nativeStore?<><NativeManage membership={m} store={nativeStore}/>{onOpen?<><NativeRestore store={nativeStore}/><NativeStatus store={nativeStore}/></>:null}</>:null}
   </View>;
 }

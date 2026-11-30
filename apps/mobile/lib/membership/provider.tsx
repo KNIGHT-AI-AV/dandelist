@@ -181,7 +181,8 @@ export function MembershipProvider({children}:{children:ReactNode}){
     if(verified)await confirmed();
   };
   const portal=async()=>{
-    if(Platform.OS!=="web"||purchase.current||current().revalidating||!current().value||!permitted()||current().value?.billing?.platform!=="web")return;
+    const m=current().value;
+    if(Platform.OS!=="web"||purchase.current||current().revalidating||!m||!permitted()||m.webCheckoutAvailable===false||m.billing?.platform!=="web")return;
     purchase.current=true;setBusy(true);const release=begin("purchase"),at=session;
     try{const result=await billing.portal();if(currentSignIn()!==at)return;if(result.kind==="redirect")redirectBilling(result.url);else setMessage(copy.billingUnavailable);}
     finally{release();purchase.current=false;setBusy(false);}

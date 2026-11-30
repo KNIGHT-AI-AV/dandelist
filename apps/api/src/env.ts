@@ -23,6 +23,7 @@ const schema = z.object({
   SPEND_TOTAL_USD: z.coerce.number().positive().default(120),
   MODEL_HISTORY_ENABLED: flag,
   ENTITLEMENTS_ENABLED: flag,
+  BILLING_NATIVE_ONLY: flag,
   STRIPE_SECRET_KEY: optional,
   STRIPE_WEBHOOK_SECRET: optional,
   STRIPE_MONTHLY_PRICE_ID: optional,
@@ -122,7 +123,8 @@ export function readEnv(source: Record<string, string | undefined> = process.env
   }
   if (env.ENTITLEMENTS_ENABLED) {
     const stripe = [env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET, env.STRIPE_MONTHLY_PRICE_ID, env.STRIPE_YEARLY_PRICE_ID, env.STRIPE_PORTAL_CONFIGURATION_ID, env.BILLING_WEB_ORIGIN];
-    if ((production || stripe.some(Boolean)) && !stripe.every(Boolean)) throw new Error("Stripe settings required with membership enabled");
+    if (env.BILLING_NATIVE_ONLY && (stripe.some(Boolean) || env.STRIPE_MANAGED_PAYMENTS)) throw new Error("Native-only billing cannot include Stripe settings");
+    if (((production && !env.BILLING_NATIVE_ONLY) || stripe.some(Boolean)) && !stripe.every(Boolean)) throw new Error("Stripe settings required with membership enabled");
     if (stripe.every(Boolean)) {
       if (!/^rk_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_SECRET_KEY!) || !/^whsec_[a-zA-Z0-9]+$/.test(env.STRIPE_WEBHOOK_SECRET!) ||
         !/^price_[a-zA-Z0-9]+$/.test(env.STRIPE_MONTHLY_PRICE_ID!) || !/^price_[a-zA-Z0-9]+$/.test(env.STRIPE_YEARLY_PRICE_ID!) ||
@@ -132,6 +134,7 @@ export function readEnv(source: Record<string, string | undefined> = process.env
     }
     if (env.BILLING_INTERNAL_TOKEN && env.BILLING_INTERNAL_TOKEN.length < 32) throw new Error("Billing internal token must have at least 32 characters");
     const apple = [env.BILLING_APPLE_BUNDLE_ID, env.BILLING_APPLE_ENVIRONMENT];
+    if (env.BILLING_NATIVE_ONLY && apple.some(Boolean) && env.BILLING_APPLE_BUNDLE_ID !== "com.knightaiav.dandelist") throw new Error("Invalid Apple billing configuration");
     if (apple.some(Boolean) && (!apple.every(Boolean) || !["Sandbox", "Production"].includes(env.BILLING_APPLE_ENVIRONMENT!) ||
       (production && env.BILLING_APPLE_ENVIRONMENT !== "Production") || (env.BILLING_APPLE_ENVIRONMENT === "Production" && !/^[1-9]\d*$/.test(env.BILLING_APPLE_APP_ID ?? "")))) throw new Error("Invalid Apple billing configuration");
     const google = [env.BILLING_GOOGLE_PACKAGE_NAME, env.BILLING_GOOGLE_PUSH_AUDIENCE, env.BILLING_GOOGLE_PUSH_EMAIL, env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON];
@@ -141,6 +144,7 @@ export function readEnv(source: Record<string, string | undefined> = process.env
       try { account = JSON.parse(env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON!); } catch { throw new Error("Invalid Google billing identity"); }
       if (!account?.client_email || !account.private_key?.includes("BEGIN PRIVATE KEY")) throw new Error("Invalid Google billing identity");
     }
+    if (env.BILLING_NATIVE_ONLY && !apple.every(Boolean) && !google.every(Boolean)) throw new Error("Native-only billing requires a configured Apple or Google store");
   }
   if (production && !env.RESEND_API_KEY) {
     throw new Error("RESEND_API_KEY is required in production; sign-in codes would never arrive");

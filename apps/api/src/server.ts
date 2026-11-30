@@ -42,6 +42,7 @@ const deps: Parameters<typeof createApp>[0] = {
   remember: true,
   modelHistory: env.MODEL_HISTORY_ENABLED,
   entitlementsEnabled: env.ENTITLEMENTS_ENABLED,
+  nativeOnlyBilling: env.BILLING_NATIVE_ONLY,
   inference: {
     apiKey: env.ANTHROPIC_API_KEY,
     keyOrganizationVerified: env.INFERENCE_KEY_ORG_VERIFIED,

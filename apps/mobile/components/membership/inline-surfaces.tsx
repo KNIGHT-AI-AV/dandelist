@@ -81,5 +81,5 @@ export function BillingBannerView({web,onManage}:{web:boolean;onManage?():void})
   return <InlineCard id="surface-S16"><MemberText>{web&&Platform.OS==="web"?copy.billingProblemWeb:copy.billingProblemNative}</MemberText>{web&&onManage&&Platform.OS==="web"?<QuietButton label={copy.manage} onPress={onManage}/>:null}</InlineCard>;
 }
 export function BillingBanner(){
-  const s=useSurface("S16",{active:useMembershipPage("list")});return s.visible?<BillingBannerView web={Platform.OS==="web"&&s.ui.value?.billing?.platform==="web"} onManage={()=>void s.ui.portal()}/>:null;
+  const s=useSurface("S16",{active:useMembershipPage("list")});return s.visible?<BillingBannerView web={Platform.OS==="web"&&s.ui.value?.billing?.platform==="web"} onManage={s.ui.value?.webCheckoutAvailable===false?undefined:()=>void s.ui.portal()}/>:null;
 }

@@ -67,6 +67,12 @@ it("billed prices are the largest rendered price text and are read in full",asyn
   expect(breakdown.props.accessibilityLabel).toBe(copy.breakdownSpoken);
 });
 it("G7 retains web management but removes the yearly offer while AI is unavailable",async()=>{await render(createElement(MemberCardView,{membership:{...base(),available:false,tier:"member",state:"active",billing:{...base().billing!,platform:"web",plan:"monthly"}},onPortal:h.portal}));expect(text()).toContain(copy.manage);expect(text()).not.toContain(copy.switchYearly);});
+it("native-only web account shows paid status without offering a disabled portal or annual switch",async()=>{
+  await render(createElement(MemberCardView,{membership:{...base(),webCheckoutAvailable:false,tier:"member",state:"active",billing:{...base().billing!,platform:"web",plan:"monthly"}},onPortal:h.portal,onYearly:h.open}));
+  expect(text()).toContain(copy.member);
+  expect(text()).not.toContain(copy.manage);
+  expect(text()).not.toContain(copy.switchYearly);
+});
 it("store trials show their end date without a no-charge promise",async()=>{await render(createElement(MemberCardView,{membership:{...base(),tier:"trial",state:"trialing",billing:{...base().billing!,platform:"ios",trialEndsAt:"2026-12-12T20:00:00Z"}}}));expect(text()).toContain(localDate("2026-12-12T20:00:00Z"));expect(text()).not.toContain("Nothing will be charged");});
 function retailStore(platform:"ios"|"android"="ios"):NativeMembership{
   return {platform,plans:[{plan:"yearly",price:"49,99 €",appleTrial:platform==="ios"},{plan:"monthly",price:"8,99 €",appleTrial:false}],status:"ready",busy:false,

@@ -27,9 +27,9 @@ const paths = [
 ] as const;
 const call = async (path: string, body: unknown, key?: string) => app.request(path, { method: "POST",
   headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {}) }, body: JSON.stringify(body) });
-function rebuild() {
-  app = createApp({ db, now: () => clock, entitlementsEnabled: enabled, inference: setup,
-    jwtSecret: "synthetic-secret-that-is-32-characters", codePepper: "synthetic-pepper-16", webOrigins: [],
+function rebuild(nativeOnlyBilling = false) {
+  app = createApp({ db, now: () => clock, entitlementsEnabled: enabled, inference: setup, nativeOnlyBilling,
+    jwtSecret: "synthetic-secret-that-is-32-characters", codePepper: "synthetic-pepper-16", webOrigins: ["https://web.example.invalid"],
     mailer: { sendCode: async () => {} }, archive: null,
     alive: { noteOrigin() {}, keep<T>(p: Promise<T>) { background.push(p); return p; } } as unknown as Alive,
     webFetch: (async () => new Response("", { status: 404 })) as typeof fetch });
@@ -67,6 +67,20 @@ beforeEach(async () => {
   await db.query("insert into wishes(user_id,name,kind,upfront_cents)values($1,'A bike','buy',100)", [userId]);
 });
 afterAll(async () => { await pg.close(); });
+
+it("keeps AI and allowances available while removing browser sales in native-only mode", async () => {
+  rebuild(true);
+  const auth = {Authorization: `Bearer ${token}`};
+  const path = "/me/membership";
+  expect((await app.request(path)).status).toBe(401);
+  const browser = await app.request(path,{headers:{...auth,Origin:"https://web.example.invalid"}});
+  const native = await app.request(path,{headers:auth});
+  expect([browser.status,native.status]).toEqual([200,200]);
+  const [web,store] = await Promise.all([browser.json(),native.json()]) as {available:boolean;webCheckoutAvailable:boolean;surfaces:string[];allowances:unknown}[];
+  expect(web).toMatchObject({available:true,webCheckoutAvailable:false,tier:"free",surfaces:[]});
+  expect(store).toMatchObject({available:true,webCheckoutAvailable:false,tier:"free",allowances:web!.allowances});
+  expect(store!.surfaces).toContain("S8");
+});
 
 describe("F1 pre-dispatch refusals", () => {
   for (const [kind, path, body] of paths) {

@@ -1,5 +1,5 @@
 import { useCallback,useEffect,useMemo,useRef,useSyncExternalStore } from "react";
-import { AppState } from "react-native";
+import { AppState,Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useAuth,bindToSignIn,currentSignIn } from "../auth";
 import { useTasks } from "../activity";
@@ -13,6 +13,7 @@ export interface Membership {
   allowances:Record<Kind,{used:number;left:number|null;cap:number|null;resetAt:string}>;
   surfaces:SurfaceId[];
   available?:boolean;
+  webCheckoutAvailable?:boolean;
   billing?:{platform:"web"|"ios"|"android"|null;plan:"monthly"|"yearly"|null;expiresAt:string|null;trialEndsAt:string|null;cancelAtPeriodEnd:boolean;recoveryPlatforms?:("ios"|"android")[]};
 }
 export type MembershipStatus="off"|"unknown"|"pending"|"valid"|"error";
@@ -40,6 +41,9 @@ function parse(value:unknown):Membership|null {
   const recovery=v.billing?.recoveryPlatforms;
   if(recovery!==undefined && (!Array.isArray(recovery)||recovery.length>2||!recovery.every(p=>p==="ios"||p==="android")))return null;
   if((v.tier==="trial"&&v.state!=="trialing") || (v.tier==="member"&&!["active","grace"].includes(v.state)) || (v.tier==="free"&&!["none","expired","revoked"].includes(v.state)))return null;
+  if(v.webCheckoutAvailable!==undefined && typeof v.webCheckoutAvailable!=="boolean")return null;
+  if(v.webCheckoutAvailable===false && Platform.OS==="web")
+    return {...v,surfaces:v.surfaces.filter(surface=>surface==="S16" || surface==="S17")};
   return v;
 }
 
