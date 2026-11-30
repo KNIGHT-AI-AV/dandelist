@@ -20,6 +20,31 @@ export function inferenceCeilings(dailyUsd: number, totalUsd: number, now: Date,
   ];
 }
 
+/** A single database snapshot sees each call either held or settled, even during concurrent settlement. */
+export async function inferenceBudgetRefusal(db: Db, dailyUsd: number, totalUsd: number, now: Date, monthlyUsd?: number) {
+  const { rows } = await db.query<{ total_exhausted: boolean; daily_exhausted: boolean; month_exhausted: boolean }>(`
+    with settled as (
+      select coalesce(sum(cost_usd) filter (where created_at >= $1::timestamptz),0) as daily,
+             coalesce(sum(cost_usd),0) as monthly
+      from spend_ledger
+      where model like 'claude-%' and created_at >= coalesce($2::timestamptz,$1::timestamptz)
+    ), held as (
+      select coalesce(sum(usd),0) as usd from spend_reservations
+      where pool='claude' and state='held' and expires_at>statement_timestamp()
+    )
+    select totals.usd + held.usd >= $3::numeric as total_exhausted,
+      settled.daily + held.usd >= $4::numeric as daily_exhausted,
+      $5::numeric is not null and settled.monthly + held.usd >= $5::numeric as month_exhausted
+    from spend_pool_totals totals cross join settled cross join held where totals.pool='claude'`,
+    [dayStart(now).toISOString(), monthlyUsd === undefined ? null : monthStart(now).toISOString(), totalUsd, dailyUsd, monthlyUsd ?? null]);
+  const budget = rows[0];
+  if (!budget) throw new Error("Missing inference budget");
+  if (budget.total_exhausted) return "total";
+  if (budget.daily_exhausted) return "daily";
+  if (budget.month_exhausted) return "monthly";
+  return null;
+}
+
 /**
  * The selected direct-Claude route: the same SQL mutex/holds, with daily/lifetime and per-run admission.
  * MG-0175: an optional UTC-month ceiling is one more global window in the same atomic spend_reserve check.
@@ -27,15 +52,10 @@ export function inferenceCeilings(dailyUsd: number, totalUsd: number, now: Date,
 export async function collectInferencePolicy(db: Db, dailyUsd: number, totalUsd: number, now: Date, scope?: string, runUsd?: number, calls?: number, monthlyUsd?: number): Promise<void> {
   for (const policy of inferenceCeilings(dailyUsd, totalUsd, now, monthlyUsd)) collectPolicy(db, policy);
   if (scope) collectPolicy(db, { pool: "claude", type: "run", since: new Date(0).toISOString(), scope, cap: runUsd!, calls });
-  const { rows } = await db.query<{ today: string; total: string }>("select coalesce(sum(cost_usd),0) as today,(select usd from spend_pool_totals where pool='claude') as total from spend_ledger where model like 'claude-%' and created_at >= $1", [dayStart(now).toISOString()]);
-  const held = await heldInPool(db, "claude");
-  if (Number(rows[0]?.total ?? 0) + held >= totalUsd) throw new SpendLimitError("total");
-  if (Number(rows[0]?.today ?? 0) + held >= dailyUsd) throw new SpendLimitError("daily");
-  if (monthlyUsd !== undefined) {
-    await reportInferenceMonth(db,now,monthlyUsd);
-    const month = await db.query<{ usd: string }>("select coalesce(sum(cost_usd),0) as usd from spend_ledger where model like 'claude-%' and created_at >= $1", [monthStart(now).toISOString()]);
-    if (Number(month.rows[0]?.usd ?? 0) + held >= monthlyUsd) throw new SpendLimitError("daily");
-  }
+  const refusal = await inferenceBudgetRefusal(db, dailyUsd, totalUsd, now, monthlyUsd);
+  if (refusal === "total" || refusal === "daily") throw new SpendLimitError(refusal);
+  await reportInferenceMonth(db, now, monthlyUsd);
+  if (refusal === "monthly") throw new SpendLimitError("daily");
 }
 
 /**

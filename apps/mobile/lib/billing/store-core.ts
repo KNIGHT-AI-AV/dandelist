@@ -112,7 +112,7 @@ export class StoreController {
     this.guard();
     return eligible;
   }
-  async buy(productId: string, mode: "trial" | "subscribe", offerToken?: string, canDispatch = () => true): Promise<void> {
+  async buy(productId: string, mode: "trial" | "subscribe", offerToken?: string, canDispatch = () => true, refreshOffer?: () => Promise<boolean>): Promise<void> {
     this.guard();
     // Set before any await so two rapid taps cannot dispatch two store sheets.
     if (this.buying || this.recovery) throw new Error("A store request is already in progress");
@@ -130,6 +130,10 @@ export class StoreController {
       }
       const accountHash = await this.options.accountHash(this.options.userId);
       this.guard();
+      if (refreshOffer) {
+        if (!await refreshOffer()) throw new Error("Store offer changed");
+        this.guard();
+      }
       if (!canDispatch()) throw new Error("Store offer changed");
       if (!/^[a-f0-9]{64}$/.test(accountHash)) throw new Error("Invalid store account binding");
       this.publish({ status: "pending" });

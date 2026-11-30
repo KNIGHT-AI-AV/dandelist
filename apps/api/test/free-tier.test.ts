@@ -6,7 +6,7 @@ import { migrate,type Db } from "../src/db";
 import { ALLOWANCE_CAPS,EntitlementService,PRODUCTS,type AllowanceKind,type MembershipTier } from "../src/entitlements";
 import { reserve,settle,withHold,type BudgetPolicy } from "../src/spend-reservations";
 import { assertFreePool } from "../src/spend";
-import { inferenceFor,inferenceReady } from "../src/inference";
+import { inferenceFor,inferenceReady,membershipSalesAvailable } from "../src/inference";
 import { reportInferenceMonth,inferenceMonthStatus } from "../src/inference-month";
 import { HAIKU_MODEL } from "@dandelist/meta";
 import { fixturePolicy } from "./fixture-app";
@@ -171,6 +171,38 @@ it("free pool readiness uses half of the attested daily limit and resets at UTC 
   await db.query("insert into spend_ledger(model,kind,cost_usd,created_at,tier)values('claude-test','fixture',.4,$1,'free')",[now.toISOString()]);
   await expect(assertFreePool(db,.8,now)).rejects.toHaveProperty("status",429);
   await expect(assertFreePool(db,.8,new Date("2026-11-29T00:00:00Z"))).resolves.toBeUndefined();
+});
+it("membership sales ignore the free and personal caps while counting current global holds", async () => {
+  const funding = fixturePolicy(now, { dailyUsd: 0.8, totalUsd: 10 });
+  const deps = { db, now: () => now, inference: { apiKey: "fixture", keyOrganizationVerified: true, policy: {
+    ...funding, limits: { ...funding.limits, callUsd: 0.05 },
+  } } };
+  await db.query("insert into spend_ledger(user_id,model,kind,cost_usd,created_at,tier) values ($1,$2,'fixture',.4,$3,'free')", [user, HAIKU_MODEL, now.toISOString()]);
+  await expect(assertFreePool(db, 0.8, now)).rejects.toHaveProperty("status", 429);
+  await expect(membershipSalesAvailable(deps)).resolves.toBe(true);
+  const held = await reserve(db, { pool: "claude", usd: 0.4 });
+  if (held === "slots") throw Error("unexpected slots");
+  await expect(membershipSalesAvailable(deps)).resolves.toBe(false);
+  await db.query("update spend_reservations set expires_at=statement_timestamp() where id=$1", [held.id]);
+  await expect(membershipSalesAvailable(deps)).resolves.toBe(true);
+  expect((await db.query("select state from spend_reservations")).rows).toEqual([{ state: "held" }]);
+});
+it("membership sales use UTC-month and lifetime headroom without writing warnings or holds", async () => {
+  const policy = fixturePolicy(now, { dailyUsd: 1, totalUsd: 10 });
+  const deps = { db, now: () => now, inference: { apiKey: "fixture", keyOrganizationVerified: true, policy: {
+    ...policy,
+    funding: { ...policy.funding, paymentMethodOnFile: false, workspaceMonthlyCapUsd: 2,
+      expiresAtMs: now.getTime() + 5 * 86400000, keyExpiresAtMs: now.getTime() + 6 * 86400000 },
+    limits: { ...policy.limits, callUsd: 0.05, monthlyUsd: 2 },
+  } } };
+  await db.query("insert into spend_ledger(model,kind,cost_usd,created_at) values ($1,'fixture',2,'2026-11-27T20:00Z')", [HAIKU_MODEL]);
+  await expect(membershipSalesAvailable(deps)).resolves.toBe(false);
+  await clock("2026-12-01T00:00:00Z");
+  await expect(membershipSalesAvailable(deps)).resolves.toBe(true);
+  await db.query("insert into spend_ledger(model,kind,cost_usd,created_at) values ($1,'fixture',8,'2026-10-27T20:00Z')", [HAIKU_MODEL]);
+  await expect(membershipSalesAvailable(deps)).resolves.toBe(false);
+  expect((await db.query("select * from inference_month_warnings")).rows).toHaveLength(0);
+  expect((await db.query("select * from spend_reservations")).rows).toHaveLength(0);
 });
 it.each([["free",.25],["trial",.40],["member",.40]] as const)("%s account has the %s UTC-day dollar ceiling",async(t,cap)=>{
   await tier(t);const policy=fixturePolicy(now),respond=vi.fn(async()=>({id:"fixture",functionCalls:[],usage:{model:HAIKU_MODEL,inputTokens:1,cachedInputTokens:0,outputTokens:1,searches:0},costUsd:.01,text:"fixture",output:[],citations:[],searchQueries:[],raw:{}}));

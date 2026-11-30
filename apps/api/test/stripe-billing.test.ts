@@ -51,9 +51,9 @@ const postEvent = (payload: unknown, signature?: string, raw?: string) => {
 };
 const call = (path: string, body?: unknown, who = token, method = "POST") => app.request(path, { method,
   headers: { Authorization: `Bearer ${who}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-function rebuild(enabled = true, available = true) {
+function rebuild(enabled = true, available = true, appDb = db) {
   const clock = Date.now();
-  app = createApp({ db, now: () => new Date(), jwtSecret, codePepper: pepper, mailer: { sendCode: async () => {} }, webOrigins: [], entitlementsEnabled: enabled,
+  app = createApp({ db: appDb, now: () => new Date(), jwtSecret, codePepper: pepper, mailer: { sendCode: async () => {} }, webOrigins: [], entitlementsEnabled: enabled,
     admins: new Set([adminDigest("a@fixture.invalid", pepper)]),
     inference: available ? { apiKey: "synthetic-never-sent", keyOrganizationVerified: true,
       policy: { provider: "anthropic-api", billingAccountId: "synthetic-org", modelId: HAIKU_MODEL,
@@ -65,7 +65,7 @@ function rebuild(enabled = true, available = true) {
 beforeAll(async () => { lite = new PGlite(); db = { query: (q, p) => lite.query(q, p) as never, exec: s => lite.exec(s) }; await migrate(db); });
 afterAll(async () => { await lite.close(); });
 beforeEach(async () => {
-  await db.exec("truncate users cascade; truncate billing_purchase_consents,billing_pending_cancellations");
+  await db.exec("truncate users cascade; truncate billing_purchase_consents,billing_pending_cancellations; truncate spend_ledger,spend_reservations");
   instant = Math.floor(Date.now() / 1000) - 10; failCancel = false; failCheckout = false; pricePatch = {}; calls.length = 0; sessions.clear();
   a = (await db.query<{ id: string }>("insert into users(email,ai_consent_version) values('a@fixture.invalid',$1) returning id", [AI_CONSENT_VERSION])).rows[0]!.id;
   b = (await db.query<{ id: string }>("insert into users(email,ai_consent_version) values('b@fixture.invalid',$1) returning id", [AI_CONSENT_VERSION])).rows[0]!.id;
@@ -209,6 +209,51 @@ it("web trial refuses unavailable AI before changing trial history",async()=>{
   rebuild(true,false);const response=await call("/me/billing/trial",{platform:"web"});
   expect(response.status).toBe(503);expect(await response.json()).toMatchObject({code:"ai_unavailable"});
   expect((await service.read(a)).trial_started_at).toBeNull();expect(calls).toHaveLength(0);
+});
+it("exhausted daily budget suppresses sales and refuses checkout and trials without blocking a member's portal", async () => {
+  const headers = { Authorization: `Bearer ${token}` };
+  expect(await (await app.request("/me/membership", { headers })).json()).toMatchObject({ available: true });
+  await db.exec("insert into spend_ledger(model,kind,cost_usd,created_at) values ('claude-fixture','fixture',1,clock_timestamp())");
+  expect(await (await app.request("/me/membership", { headers })).json()).toMatchObject({ available: false, surfaces: [] });
+  for (const [path, body] of [["checkout", { plan: "monthly" }], ["trial", { platform: "web" }], ["trial", { platform: "android" }]] as const) {
+    const response = await call(`/me/billing/${path}`, body);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "ai_unavailable" });
+  }
+  expect((await service.read(a)).trial_started_at).toBeNull();
+  expect((await db.query("select id from spend_reservations")).rows).toHaveLength(0);
+  expect((await db.query("select id from billing_purchase_consents")).rows).toHaveLength(0);
+  expect(calls).toHaveLength(0);
+  expect((await call("/wishes", { name: "Synthetic wish", kind: "do", upfrontCents: 0 })).status).toBe(201);
+  await purchased(); await mapped();
+  expect(await (await app.request("/me/membership", { headers })).json()).toMatchObject({ tier: "member", state: "active", billing: { platform: "web" } });
+  expect((await call("/me/billing/portal", {})).status).toBe(200);
+});
+it.each(["/v1/prices/price_month", "/v1/customers"])("checkout rechecks a ceiling reached during Stripe %s", async exhaustedAt => {
+  const withSpend: StripeTransport["request"] = async (method, path, fields, key) => {
+    if (path === exhaustedAt) await db.exec("insert into spend_ledger(model,kind,cost_usd,created_at) values ('claude-fixture','fixture',1,clock_timestamp())");
+    return request(method, path, fields, key);
+  };
+  billing = new StripeBilling(db, { request: withSpend }, settings, true);
+  rebuild();
+  const response = await call("/me/billing/checkout", { plan: "monthly" });
+  expect(response.status).toBe(503);
+  expect(await response.json()).toMatchObject({ code: "ai_unavailable" });
+  expect(calls.at(-1)?.path).toBe(exhaustedAt);
+  expect(calls.some(({ path }) => path === "/v1/checkout/sessions")).toBe(false);
+  expect((await db.query("select checkout_key from billing_customers where user_id=$1", [a])).rows).toEqual([{ checkout_key: null }]);
+  expect((await db.query("select id from billing_purchase_consents")).rows).toHaveLength(0);
+});
+it("a missing budget read closes sales while retaining existing access and management", async () => {
+  await purchased(); await mapped();
+  rebuild(true, true, { ...db, query: (sql, params) => {
+    if (sql.includes("as total_exhausted")) throw new Error("synthetic spend read unavailable");
+    return db.query(sql, params);
+  } });
+  const response = await call("/me/membership", undefined, token, "GET");
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ tier: "member", state: "active", available: false, billing: { platform: "web" } });
+  expect((await call("/me/billing/portal", {})).status).toBe(200);
 });
 it("flag off omits web checkout, portal, notifications, jobs and admin read with no billing effects", async () => {
   rebuild(false);

@@ -109,7 +109,7 @@ function retailFixture(platform:"ios"|"android"="ios",verifier=true,reply?:()=>P
     if(path==="/me/billing/")return verifier?Response.json({stores:{[platform]:true}}):Response.json({stores:{[platform]:false}});
     if(path==="/me/billing/apple"||path==="/me/billing/google"){
       if(reply)return reply();
-      h.value={...base(),tier:"member",state:"active",trialEligible:false,surfaces:[],billing:{platform,plan:"yearly",expiresAt:retailExpiry,trialEndsAt:null,cancelAtPeriodEnd:false}};
+      h.value={...base(),available:h.value?.available??true,tier:"member",state:"active",trialEligible:false,surfaces:[],billing:{platform,plan:"yearly",expiresAt:retailExpiry,trialEndsAt:null,cancelAtPeriodEnd:false}};
       return Response.json({verified:true,userId:retailUser,access:{state:"active",expiresAt:retailExpiry,hasPremiumEntitlement:true}});
     }
     if(path==="/me/billing/trial"){
@@ -152,6 +152,26 @@ it("an Apple trial or local price change after display requires a fresh choice",
   sdk.isEligibleForIntroOfferIOS.mockResolvedValue(false);
   await act(async()=>store.purchase(plan));
   expect(sdk.requestPurchase).not.toHaveBeenCalled();expect(ui.nativeStore?.plans[0]?.appleTrial).toBe(false);
+});
+
+it.each(["ios", "android"] as const)("%s rechecks sales capacity after refreshing the store's terms", async platform => {
+  retailFixture(platform);
+  const store = await openRetail();
+  const plan = store.plans[0]!;
+  const catalogue = sdk.fetchProducts.getMockImplementation()!;
+  sdk.fetchProducts.mockImplementationOnce(async (...args: unknown[]) => {
+    h.value = { ...base(), available: false, surfaces: [] };
+    return catalogue(...args);
+  });
+  await act(async () => store.purchase(plan));
+  expect(sdk.requestPurchase).not.toHaveBeenCalled();
+  expect(ui.value?.available).toBe(false);
+  expect(sdk.finishTransaction).not.toHaveBeenCalled();
+  sdk.getAvailablePurchases.mockResolvedValueOnce([platform === "ios" ? receipt() : receipt({ storeId: "play", purchaseToken: "synthetic-play-token" })]);
+  await act(async () => store.restore());
+  expect(sdk.getAvailablePurchases).toHaveBeenCalled();
+  expect(sdk.finishTransaction).toHaveBeenCalledOnce();
+  expect(ui.value).toMatchObject({ tier: "member", available: false });
 });
 
 it("unconfigured Play verification never loads native Billing while an unapproved build leaves the Settings surface unchanged",async()=>{

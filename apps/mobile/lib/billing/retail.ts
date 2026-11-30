@@ -231,7 +231,8 @@ export function useNativeMembership(options: RetailOptions): NativeMembership | 
         publish(s, { status: plans.length ? "ready" : "unavailable" });
         return;
       }
-      await controller.buy(productIds[plan.plan], plan.appleTrial ? "trial" : "subscribe", plan.offerToken, () => canDispatch(s, plan.appleTrial));
+      await controller.buy(productIds[plan.plan], plan.appleTrial ? "trial" : "subscribe", plan.offerToken,
+        () => canDispatch(s, plan.appleTrial), async () => !!await refresh(s));
     }),
     startTrial: () => run(async s => {
       if (s.platform !== "android" || ["pending", "verifying", "retry", "complete"].includes(s.status)) return;

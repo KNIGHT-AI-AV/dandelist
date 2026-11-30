@@ -20,7 +20,7 @@ interface CustomerRow {
   checkout_id: string | null; checkout_url: string | null; checkout_expires_at: string | Date | null;
 }
 export class BillingRefusal extends Error {
-  constructor(readonly code: "already_member" | "billing_busy" | "billing_unavailable" | "no_customer", readonly platform?: string) { super(code); }
+  constructor(readonly code: "already_member" | "billing_busy" | "billing_unavailable" | "no_customer" | "ai_unavailable", readonly platform?: string) { super(code); }
 }
 const id = (value: unknown): string | undefined => typeof value === "string" ? value : value && typeof value === "object" && "id" in value && typeof value.id === "string" ? value.id : undefined;
 const seconds = (value: number) => { if (!Number.isSafeInteger(value) || value <= 0) throw new Error("stripe_period"); return new Date(value * 1000); };
@@ -70,7 +70,10 @@ export class StripeBilling {
     if (!(await this.db.query(`select 1 from billing_customers where user_id=$1 and lease_token=$2
       and lease_until>clock_timestamp() and not deleting`, [row.user_id, row.lease_token])).rows.length) throw new BillingRefusal("billing_busy");
   }
-  async checkout(userId: string, plan: WebPlan): Promise<{ url: string }> {
+  async checkout(userId: string, plan: WebPlan, available?: () => boolean | Promise<boolean>): Promise<{ url: string }> {
+    const checkSales = async () => {
+      if (available && !await available()) throw new BillingRefusal("ai_unavailable");
+    };
     return this.locked(userId, async row => {
       const member = (await this.db.query<{ platform: string }>(`select platform from entitlement_purchases where user_id=$1
         and state in ('active','grace','trialing') and expires_at>clock_timestamp() limit 1`, [userId])).rows[0];
@@ -85,6 +88,7 @@ export class StripeBilling {
         }
         if (old.status === "open") {
           if (row.checkout_plan !== plan) throw new BillingRefusal("billing_busy");
+          await checkSales();
           return { url: old.url };
         }
         if (old.status !== "expired" && old.status !== "complete") throw new BillingRefusal("billing_unavailable");
@@ -95,8 +99,11 @@ export class StripeBilling {
       }
       const price = await this.transport.request<Price>("GET", `/v1/prices/${this.priceId(plan)}`);
       this.validatePrice(price, plan, true);
+      await checkSales();
       await this.assertLease(row);
       const customer = await this.customer(row);
+      // Make the final check after provider lookups and before allocating a durable checkout attempt.
+      await checkSales();
       const attempt = (await this.db.query<{ checkout_key: string; safe: boolean; checkout_plan: WebPlan }>(`update billing_customers
         set checkout_key=coalesce(checkout_key,gen_random_uuid()),checkout_started_at=coalesce(checkout_started_at,clock_timestamp()),
           checkout_plan=case when checkout_key is null then $2 else checkout_plan end
