@@ -32,7 +32,7 @@ export function configureBilling(env: Env, db: Db, mailer: Mailer): { billing?: 
   const billing = { enabled: true, apple: !!apple, google: !!google, stripe, service: new EntitlementService(db, { enabled: true, apple,
     google: google?.client, googlePush: google?.push, packageName: env.BILLING_GOOGLE_PACKAGE_NAME }) };
   const ios = createAppleRecoveryAdapter(env, apple);
-  const android = google && env.BILLING_GOOGLE_PACKAGE_NAME
+  const android = env.BILLING_GOOGLE_RECOVERY_ENABLED && google && env.BILLING_GOOGLE_PACKAGE_NAME
     ? createPlayRecoveryAdapter(google.client, env.BILLING_GOOGLE_PACKAGE_NAME) : undefined;
   const nativeRecovery = ios || android ? new NativePurchaseRecovery(db, { ios, android }) : undefined;
   return { billing, billingJobs: env.BILLING_INTERNAL_TOKEN

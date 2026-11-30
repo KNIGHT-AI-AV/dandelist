@@ -42,6 +42,7 @@ const schema = z.object({
   BILLING_GOOGLE_PUSH_AUDIENCE: optional,
   BILLING_GOOGLE_PUSH_EMAIL: optional,
   BILLING_GOOGLE_SERVICE_ACCOUNT_JSON: optional,
+  BILLING_GOOGLE_RECOVERY_ENABLED: flag,
   // Local development verifier only; production refuses this separate opt-in.
   BILLING_SANDBOX_ENABLED: flag,
   // Direct Haiku is unavailable without both a current funding policy and verified dedicated-key binding.
@@ -114,6 +115,10 @@ export function readEnv(source: Record<string, string | undefined> = process.env
           !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(env.BILLING_APPLE_IAP_ISSUER_ID ?? "") ||
           !pem.includes("BEGIN PRIVATE KEY") || key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") throw Error();
     } catch { throw new Error("Invalid Apple In-App Purchase API key configuration"); }
+  }
+  if (env.BILLING_GOOGLE_RECOVERY_ENABLED && (!env.ENTITLEMENTS_ENABLED || !env.BILLING_INTERNAL_TOKEN ||
+    env.BILLING_GOOGLE_PACKAGE_NAME !== "com.knightaiav.dandelist" || !env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON)) {
+    throw new Error("Google recovery requires membership, the internal billing scheduler and Dandelist's Play verifier");
   }
   if (env.ENTITLEMENTS_ENABLED) {
     const stripe = [env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET, env.STRIPE_MONTHLY_PRICE_ID, env.STRIPE_YEARLY_PRICE_ID, env.STRIPE_PORTAL_CONFIGURATION_ID, env.BILLING_WEB_ORIGIN];
