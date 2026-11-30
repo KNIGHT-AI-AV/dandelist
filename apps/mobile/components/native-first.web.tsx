@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { fonts, space, usePalette } from "../lib/theme";
-import { fetchLatest, type Latest } from "../lib/update-core";
+import { fetchLatest, type Latest, type Os } from "../lib/update-core";
 
 const cream = "#f3ebd7";
 const muted = "#bfcac0";
@@ -9,14 +9,24 @@ const gold = "#e8c985";
 const bodyFont = `${fonts.body}, sans-serif`;
 const displayFont = `${fonts.display}, Georgia, serif`;
 
-export function publicStoreLinks(latest: Latest | null) {
+function phonePlatform({ userAgent, platform, maxTouchPoints }: Pick<Navigator, "userAgent" | "platform" | "maxTouchPoints">): Os | null {
+  const apple = /\b(?:iPhone|iPad|iPod)\b/i.test(userAgent);
+  const android = /\bAndroid\b/i.test(userAgent);
+  if (apple && android) return null;
+  if (android) return "android";
+  // iPadOS may send a desktop Safari user agent. A desktop signature alone is ambiguous.
+  if (apple || (/\bMacintosh\b/i.test(userAgent) && platform === "MacIntel" && maxTouchPoints > 1)) return "ios";
+  return null;
+}
+
+export function publicStoreLinks(latest: Latest | null, platform: Os | null = null) {
   const result: { label: string; url: string }[] = [];
   const ios = latest?.ios.store;
-  if (ios && /^\/([a-z]{2}\/)?app\/([^/]+\/)?id6827360772\/?$/i.test(new URL(ios.url).pathname)) {
+  if (platform !== "android" && ios && /^\/([a-z]{2}\/)?app\/([^/]+\/)?id6827360772\/?$/i.test(new URL(ios.url).pathname)) {
     result.push({ label: "App Store", url: ios.url });
   }
   const android = latest?.android.store;
-  if (android) {
+  if (platform !== "ios" && android) {
     const url = new URL(android.url);
     const ids = url.searchParams.getAll("id");
     if (url.pathname === "/store/apps/details" && ids.length === 1 && ids[0] === "com.knightaiav.dandelist") {
@@ -43,15 +53,19 @@ const strongLink: CSSProperties = {
 
 function StoreOptions({ appearance }: { appearance: "landing" | "list" }) {
   const [latest, setLatest] = useState<Latest | null>(null);
+  const [platform, setPlatform] = useState<Os | null>(null);
   useEffect(() => {
     let active = true;
+    setPlatform(phonePlatform(navigator));
     void fetchLatest("/latest.json").then((result) => {
       if (active) setLatest(result);
     });
     return () => { active = false; };
   }, []);
-  const stores = publicStoreLinks(latest);
+  const stores = publicStoreLinks(latest, platform);
   const onLanding = appearance === "landing";
+  const pending = platform === "ios" ? "The App Store download will appear here when available." :
+    platform === "android" ? "The Google Play download will appear here when available." : "Store downloads will appear here when available.";
   return (
     <div style={{ display: "grid", justifyItems: "start", gap: space[12] }} aria-live="polite">
       {stores.length ? (
@@ -70,7 +84,7 @@ function StoreOptions({ appearance }: { appearance: "landing" | "list" }) {
       )}
       {stores.length === 0 && (
         <p style={{ margin: 0, color: onLanding ? muted : "inherit" }}>
-          Store downloads will appear here when available.
+          {pending}
         </p>
       )}
     </div>
