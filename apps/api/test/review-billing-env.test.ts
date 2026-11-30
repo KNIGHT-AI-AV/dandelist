@@ -35,6 +35,12 @@ it("leaves ordinary deployments off and permits the exact isolated runtime bindi
   });
 });
 
+it("accepts the existing sandbox URL scheme used by the protected database secret", () => {
+  const databaseUrl = source.BILLING_REVIEW_DATABASE_URL.replace(/^postgresql:/, "postgres:");
+  expect(readReviewBillingEnv(live, { ...source, BILLING_REVIEW_DATABASE_URL: databaseUrl }, now.getTime())?.databaseUrl)
+    .toBe(databaseUrl);
+});
+
 it.each([
   { BILLING_REVIEW_EMAIL: undefined },
   { BILLING_REVIEW_CODE: undefined },
@@ -54,6 +60,7 @@ it.each([
 
 it.each([
   { BILLING_REVIEW_DATABASE_URL: live.DATABASE_URL },
+  { BILLING_REVIEW_DATABASE_URL: source.BILLING_REVIEW_DATABASE_URL.replace(/^postgresql:/, "https:") },
   { BILLING_REVIEW_DATABASE_URL: source.BILLING_REVIEW_DATABASE_URL.replace("fixture.instance", "foreign.instance") },
   { BILLING_REVIEW_DATABASE_URL: source.BILLING_REVIEW_DATABASE_URL + "?search_path=public" },
   { BILLING_REVIEW_JWT_SECRET: live.JWT_SECRET },
