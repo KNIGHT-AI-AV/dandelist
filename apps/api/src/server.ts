@@ -11,8 +11,11 @@ import { s3MediaStore } from "./media-store";
 import { EntitlementService } from "./entitlements";
 import { AppleVerifier, Environment } from "./billing/apple";
 import { configureBilling } from "./billing/configure";
+import { createReviewHandler } from "./billing/review";
+import { readReviewBillingEnv } from "./billing/review-env";
 
 const env = readEnv();
+const review = readReviewBillingEnv(env, process.env, Date.now());
 const db = await openDb(env.DATABASE_URL);
 const applied = await migrate(db);
 if (applied.length) console.log(`migrations applied: ${applied.join(", ")}`);
@@ -30,7 +33,7 @@ const deps: Parameters<typeof createApp>[0] = {
   mailer: env.RESEND_API_KEY ? resendMailer(env.RESEND_API_KEY, env.MAIL_FROM) : consoleMailer(),
   jwtSecret: env.JWT_SECRET,
   codePepper: env.CODE_PEPPER,
-  judge: env.JUDGE_EMAIL && env.JUDGE_CODE ? { email: env.JUDGE_EMAIL, code: env.JUDGE_CODE } : undefined,
+  judge: !review && env.JUDGE_EMAIL && env.JUDGE_CODE ? { email: env.JUDGE_EMAIL, code: env.JUDGE_CODE } : undefined,
   now: () => new Date(),
   remember: true,
   modelHistory: env.MODEL_HISTORY_ENABLED,
@@ -67,7 +70,13 @@ if (env.BILLING_SANDBOX_ENABLED && !env.ENTITLEMENTS_ENABLED) {
   const apple = new AppleVerifier({ bundleId: "com.knightaiav.dandelist", environment: Environment.SANDBOX });
   deps.billing = { enabled: true, apple: true, google: false, service: new EntitlementService(db, { enabled: true, apple }) };
 }
-const app = createApp(deps);
+const reviewDb = review && await openDb(review.databaseUrl);
+if (reviewDb) await migrate(reviewDb);
+const app = review && reviewDb
+  ? createReviewHandler(deps, { ...review, db: reviewDb }, new AppleVerifier({
+      bundleId: "com.knightaiav.dandelist", environment: Environment.SANDBOX,
+    }))
+  : createApp(deps);
 
 serve({ fetch: app.fetch, port: env.PORT }, (info) => console.log(`dandelist api listening on ${info.port}`));
 // What PostHog has queued goes before the process does (a deploy stops the old instance with SIGTERM).
@@ -78,6 +87,7 @@ const sweep = () => {
   void sweepHelp(deps).catch((e) => console.warn("help sweep failed", e instanceof Error ? e.message : e));
   // Turning generation off must not strand copies from an earlier enabled period.
   void purgeExpiredModelHistory(db).catch(()=>console.warn("model history cleanup failed"));
+  if (reviewDb) void purgeExpiredModelHistory(reviewDb).catch(() => console.warn("review model history cleanup failed"));
 };
 sweep();
 setInterval(sweep, 5 * 60_000).unref();
@@ -86,3 +96,4 @@ setInterval(sweep, 5 * 60_000).unref();
 void loadSeed(db)
   .then((r) => r && console.log(`archive seed ${r.version}: ${r.entities} entities, ${r.photos} photos`))
   .catch((e) => console.error("archive seed failed", e));
+if (reviewDb) void loadSeed(reviewDb).catch(() => console.warn("review archive seed failed"));

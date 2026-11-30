@@ -1,54 +1,55 @@
 import { usePathname } from "expo-router";
 import PostHog, { PostHogProvider } from "posthog-react-native";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, type ReactNode } from "react";
 import { POSTHOG_HOST, POSTHOG_TOKEN, type Analytics } from "./analytics-config";
-import { useAuth } from "./auth";
+import { currentAnalyticsAccount, useAuth } from "./auth";
 
-/**
- * The phone's analytics (PostHog's React Native SDK): screens, taps, crashes and session replay, tied to the account by
- * its id only, never its email. The installed SDK documents maskAllTextInputs as masking ALL text and text inputs;
- * images and sandboxed views are masked too. Off in development builds.
- */
+let identified: string | null = null;
+const mayCapture = () => identified !== null && currentAnalyticsAccount() === identified;
+
 const client = new PostHog(POSTHOG_TOKEN, {
   host: POSTHOG_HOST,
   personProfiles: "identified_only",
-  enableSessionReplay: true,
-  sessionReplayConfig: { maskAllTextInputs: true, maskAllImages: true, maskAllSandboxedViews: true, captureLog: false, captureNetworkTelemetry: false },
-  errorTracking: { autocapture: { uncaughtExceptions: true, unhandledRejections: true, console: [] } },
-  captureAppLifecycleEvents: true,
+  persistence: "memory",
+  // Native recording and push callbacks can bypass the synchronous JS capture gate.
+  enableSessionReplay: false,
+  capturePushNotificationOpened: false,
+  capturePushNotificationSubscriptions: false,
+  rageClickConfig: { enabled: false },
+  errorTracking: {
+    autocapture: { uncaughtExceptions: true, unhandledRejections: true, console: [], nativeCrashes: false },
+    exceptionSteps: { enabled: false },
+  },
+  // The SDK's automatic open event can resolve a deep-link URL after the account has changed.
+  captureAppLifecycleEvents: false,
+  before_send: event => mayCapture() ? event : null,
   disabled: __DEV__,
 });
 
 export const analytics: Analytics = {
-  capture: (event, props) => void client.capture(event, props as never),
-  screen: (name) => void client.screen(name),
-  error: (e, props) => void client.captureException(e instanceof Error ? e : new Error(String(e)), props as never),
-  sessionId: () => client.getSessionId() || undefined,
+  capture: (event, props) => { if (mayCapture()) client.capture(event, props as never); },
+  screen: name => { if (mayCapture()) client.screen(name); },
+  error: (e, props) => { if (mayCapture()) client.captureException(e instanceof Error ? e : new Error(String(e)), props as never); },
+  sessionId: () => undefined,
 };
 
-/** Screens by their route, and the account by its id while signed in. */
-function Tracker() {
-  const path = usePathname();
-  useEffect(() => {
-    // No screen event or recording while a sign-in page holds its one-time ticket (review of #139).
-    if (/^\/auth(\/|$)/.test(path || "/")) return void client.stopSessionRecording();
-    void client.startSessionRecording();
-    void client.screen(path || "/");
-  }, [path]);
-  const { status, user } = useAuth();
-  const id = status === "signedIn" ? user?.id : undefined;
-  useEffect(() => {
-    if (id) client.identify(id);
-    else if (status === "signedOut") client.reset();
-  }, [id, status]);
-  return null;
-}
-
 export function AnalyticsProvider({ children }: { children: ReactNode }) {
+  const { status, user } = useAuth();
+  const account = status === "signedIn" && user?.analyticsOptOut !== true ? user?.id ?? null : null;
+  const path = usePathname();
+  useLayoutEffect(() => {
+    if (identified === account) return;
+    if (identified !== null) client.reset();
+    identified = account;
+    if (account !== null) client.identify(account);
+  }, [account]);
+  useEffect(() => {
+    if (!/^\/auth(\/|$)/.test(path || "/")) analytics.screen(path || "/");
+  }, [account, path]);
+
+  // The synchronous SDK hook also guards already-captured handler references during React transitions.
   return (
-    // Taps are recorded by the component's test id only, never the text on it (a wish's name is the person's own).
-    <PostHogProvider client={client} autocapture={{ captureScreens: false, captureTouches: true, propsToCapture: ["testID"] }}>
-      <Tracker />
+    <PostHogProvider client={client} autocapture={account === null ? false : { captureScreens: false, captureTouches: true, propsToCapture: ["testID"] }}>
       {children}
     </PostHogProvider>
   );

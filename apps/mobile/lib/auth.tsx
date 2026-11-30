@@ -13,7 +13,7 @@ const REFRESH_KEY = "dandelist.refresh";
 /** The secret for the provider sign-in in progress; its ticket redeems only with this. */
 const VERIFIER_KEY = "dandelist.oauth.verifier";
 
-type User = { id: string; email: string };
+type User = { id: string; email: string; analyticsOptOut?: true };
 type Status = "loading" | "signedOut" | "signedIn";
 
 export type ProviderId = "apple" | "google" | "github" | "facebook";
@@ -63,10 +63,15 @@ const AuthContext = createContext<Auth | null>(null);
  * account's. Work started under one sign-in binds its requests to it (bindToSignIn): they refuse to send once it moved.
  */
 let signIn = { account: null as string | null, at: 0 };
+let analyticsAccount: string | null = null;
 const SIGN_IN = Symbol("sign-in");
 export const currentSignIn = (): number => signIn.at;
+/** Synchronous gate for telemetry callbacks that can run before React commits the new session. */
+export const currentAnalyticsAccount = (): string | null => analyticsAccount;
 /** Whose bearer the app holds from now on; the same account again (a refresh, a second sign-in) changes nothing. */
-function bearerOf(account: string | null): void {
+function bearerOf(user: User | null): void {
+  const account = user?.id ?? null;
+  analyticsAccount = user?.analyticsOptOut === true ? null : account;
   if (account !== signIn.account) signIn = { account, at: signIn.at + 1 };
 }
 
@@ -288,7 +293,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session.current = owner;
       keeper.current++;
       // The account marker moves before the new bearer can be sent.
-      bearerOf(t.user.id);
+      bearerOf(t.user);
       access.current = t.accessToken;
       refreshToken.current = t.refreshToken;
       setUser(t.user);

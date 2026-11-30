@@ -36,11 +36,10 @@ async function accountTier(deps:InferenceDeps,userId:string){
   const a=await membershipService(deps).allowance(userId);
   return a.source?"staff" as const:a.tier;
 }
-function policyFor(deps: InferenceDeps) {
-  const setup = deps.inference;
+export function admittedInferencePolicy(setup: InferenceSetup | undefined, now: number) {
   if (!setup?.apiKey || !setup.keyOrganizationVerified) throw new InferenceUnavailableError();
   try {
-    const p = readNoMetaPolicy(setup.policy, deps.now().getTime());
+    const p = readNoMetaPolicy(setup.policy, now);
     if (p.provider !== "anthropic-api" || p.modelId !== HAIKU_MODEL) throw new Error();
     // Pilot bounds. A credit-only policy replaces the $10 lifetime bound with its monthly ceiling, which admit()
     // already holds to the attested workspace cap (at most $25); its lifetime total stays within eligibleRemainingUsd.
@@ -48,6 +47,7 @@ function policyFor(deps: InferenceDeps) {
     return p;
   } catch { throw new InferenceUnavailableError(); }
 }
+const policyFor = (deps: InferenceDeps) => admittedInferencePolicy(deps.inference, deps.now().getTime());
 export function inferenceAvailable(deps: InferenceDeps): boolean { try { policyFor(deps); return true; } catch { return false; } }
 export async function inferenceReady(deps: InferenceDeps, userId: string, personUsd = 2): Promise<void> {
   const p = policyFor(deps);

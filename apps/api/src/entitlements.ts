@@ -15,7 +15,7 @@ export interface MembershipAllowance {tier:MembershipTier;state:EntitlementState
 export type EntitlementState="none"|"trialing"|"active"|"grace"|"expired"|"revoked";
 export interface Entitlement {user_id:string;state:EntitlementState;platform:"web"|"android"|"ios"|null;product:string|null;original_transaction_id:string|null;expires_at:string|Date|null;trial_started_at:string|Date|null;trial_ends_at:string|Date|null;cancel_at_period_end:boolean}
 interface Purchase {platform:"ios"|"android";key:string;original:string;product:string;state:EntitlementState;expires:Date;eventAt:Date;cancel?:boolean;trialStart?:Date;trialEnd?:Date}
-export interface EntitlementOptions {enabled?:boolean;apple?:AppleVerifier;google?:GooglePlayClient;googlePush?:GooglePushAuthenticator;packageName?:string;judge?:{email:string}}
+export interface EntitlementOptions {enabled?:boolean;apple?:AppleVerifier;appleReviewEmail?:string;google?:GooglePlayClient;googlePush?:GooglePushAuthenticator;packageName?:string;judge?:{email:string}}
 const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
 export const googleAccountId=(userId:string)=>hash(userId);
 const allowedProducts=new Set<string>(Object.values(PRODUCTS));
@@ -86,6 +86,10 @@ export class EntitlementService {
     }
     if(!userId)throw new Error("Unlinked Apple purchase");
     if(tx.appAccountToken?.toLowerCase()!==userId.toLowerCase())throw new Error("Apple account binding mismatch");
+    if(this.opts.appleReviewEmail){
+      const enrolled=await this.db.query("select id from users where id=$1 and lower(email)=$2",[userId,this.opts.appleReviewEmail]);
+      if(!enrolled.rows.length)throw new Error("Apple review account is not enrolled");
+    }
     p.eventAt=new Date(n.signedDate);p.cancel=renewal?renewal.autoRenewStatus===0:undefined;
     if(["REFUND","REVOKE"].includes(String(n.notificationType)))p.state="revoked";
     else if(["EXPIRED","GRACE_PERIOD_EXPIRED"].includes(String(n.notificationType)))p.state="expired";

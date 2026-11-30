@@ -26,6 +26,8 @@ export interface AuthDeps {
   jwtSecret: string;
   codePepper: string;
   judge?: { email: string; code: string };
+  /** The enrolled, ordinary account in the isolated Apple review app. */
+  reviewLogin?: { email: string; code: string };
   now: () => Date;
   /** Google, GitHub, Apple and Facebook sign-in; each provider stays off until its settings are present. */
   oauth?: OAuthConfig;
@@ -45,20 +47,20 @@ const refreshBody = z.object({ refreshToken: z.string().min(20).max(200) });
  * has accepted how Dandelist uses AI (consent.ts). Before that, only the few paths that send nothing to AI go through:
  * every other route, an agent key's calls and any work they would start get CONSENT_REQUIRED, older apps included.
  */
-export function requireAuth(deps: Pick<AuthDeps, "db" | "jwtSecret" | "now" | "entitlementsEnabled">): MiddlewareHandler<{ Variables: AuthVars }> {
+export function requireAuth(deps: Pick<AuthDeps, "db" | "jwtSecret" | "now" | "entitlementsEnabled" | "reviewLogin">): MiddlewareHandler<{ Variables: AuthVars }> {
   return async (c, next) => {
     const header = c.req.header("Authorization") ?? "";
     const token = header.startsWith("Bearer ") ? header.slice(7) : "";
     let claims: { userId: string; sessionId: string };
     try {
-      claims = await verifyAccess(deps.jwtSecret, token, Math.floor(deps.now().getTime() / 1000));
+      claims = await verifyAccess(deps.jwtSecret, token, Math.floor(deps.now().getTime() / 1000), !!deps.reviewLogin);
     } catch {
       return c.json({ error: "Sign in again to continue." }, 401);
     }
     // An expired session is closed too, so nothing minted for it (an agent key's calls) outlives it.
     const open = await deps.db.query<{ ai_consent_version: number | null }>(
-      "select u.ai_consent_version from sessions s join users u on u.id = s.user_id where s.id = $1 and s.user_id = $2 and s.revoked_at is null and s.expires_at > $3",
-      [claims.sessionId, claims.userId, deps.now().toISOString()],
+      "select u.ai_consent_version from sessions s join users u on u.id = s.user_id where s.id = $1 and s.user_id = $2 and s.revoked_at is null and s.expires_at > $3 and ($4::text is null or lower(u.email) = $4)",
+      [claims.sessionId, claims.userId, deps.now().toISOString(), deps.reviewLogin ? normalizeEmail(deps.reviewLogin.email) : null],
     );
     if (!open.rows.length) return c.json({ error: "Sign in again to continue." }, 401);
     // Cancelling web billing sends nothing to AI. Preserve the old consent boundary when membership is off.
@@ -73,8 +75,9 @@ export function requireAuth(deps: Pick<AuthDeps, "db" | "jwtSecret" | "now" | "e
 export function authRoutes(deps: AuthDeps) {
   const app = new Hono<{ Variables: AuthVars }>();
   const { db } = deps;
-  const judge = deps.judge
-    ? { email: normalizeEmail(deps.judge.email), hash: hashCode(deps.codePepper, normalizeEmail(deps.judge.email), deps.judge.code) }
+  const fixedLogin = deps.reviewLogin ?? deps.judge;
+  const enrolled = fixedLogin
+    ? { email: normalizeEmail(fixedLogin.email), hash: hashCode(deps.codePepper, normalizeEmail(fixedLogin.email), fixedLogin.code) }
     : undefined;
   const startsPerIp = new RateLimiter(10, 60 * 60 * 1000);
   const verifiesPerIp = new RateLimiter(30, 60 * 60 * 1000);
@@ -83,21 +86,21 @@ export function authRoutes(deps: AuthDeps) {
   const ip = (c: { req: { header(n: string): string | undefined } }) => clientIp(c.req.header("X-Forwarded-For"));
 
   async function issueSession(userId: string) {
-    const { token, hash } = newRefreshToken();
+    const { token, hash } = newRefreshToken(!!deps.reviewLogin);
     const expires = new Date(deps.now().getTime() + REFRESH_TTL_MS);
     const { rows } = await db.query<{ id: string }>(
       "insert into sessions (user_id, refresh_hash, expires_at) values ($1, $2, $3) returning id",
       [userId, hash, expires.toISOString()],
     );
     const sessionId = rows[0]!.id;
-    const accessToken = await signAccess(deps.jwtSecret, userId, sessionId, Math.floor(deps.now().getTime() / 1000));
+    const accessToken = await signAccess(deps.jwtSecret, userId, sessionId, Math.floor(deps.now().getTime() / 1000), !!deps.reviewLogin);
     return { accessToken, refreshToken: token, expiresIn: 15 * 60 };
   }
 
   async function issueEmailSession(email: string) {
     await db.query("insert into users (email) values ($1) on conflict (email) do nothing", [email]);
     const user = (await db.query<{ id: string; email: string }>("select id, email from users where email = $1", [email])).rows[0]!;
-    return { user, ...(await issueSession(user.id)) };
+    return { user: { ...user, ...(deps.reviewLogin ? { analyticsOptOut: true } : {}) }, ...(await issueSession(user.id)) };
   }
 
   app.post("/email/start", async (c) => {
@@ -107,9 +110,8 @@ export function authRoutes(deps: AuthDeps) {
     if (!startsPerIp.take(ip(c), nowMs)) return c.json({ error: "Too many sign-in attempts from this network. Try again in an hour." }, 429);
     const email = normalizeEmail(parsed.data.email);
 
-    // The configured judge code is reusable. Shared one-time rows would let one caller exhaust it for every judge.
-    // Keep the network limit above, but do not create or count email-code rows for this account.
-    if (email === judge?.email) return c.body(null, 204);
+    // The fixed code is reusable. Keep the network limit, with no one-time rows or email in the isolated app.
+    if (deps.reviewLogin || email === enrolled?.email) return c.body(null, 204);
 
     // Past the per-email cap we stop sending but still answer 204, so a stranger can't lock someone out:
     // the codes already in their inbox keep working.
@@ -142,13 +144,14 @@ export function authRoutes(deps: AuthDeps) {
     if (!parsed.success) return c.json({ error: "Enter the 6-digit code from your email." }, 400);
     if (!verifiesPerIp.take(ip(c), deps.now().getTime())) return c.json({ error: "Too many tries from this network. Try again in an hour." }, 429);
     const email = normalizeEmail(parsed.data.email);
-    if (email === judge?.email) {
+    if (email === enrolled?.email) {
       // Both hashes have the same fixed size; sameHash uses timingSafeEqual for the secret comparison.
-      if (!sameHash(judge.hash, hashCode(deps.codePepper, email, parsed.data.code))) {
+      if (!sameHash(enrolled.hash, hashCode(deps.codePepper, email, parsed.data.code))) {
         return c.json({ error: "That code doesn't match. Check the email and try again." }, 400);
       }
       return c.json(await issueEmailSession(email));
     }
+    if (deps.reviewLogin) return c.json({ error: "That code doesn't match. Check the email and try again." }, 400);
     const now = deps.now().toISOString();
     const active = await db.query("select 1 from email_codes where email = $1 and consumed_at is null and expires_at > $2 limit 1", [email, now]);
     if (!active.rows.length) return c.json({ error: "That code has expired. Request a new one." }, 400);
@@ -172,8 +175,8 @@ export function authRoutes(deps: AuthDeps) {
     const parsed = refreshBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "Sign in again to continue." }, 401);
     const { rows } = await db.query<{ id: string; user_id: string }>(
-      "update sessions set revoked_at = $2 where refresh_hash = $1 and revoked_at is null and expires_at > $2 returning id, user_id",
-      [hashRefresh(parsed.data.refreshToken), deps.now().toISOString()],
+      "update sessions set revoked_at = $2 where refresh_hash = $1 and revoked_at is null and expires_at > $2 and ($3::text is null or exists (select 1 from users where id = sessions.user_id and lower(email) = $3)) returning id, user_id",
+      [hashRefresh(parsed.data.refreshToken), deps.now().toISOString(), deps.reviewLogin ? normalizeEmail(deps.reviewLogin.email) : null],
     );
     const old = rows[0];
     if (!old) return c.json({ error: "Sign in again to continue." }, 401);
@@ -181,7 +184,7 @@ export function authRoutes(deps: AuthDeps) {
   });
 
   // Sign-in with a provider, and linking one more provider to the account that is signed in.
-  app.route("/", oauthRoutes(deps, issueSession, requireAuth(deps)));
+  if (!deps.reviewLogin) app.route("/", oauthRoutes(deps, issueSession, requireAuth(deps)));
 
   app.use("/logout", requireAuth(deps));
   app.post("/logout", async (c) => {

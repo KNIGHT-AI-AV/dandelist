@@ -140,7 +140,7 @@ export function createApp(deps: AppDeps) {
   app.get("/me", async (c) => {
     const user = (await db.query<{ id: string; email: string; created_at: string }>("select id, email, created_at from users where id = $1", [c.get("userId")])).rows[0];
     if (!user) return c.json({ error: "Sign in again to continue." }, 401);
-    return c.json({ user });
+    return c.json({ user: { ...user, ...(deps.reviewLogin ? { analyticsOptOut: true } : {}) } });
   });
 
   // Account deletion is required by the App Store; everything the user owns goes with the row.

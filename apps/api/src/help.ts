@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AgentDeps } from "./agent/routes";
-import { posthog } from "./analytics";
+import { captureServerEvent } from "./analytics";
 import { requireAuth, type AuthVars } from "./auth";
 import type { MediaStore } from "./media-store";
 import { listWishes } from "./wishes";
@@ -221,7 +221,7 @@ export function helpRoutes(deps: AgentDeps) {
       await db.query("update help_quota set sent = sent - 1 where user_id = $1 and day = $2", [userId, day]);
       return (await resend(id)) ?? c.json({ error: "That report couldn't be read." }, 400);
     }
-    posthog?.capture({
+    captureServerEvent({
       distinctId: userId,
       event: "help_requested",
       properties: { report_id: id, screen: !!screen, route: report.app.route ?? null, ...(body.data.replay ? { $session_id: body.data.replay } : {}) },

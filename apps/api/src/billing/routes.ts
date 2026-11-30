@@ -12,6 +12,7 @@ export interface BillingRoutesOptions {
   service: EntitlementService;
   apple: boolean;
   google: boolean;
+  allowTrial?: boolean;
   stripe?: StripeBilling;
   available?: () => boolean;
 }
@@ -60,7 +61,7 @@ export function billingRoutes(auth: Pick<AuthDeps, "db" | "jwtSecret" | "now">, 
     try { return c.json({ access: view(await options.service.read(c.get("userId"))), stores: { ios: options.apple, android: options.google } }); }
     catch { return c.json({ error: "Entitlement service unavailable." }, 503); }
   });
-  app.post("/trial", async c => {
+  if (options.allowTrial !== false) app.post("/trial", async c => {
     const parsed = trialBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "Invalid trial request." }, 400);
     if (options.membership && !options.available?.()) return c.json({error:MEMBERSHIP_COPY.billingUnavailable,code:"ai_unavailable"},503);
