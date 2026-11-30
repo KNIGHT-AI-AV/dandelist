@@ -25,4 +25,22 @@ export function MemberCardView({membership,name,onOpen,onPortal,onYearly,compact
     {yearlyAllowed&&web&&m.tier==="member"&&m.state==="active"&&m.billing?.platform==="web"&&m.billing.plan==="monthly"&&m.available===true&&(onYearly||onPortal)?<YearlyCardView onOpen={onYearly??onPortal!}/>:null}
   </View>;
 }
-export function MemberCard({name}:{name?:string|null}){const ui=useMembershipUI();return ui.value?<View style={{width:"100%",maxWidth:Platform.OS==="web"?420/zoom():undefined,alignSelf:"center",gap:16}}><MemberCardView membership={ui.value} name={name} yearlyAllowed={!!ui.permits?.("S15",true)} onOpen={()=>void ui.open()} onPortal={()=>void ui.portal()} onYearly={()=>void ui.open("S15")}/><TrialTimelineEntry/></View>:null;}
+export function MemberCard({ name }: { name?: string | null }) {
+  const ui = useMembershipUI();
+  if (!ui.value) return null;
+
+  return (
+    <View style={{ width: "100%", maxWidth: Platform.OS === "web" ? 420 / zoom() : undefined, alignSelf: "center", gap: 16 }}>
+      {ui.value.available === false ? <MemberText>{copy.aiUnavailable}</MemberText> : null}
+      <MemberCardView
+        membership={ui.value}
+        name={name}
+        yearlyAllowed={!!ui.permits?.("S15", true)}
+        onOpen={() => void ui.open()}
+        onPortal={() => void ui.portal()}
+        onYearly={() => void ui.open("S15")}
+      />
+      <TrialTimelineEntry />
+    </View>
+  );
+}

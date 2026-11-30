@@ -56,7 +56,7 @@
   "billingBusy": "A checkout is already in progress. Check membership again shortly.",
   "alreadyRunning": "Already running. Checking your allowance.",
   "billingUnavailable": "Billing could not be reached. You can try again.",
-  "aiUnavailable": "Research is unavailable right now. Your wishes stay saved.",
+  "aiUnavailable": "Research is unavailable right now. Your wishes stay saved. You can still add and edit wishes and compare prices you enter.",
   "renewal": "Renews at the billed price until cancelled. Manage or cancel in Settings before renewal. Billed in US dollars by Stripe.",
   "terms": "Terms",
   "privacy": "Privacy",
