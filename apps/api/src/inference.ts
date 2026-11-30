@@ -5,7 +5,7 @@ import type { Db } from "./db";
 import { assertAiConsent } from "./consent";
 import { createNoMetaDispatcher, readNoMetaPolicy, type NoMetaPolicy } from "./inference-policy";
 import { modelRouter, postgresHistory, ModelHistoryError, type Envelope, type HistoryStore, type Responder } from "./model-adapter";
-import { SpendLimitError, assertUserClaudeBudget, collectInferencePolicy, recordSpend, withHold, reservedFetch } from "./spend";
+import { SpendLimitError, assertUserClaudeBudget, collectInferencePolicy, inferenceBudgetRefusal, recordSpend, withHold, reservedFetch } from "./spend";
 import { stoppable } from "./sse";
 import { membershipService } from "./membership";
 import { MembershipError } from "./membership-errors";
@@ -53,6 +53,14 @@ export function admittedInferencePolicy(setup: InferenceSetup | undefined, now: 
 }
 const policyFor = (deps: InferenceDeps) => admittedInferencePolicy(deps.inference, deps.now().getTime());
 export function inferenceAvailable(deps: InferenceDeps): boolean { try { policyFor(deps); return true; } catch { return false; } }
+/** A new member uses the global budget. Free-tier limits and the visitor's current allowance are irrelevant. */
+export async function membershipSalesAvailable(deps: InferenceDeps): Promise<boolean> {
+  try {
+    const now = deps.now();
+    const { limits } = admittedInferencePolicy(deps.inference, now.getTime());
+    return await inferenceBudgetRefusal(deps.db, limits.dailyUsd, limits.totalUsd, now, limits.monthlyUsd) === null;
+  } catch { return false; }
+}
 export async function inferenceReady(deps: InferenceDeps, userId: string, personUsd = 2): Promise<void> {
   const p = policyFor(deps);
   await assertAiConsent(deps.db, userId);

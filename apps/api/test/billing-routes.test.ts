@@ -8,6 +8,7 @@ import { EntitlementService, PRODUCTS, googleAccountId } from "../src/entitlemen
 import { AppleVerifier, Environment } from "../src/billing/apple";
 import type { GoogleSubscription } from "../src/billing/google";
 import { testCertificates } from "./store-certificates";
+import { fixturePolicy } from "./fixture-app";
 
 let lite: PGlite, db: Db, certs: ReturnType<typeof testCertificates>, apple: AppleVerifier;
 let app: ReturnType<typeof createApp>, service: EntitlementService, google: GoogleSubscription;
@@ -21,7 +22,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await lite.close(); });
 beforeEach(async () => {
-  await db.exec("truncate users cascade"); mail.length = 0; getSubscription.mockClear();
+  await db.exec("truncate users cascade; truncate spend_ledger"); mail.length = 0; getSubscription.mockClear();
   service = new EntitlementService(db, { enabled: true, apple, google: { getSubscription }, packageName: "com.knightaiav.dandelist" });
   app = createApp({ ...deps(), billing: { enabled: true, service, apple: true, google: true } });
 });
@@ -83,6 +84,27 @@ it("native-only billing omits web checkout, portal and trial and admits a config
   const allowed = await call("POST","/me/billing/trial",a.token,{platform:"android"});
   expect(allowed.status).toBe(200);
   expect(await allowed.json()).toMatchObject({access:{state:"trialing"}});
+});
+it("native-only membership pauses new trials during exhaustion and still accepts Apple and Play receipts", async () => {
+  const clock = new Date();
+  const policy = fixturePolicy(clock, { dailyUsd: 1, totalUsd: 10 });
+  app = createApp({ ...deps(), now: () => clock, entitlementsEnabled: true, nativeOnlyBilling: true,
+    billing: { enabled: true, service, apple: true, google: true },
+    inference: { apiKey: "fixture", keyOrganizationVerified: true, policy: { ...policy, limits: { ...policy.limits, callUsd: 0.05 } },
+      fetch: async () => { throw Error("provider forbidden"); } },
+  });
+  const ios = await account(), android = await account();
+  await db.query("insert into spend_ledger(model,kind,cost_usd,created_at) values ('claude-fixture','fixture',1,$1)", [clock.toISOString()]);
+  const trial = await call("POST", "/me/billing/trial", android.token, { platform: "android" });
+  expect(trial.status).toBe(503);
+  expect(await trial.json()).toMatchObject({ code: "ai_unavailable" });
+  play(android.id);
+  const appleReceipt = await call("POST", "/me/billing/apple", ios.token, { signedTransaction: transaction(ios.id) });
+  const googleReceipt = await call("POST", "/me/billing/google", android.token, { purchaseToken: "fixture-store-token" });
+  for (const response of [appleReceipt, googleReceipt]) {
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ verified: true, access: { hasPremiumEntitlement: true } });
+  }
 });
 it("verifies an account-bound Apple receipt before reporting completion and deduplicates its replay", async () => {
   const a = await account(); const signedTransaction = transaction(a.id);

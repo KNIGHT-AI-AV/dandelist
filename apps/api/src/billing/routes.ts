@@ -16,7 +16,7 @@ export interface BillingRoutesOptions {
   allowTrial?: boolean;
   nativeOnlyBilling?: boolean;
   stripe?: StripeBilling;
-  available?: () => boolean;
+  available?: () => boolean | Promise<boolean>;
 }
 const appleBody = z.object({ signedTransaction: z.string().min(1).max(500_000) }).strict();
 const googleBody = z.object({ purchaseToken: z.string().min(1).max(16_000) }).strict();
@@ -39,9 +39,10 @@ export function billingRoutes(auth: Pick<AuthDeps, "db" | "jwtSecret" | "now">, 
     app.post("/checkout", async c => {
       const parsed = z.object({ plan: z.enum(["monthly", "yearly"]) }).strict().safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return c.json({ error: MEMBERSHIP_COPY.billingInvalid, code: "billing_invalid" }, 400);
-      if (!options.available?.()) return c.json({ error: MEMBERSHIP_COPY.billingUnavailable, code: "ai_unavailable" }, 503);
-      try { return c.json(await options.stripe!.checkout(c.get("userId"), parsed.data.plan)); }
+      if (!await options.available?.()) return c.json({ error: MEMBERSHIP_COPY.billingUnavailable, code: "ai_unavailable" }, 503);
+      try { return c.json(await options.stripe!.checkout(c.get("userId"), parsed.data.plan, options.available)); }
       catch (error) {
+        if (error instanceof BillingRefusal && error.code === "ai_unavailable") return c.json({ error: MEMBERSHIP_COPY.billingUnavailable, code: error.code }, 503);
         if (error instanceof BillingRefusal && error.code === "already_member") return c.json({ error: MEMBERSHIP_COPY.billingMember, code: error.code, platform: error.platform }, 409);
         if (error instanceof BillingRefusal && error.code === "billing_busy") return c.json({ error: MEMBERSHIP_COPY.billingBusy, code: error.code }, 409);
         return c.json({ error: MEMBERSHIP_COPY.billingUnavailable, code: "billing_unavailable" }, 503);
@@ -67,7 +68,7 @@ export function billingRoutes(auth: Pick<AuthDeps, "db" | "jwtSecret" | "now">, 
     const parsed = trialBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "Invalid trial request." }, 400);
     if (options.nativeOnlyBilling && (parsed.data.platform === "web" || !options.google || isBrowserRequest(c.req.raw.headers))) return c.json({ code: "billing_unavailable" }, 404);
-    if (options.membership && !options.available?.()) return c.json({error:MEMBERSHIP_COPY.billingUnavailable,code:"ai_unavailable"},503);
+    if (options.membership && !await options.available?.()) return c.json({error:MEMBERSHIP_COPY.billingUnavailable,code:"ai_unavailable"},503);
     try { return c.json({ access: view(await options.service.startTrial(c.get("userId"), parsed.data.platform)) }); }
     catch { return c.json({ error: "Trial activation unavailable." }, 503); }
   });

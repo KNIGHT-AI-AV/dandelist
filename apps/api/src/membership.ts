@@ -9,7 +9,7 @@ import { z } from "zod";
 import { SURFACES, eligibleSurfaces, recordUpsell, scheduleSnapshot } from "./membership-schedule";
 import { isBrowserRequest } from "./billing/browser-request";
 
-export interface MembershipDeps extends AuthDeps {entitlementsEnabled?:boolean; nativeOnlyBilling?:boolean; available?:()=>boolean}
+export interface MembershipDeps extends AuthDeps {entitlementsEnabled?:boolean; nativeOnlyBilling?:boolean; available?:()=>boolean|Promise<boolean>}
 export const membershipService=(deps:{db:AuthDeps["db"];entitlementsEnabled?:boolean;judge?:{email:string}})=>new EntitlementService(deps.db,{enabled:deps.entitlementsEnabled===true,judge:deps.judge});
 // Stable even when clients reorder JSON object keys; hashes never leave the server.
 function canonical(value:unknown):unknown {
@@ -63,7 +63,7 @@ export function membershipRoutes(deps:MembershipDeps){
     c.header("Cache-Control","no-store");
     const allowance=await membershipService(deps).allowance(c.get("userId"));
     const snapshot=await scheduleSnapshot(deps.db,c.get("userId"),allowance);
-    const available=deps.available?.()===true, e=snapshot.entitlement;
+    const available=(await deps.available?.())===true, e=snapshot.entitlement;
     // An expired entitlement can still have a renewed subscription on the customer's store.
     // Only previously verified native member history can invite the device to check.
     const recoveryPlatforms=allowance.tier==="free"&&allowance.state==="expired"
@@ -91,7 +91,7 @@ export function membershipRoutes(deps:MembershipDeps){
     if(!parsed.success || (parsed.data.at && Math.abs(Date.parse(parsed.data.at)-now)>120_000))return c.json({code:"invalid"},400);
     const allowance=await membershipService(deps).allowance(c.get("userId"));
     const s=await scheduleSnapshot(deps.db,c.get("userId"),allowance);
-    const result=await recordUpsell(deps.db,c.get("userId"),s,"surface" in parsed.data?parsed.data.surface:null,parsed.data.action,now,deps.available?.()===true);
+    const result=await recordUpsell(deps.db,c.get("userId"),s,"surface" in parsed.data?parsed.data.surface:null,parsed.data.action,now,(await deps.available?.())===true);
     if(result==="recorded"||result==="duplicate")return c.body(null,204);
     return c.json({code:result},result==="rate_limited"?429:409);
   });

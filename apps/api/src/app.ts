@@ -26,7 +26,7 @@ import { billingRoutes, type BillingRoutesOptions } from "./billing/routes";
 import { membershipRoutes } from "./membership";
 import { membershipLifecycle } from "./membership-lifecycle";
 import { notificationRoutes, billingJobRoutes, type BillingJobs } from "./billing/notifications";
-import { inferenceAvailable } from "./inference";
+import { membershipSalesAvailable } from "./inference";
 
 /**
  * The most any request may send: the biggest upload a route takes (a help report's screen, a voice clip, a photo).
@@ -127,14 +127,14 @@ export function createApp(deps: AppDeps) {
   // Separate, explicitly configured transport; absent from ordinary deployments by default.
   if (deps.billing) {
     // Keep MG-0177's separate development sandbox behavior; production web sales require the launch switch.
-    const billing = { ...deps.billing, nativeOnlyBilling:deps.nativeOnlyBilling, membership:deps.entitlementsEnabled===true, stripe: deps.entitlementsEnabled && !deps.nativeOnlyBilling ? deps.billing.stripe : undefined, available: () => inferenceAvailable(deps) };
+    const billing = { ...deps.billing, nativeOnlyBilling:deps.nativeOnlyBilling, membership:deps.entitlementsEnabled===true, stripe: deps.entitlementsEnabled && !deps.nativeOnlyBilling ? deps.billing.stripe : undefined, available: () => membershipSalesAvailable(deps) };
     app.route("/me/billing", billingRoutes(deps, billing));
     if (deps.entitlementsEnabled && billing.enabled) {
       app.route("/billing", notificationRoutes(billing));
       if (deps.billingJobs) app.route("/internal/billing", billingJobRoutes(billing, deps.billingJobs, deps.now));
     }
   }
-  if (deps.entitlementsEnabled) app.route("/me/membership",membershipRoutes({...deps,available:()=>inferenceAvailable(deps)}));
+  if (deps.entitlementsEnabled) app.route("/me/membership",membershipRoutes({...deps,available:()=>membershipSalesAvailable(deps)}));
   app.route("/me", meRoutes(deps));
   // What someone saw when they asked for help, kept private for the team (help.ts).
   app.route("/help", helpRoutes(deps));
