@@ -114,8 +114,11 @@ export function inferenceFor(deps: InferenceDeps, userId: string, kind: string, 
   onCost?: (usd: number) => Promise<void>;
   onTransportAttempt?: () => void;
   sessionId?: string;
+  research?: { runId: string; phase: "hunt" | "photo" };
 } = {}): { responses: Responder } {
-  const p = policyFor(deps), setup = deps.inference!, scope = `run:${randomUUID()}`;
+  const p = policyFor(deps), setup = deps.inference!;
+  // Each phase keeps its own existing ceiling. Settlement retains its unique reservation ID.
+  const scope = opts.research ? `research:${opts.research.runId}:${opts.research.phase}` : `run:${randomUUID()}`;
   const quote = setup.transport?.quote ?? haikuMaximumCharge;
   const dispatch = createNoMetaDispatcher(p, async d => {
     // A queued hold or background job may outlive its initial consent read. Check again immediately before I/O.

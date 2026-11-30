@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { Hono, type Context } from "hono";
+import { z } from "zod";
 import { requireAuth, type AuthVars } from "./auth";
 import type { Db } from "./db";
 import { GUEST_DAILY_USD } from "./guest";
@@ -159,6 +160,59 @@ export function adminRoutes(deps: AdminDeps) {
         savedNoteCount: num(r.saved_notes),
       },
     });
+  });
+
+  // Cohort dates refer to admission. Settlements can land later, so don't filter them by cohort end.
+  app.get("/research-economics", async (c) => {
+    const bounds = z.object({ from: z.string().date(), to: z.string().date() }).safeParse({
+      from: c.req.query("from"), to: c.req.query("to"),
+    });
+    if (!bounds.success) return c.json({ error: "Use from and to UTC dates (YYYY-MM-DD)." }, 400);
+    const { from, to } = bounds.data;
+    const span = Date.parse(to) - Date.parse(from);
+    if (span <= 0 || span > ADMIN_MAX_DAYS * 86_400_000 || to > deps.now().toISOString().slice(0, 10)) {
+      return c.json({ error: `Use a closed UTC interval of 1 to ${ADMIN_MAX_DAYS} days.` }, 400);
+    }
+
+    const { rows } = await deps.db.query(
+      `with cohort as (
+         select id, user_id, admission_tier, status,
+           coalesce(result @> '{"options":[{"status":"verified"}]}'::jsonb, false)
+             and not coalesce(result @> '{"provisional":true}'::jsonb, false) as checked
+         from agent_runs where created_at >= $1 and created_at < $2
+       ), per_run as (
+         select c.admission_tier, c.status, c.checked, s.confirmed, s.unconfirmed, s.unresolved
+         from cohort c cross join lateral (
+           select coalesce(sum(l.cost_usd) filter (where l.kind = 'research'), 0) as confirmed,
+             coalesce(sum(l.cost_usd) filter (where l.kind = 'research:unconfirmed'), 0) as unconfirmed,
+             count(*) filter (where l.reservation_id is null) as unresolved
+           from spend_reservations r left join spend_ledger l on l.reservation_id = r.id
+             and l.kind in ('research', 'research:unconfirmed')
+           where r.pool = 'claude' and r.scope like 'research:%' and r.user_id = c.user_id::text
+             and r.scope in ('research:' || c.id || ':hunt', 'research:' || c.id || ':photo')
+         ) s
+       ), tiers as (
+         select admission_tier, count(*)::int as admitted,
+           count(*) filter (where status = 'done')::int as completed,
+           count(*) filter (where status = 'done' and checked)::int as checked,
+           count(*) filter (where status = 'running')::int as running,
+           count(*) filter (where status = 'error')::int as failed,
+           sum(confirmed) as confirmed, sum(unconfirmed) as unconfirmed, sum(unresolved)::int as unresolved
+         from per_run group by admission_tier
+       )
+       select coalesce(admission_tier, 'unknown') as "admissionTier", admitted, completed, running, failed,
+         checked as "checkedCompletions",
+         case when admission_tier is not null then confirmed::float8 end as "confirmedUsd",
+         case when admission_tier is not null then unconfirmed::float8 end as "unconfirmedUsd",
+         case when admission_tier is not null then unresolved end as "reservationsWithoutSettlement",
+         case when admission_tier is not null and running = 0 and unresolved = 0
+           then ((confirmed + unconfirmed) / nullif(completed, 0))::float8 end as "recordedUsdPerCompletion",
+         case when admission_tier is not null and running = 0 and unresolved = 0
+           then ((confirmed + unconfirmed) / nullif(checked, 0))::float8 end as "recordedUsdPerCheckedCompletion"
+       from tiers order by 1`,
+      [`${from}T00:00:00.000Z`, `${to}T00:00:00.000Z`],
+    );
+    return c.json({ from, to, currency: "USD", tiers: rows });
   });
 
   // Model use by day and kind (spend_ledger), with today's and all-time totals against the caps.

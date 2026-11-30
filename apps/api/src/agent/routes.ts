@@ -306,9 +306,10 @@ export function agentRoutes(deps: AgentDeps) {
     const request = explicitKey ?? (deps.entitlementsEnabled && (!refusal || overQuota) ? randomUUID() : null);
     const token = request === null ? null : randomUUID();
     const { rows: [claim] } = await db.query<{ outcome: string; run: RunRow | null }>(
-      "select outcome, run from agent_claim_run($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
+      "select outcome, run from agent_claim_run($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
       [...reuseArgs, deps.now().toISOString(), JSON.stringify(draft ?? pendingDraft(text!)), JSON.stringify(answers), runCap,
-        request, request === null ? null : fingerprintForMembership, token],
+        request, request === null ? null : fingerprintForMembership, token,
+        deps.entitlementsEnabled ? null : runCap === RUNS_PER_JUDGE_PER_DAY ? "staff" : "pilot"],
     );
     if (claim?.outcome === "reuse" && claim.run) return reuse(claim.run);
     if (claim?.outcome === "not_ready" && refusal) {
@@ -327,6 +328,8 @@ export function agentRoutes(deps: AgentDeps) {
 
     const touch = () => deps.now().toISOString();
     const addCost = async (usd: number) => void (await db.query("update agent_runs set cost_usd = cost_usd + $1 where id = $2", [usd.toFixed(6), run.id]));
+    const researchFor = (phase: "hunt" | "photo", signal: AbortSignal): Meta =>
+      inferenceFor(deps, userId, "research", { personUsd: USER_DAILY_USD, signal, onCost: addCost, research: { runId: run.id, phase } });
     const onStep = async (step: Step) =>
       void (await db.query("update agent_runs set steps = steps || $1::jsonb, updated_at = $2 where id = $3 and status = 'running'", [JSON.stringify([step]), touch(), run.id]));
     // The agent keeps working after this response; the app polls GET /agent/runs/:id for its trail. The fast card
@@ -338,7 +341,7 @@ export function agentRoutes(deps: AgentDeps) {
     const deadline = remaining > 0 ? AbortSignal.timeout(remaining) : AbortSignal.abort();
     const shopping = shoppingFor(userId, draft?.region ?? "US", draft?.currency ?? "USD", addCost);
     const fast: { result: ReturnType<typeof resultOf> | null } = { result: null };
-    const hunt = huntWish(withNotes(metaFor(userId, "research", addCost, AbortSignal.any([stop.signal, deadline])), notes), {
+    const hunt = huntWish(withNotes(researchFor("hunt", AbortSignal.any([stop.signal, deadline])), notes), {
       text,
       draft,
       answers,
@@ -373,7 +376,7 @@ export function agentRoutes(deps: AgentDeps) {
           if (deadline.aborted) return done(result);
           await db.query("update agent_runs set result = $1::jsonb, updated_at = $2 where id = $3 and status = 'running'", [JSON.stringify({ ...result, provisional: true }), touch(), run.id]);
           const shot = new AbortController();
-          const looking = metaFor(userId, "research", addCost, AbortSignal.any([shot.signal, deadline]));
+          const looking = researchFor("photo", AbortSignal.any([shot.signal, deadline]));
           const fetcher = deps.webFetch ?? publicFetch;
           const photo = await (hunted.worth.worth === "money" ? moneyPhoto(looking, { fetcher, archive, by: Date.now() + MONEY_PHOTO_MS }) : pricelessPhoto(looking, hunted.draft, { fetcher, by: Date.now() + PRICELESS_PHOTO_MS }))
             .catch(() => null)

@@ -99,6 +99,8 @@ it("resumes the same research after a lost response in the free pilot", async ()
 });
 
 it("coalesces competing member claims without changing keyed duplicate and conflict responses", async () => {
+  await db.query("select entitlement_apply_event($1,'ios','fixture-purchase','fixture-event','fixture-original',$2,'active',$3,$4,false,null,null)",
+    [userId, PRODUCTS.monthly, new Date(clock.getTime() + 86_400_000), clock]);
   let unblock!: () => void;
   const waiting = new Promise<void>(resolve => { unblock = resolve; });
   respond.mockImplementation(async () => { await waiting; throw Error("Synthetic provider failure"); });
@@ -120,6 +122,7 @@ it("coalesces competing member claims without changing keyed duplicate and confl
     expect((await call("/agent/runs", body, attachedKey)).status).toBe(409);
     expect(await usage("hunt")).toBe(1);
     expect(background).toHaveLength(1);
+    expect((await db.query("select admission_tier from agent_runs where id=$1", [id])).rows).toEqual([{ admission_tier: "member" }]);
 
     // A changed request gets separate work even when the completed-cache fingerprint matches.
     const changed = await call("/agent/runs", { ...body, persona: "heir" });
@@ -135,6 +138,44 @@ it("coalesces competing member claims without changing keyed duplicate and confl
   } finally {
     unblock();
     await Promise.all(background);
+    respond.mockImplementation(async () => { throw Error("Synthetic provider failure"); });
+  }
+});
+
+it("snapshots the tier at serialized admission even when it changes after preflight and before settlement", async () => {
+  const initialQuery = db.query.bind(db);
+  const chooseTrial = vi.spyOn(db, "query").mockImplementation(async <T>(sql: string, values?: unknown[]) => {
+    if (sql.startsWith("select outcome, run from agent_claim_run(")) {
+      await initialQuery("select entitlement_start_trial($1,'android')", [userId]);
+    }
+    return initialQuery<T>(sql, values);
+  });
+  let unblock!: () => void, firstAttempt!: () => void;
+  const pending = new Promise<void>(resolve => { unblock = resolve; });
+  const attempted = new Promise<void>(resolve => { firstAttempt = resolve; });
+  respond.mockImplementation(async () => { firstAttempt(); await pending; throw Error("Synthetic provider failure"); });
+  try {
+    const request = await call("/agent/runs", { text: "A synthetic camera" });
+    expect(request.status).toBe(202);
+    const run = await researchRun(request);
+    expect(run).not.toHaveProperty("admission_tier");
+    await attempted;
+    await initialQuery("update entitlements set trial_ends_at=$2,expires_at=$2 where user_id=$1", [userId, clock]);
+    expect((await service.allowance(userId)).tier).toBe("free");
+    unblock();
+    await Promise.all(background);
+    expect((await initialQuery("select admission_tier,status from agent_runs where id=$1", [run.id])).rows)
+      .toEqual([{ admission_tier: "trial", status: "error" }]);
+    const costs = await initialQuery<{ kind: string; tier: string; scope: string }>(
+      "select l.kind,l.tier,r.scope from spend_ledger l join spend_reservations r on r.id=l.reservation_id where l.user_id=$1",
+      [userId]);
+    expect(costs.rows).toHaveLength(respond.mock.calls.length);
+    expect(costs.rows.some(row => row.tier === "free")).toBe(true);
+    expect(costs.rows.every(row => row.scope === `research:${run.id}:hunt` && row.kind === "research:unconfirmed")).toBe(true);
+  } finally {
+    unblock();
+    await Promise.all(background);
+    chooseTrial.mockRestore();
     respond.mockImplementation(async () => { throw Error("Synthetic provider failure"); });
   }
 });

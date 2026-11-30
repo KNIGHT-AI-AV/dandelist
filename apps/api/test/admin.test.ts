@@ -68,7 +68,7 @@ describe("the admin view", () => {
   it("is the plain 404 of a missing path to everyone but the owner: signed out, a bad token, or any other account", async () => {
     const other = await signIn("ada@example.com");
     const missing = await app.request("/no-such-path");
-    for (const path of ["/admin/usage", "/admin/accounts", "/admin/issues", "/admin/inference-readiness"]) {
+    for (const path of ["/admin/usage", "/admin/accounts", "/admin/issues", "/admin/inference-readiness", "/admin/research-economics"]) {
       for (const res of [await call(path, null), await call(path, "not-a-token"), await call(path, other.token)]) {
         expect(res.status).toBe(404);
         expect(await res.text()).toBe(await missing.clone().text());
@@ -93,6 +93,60 @@ describe("the admin view", () => {
     const res = await call("/admin/usage", owner.token);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-robots-tag")).toBe("noindex");
+  });
+
+  it("returns only closed-cohort research economics, including late and failed spend without duplicating results", async () => {
+    const owner = await signIn(OWNER);
+    const other = await signIn("ada@example.com");
+    const addRun = async (tier: string | null, status: string, result: unknown, at = "2026-10-31T00:00:00Z") =>
+      (await db.query<{ id: string }>(
+        "insert into agent_runs(user_id,cache_key,draft,status,result,created_at,admission_tier) values($1,'fixture','{}',$2,$3,$4,$5) returning id",
+        [other.id, status, result == null ? null : JSON.stringify(result), at, tier],
+      )).rows[0]!.id;
+    const options = [{ status: "verified" }, { status: "verified" }];
+    const completed = await addRun("member", "done", { options, provisional: false });
+    const estimate = await addRun("member", "done", { options: [{ status: "estimate" }] });
+    const failed = await addRun("member", "error", { options, provisional: true });
+    await addRun(null, "done", { options });
+    await addRun("member", "done", { options }, "2026-11-01T00:00:00Z");
+    const share = async (runId: string, phase: "hunt" | "photo", usd: number, kind = "research", id = other.id) => {
+      const r = await reserve(db, { pool: "claude", userId: id, scope: `research:${runId}:${phase}`, usd });
+      if (r === "slots") throw Error("Fixture could not reserve");
+      const usage = { model: "claude-test", inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, searches: 0 };
+      const late = new Date("2026-11-01T00:02:00Z");
+      expect(await settle(db, r.id, id, kind, usage, usd, late)).toBe(true);
+      expect(await settle(db, r.id, id, kind, usage, usd, late)).toBe(false);
+    };
+    await share(completed, "hunt", .012);
+    await share(completed, "photo", .005);
+    await share(estimate, "hunt", .003);
+    await share(failed, "hunt", .02, "research:unconfirmed");
+    await share(completed, "hunt", .04, "research", owner.id);
+    await db.query("insert into spend_ledger(user_id,model,kind,cost_usd,created_at) values($1,'claude-test','research',.05,'2026-10-31T12:00:00Z')", [other.id]);
+
+    const path = "/admin/research-economics?from=2026-10-31&to=2026-11-01";
+    const response = await call(path, owner.token);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      from: "2026-10-31", to: "2026-11-01", currency: "USD",
+      tiers: [
+        { admissionTier: "member", admitted: 3, completed: 2, checkedCompletions: 1, running: 0, failed: 1,
+          confirmedUsd: .02, unconfirmedUsd: .02, reservationsWithoutSettlement: 0,
+          recordedUsdPerCompletion: .02, recordedUsdPerCheckedCompletion: .04 },
+        { admissionTier: "unknown", admitted: 1, completed: 1, checkedCompletions: 1, running: 0, failed: 0,
+          confirmedUsd: null, unconfirmedUsd: null, reservationsWithoutSettlement: null,
+          recordedUsdPerCompletion: null, recordedUsdPerCheckedCompletion: null },
+      ],
+    });
+
+    const missing = await reserve(db, { pool: "claude", userId: other.id, scope: `research:${failed}:hunt`, usd: .02 });
+    if (missing === "slots") throw Error("Fixture could not reserve");
+    await missing.release();
+    const uncertain = await (await call(path, owner.token)).json() as Json;
+    expect(uncertain.tiers[0]).toMatchObject({ reservationsWithoutSettlement: 1, unconfirmedUsd: .02, recordedUsdPerCompletion: null });
+    expect((await call("/admin/research-economics?from=2026-02-30&to=2026-11-01", owner.token)).status).toBe(400);
+    expect((await call("/admin/research-economics?from=2026-11-02&to=2026-11-03", owner.token)).status).toBe(400);
+    expect(await (await call("/admin/research-economics?from=2026-10-29&to=2026-10-30", owner.token)).json()).toMatchObject({ tiers: [] });
   });
 
   it("reads a real empty readiness baseline without granting permission to infer", async () => {
