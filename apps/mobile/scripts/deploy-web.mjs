@@ -5,6 +5,7 @@
  */
 import { execFileSync, execSync } from "node:child_process";
 import { copyFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { validateUpdateFeed } from "./validate-update-feed.mjs";
 
 const args = process.argv.slice(2);
 if (args.some((arg) => arg !== "--build-only")) throw new Error("Only --build-only is supported");
@@ -23,6 +24,7 @@ const env = {
   EXPO_PUBLIC_WEB_VERSION: process.env.EXPO_PUBLIC_WEB_VERSION || webVersion(),
 };
 const run = (cmd) => execSync(cmd, { stdio: "inherit", env, cwd: new URL("..", import.meta.url) });
+validateUpdateFeed(JSON.parse(readFileSync(new URL("../public/latest.json", import.meta.url), "utf8")));
 run("npx expo export --platform web --clear");
 // The same published, script-free store pages as export:web; Cloudflare Pages serves these files before SPA fallback.
 run("node scripts/export-legal.cjs");
@@ -31,12 +33,7 @@ run("node scripts/export-legal.cjs");
 // this bundle's version added. Stop rather than publish a file the apps can't read.
 const latestFile = new URL("../dist/latest.json", import.meta.url);
 const latest = JSON.parse(readFileSync(latestFile, "utf8"));
-for (const os of ["ios", "android"]) {
-  const { build, url } = latest[os] ?? {};
-  if (!Number.isInteger(build) || build < 1 || typeof url !== "string" || (url !== "" && !url.startsWith("https://"))) {
-    throw new Error(`public/latest.json: ${os} needs a whole build number and an https url ("" never asks)`);
-  }
-}
+validateUpdateFeed(latest);
 latest.web = { version: env.EXPO_PUBLIC_WEB_VERSION };
 writeFileSync(latestFile, `${JSON.stringify(latest, null, 2)}\n`);
 
@@ -47,7 +44,7 @@ const first = `<meta name="theme-color" content="${BG.emerald}"><style>html,body
 copyFileSync(new URL("../assets/apple-touch-icon.png", import.meta.url), new URL("../dist/apple-touch-icon.png", import.meta.url));
 const touch = `<link rel="apple-touch-icon" href="/apple-touch-icon.png">`;
 // What search results and link previews show (passed aitextclean.com, 2026-10-29).
-const SUMMARY = "List the things you want. An AI agent looks up their real prices, and Dandelist shows what they cost and what it takes to keep them.";
+const SUMMARY = "Save wishes, estimate prices or enter your own, and see how running costs affect what you can afford. Free on the web.";
 const description = `<meta name="description" content="${SUMMARY}">`;
 // The card a shared link opens into: the glass D at 1200x630 (public/og.jpg, which the export copies to the root).
 const SITE = "https://dandelist.knightaiav.com";
