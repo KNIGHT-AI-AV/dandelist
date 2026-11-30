@@ -66,7 +66,11 @@ const createBody = z.object({
     .optional(),
 });
 
-const patchBody = createBody.partial().refine((b) => Object.keys(b).length > 0, "Nothing to change.");
+const manualEditGuard = z.object({ name: z.string().min(1).max(200), upfrontCents: z.number().int().min(0).max(MAX_CENTS) });
+const patchBody = createBody.partial().extend({ manualEdit: manualEditGuard.optional() })
+  .refine((b) => b.manualEdit
+    ? (b.name !== undefined || b.upfrontCents !== undefined) && Object.keys(b).every((k) => ["manualEdit", "name", "upfrontCents"].includes(k))
+    : Object.keys(b).length > 0, "Nothing to change.");
 const linkPreviewBody = z.object({ url: sellerUrl });
 const confirmationToken = z.string().min(1).max(16_384);
 const linkConfirmBody = z.object({ confirmation: confirmationToken });
@@ -278,10 +282,20 @@ export function wishRoutes(deps: DescribeDeps & { webFetch?: Fetcher }) {
     }
     set("updated_at", deps.now().toISOString());
     vals.push(id.data, c.get("userId"));
+    const owner = `id = $${vals.length - 1} and user_id = $${vals.length}`;
+    let manual = "";
+    if (p.manualEdit) {
+      vals.push(p.manualEdit.name, p.manualEdit.upfrontCents);
+      manual = ` and name = $${vals.length - 1} and upfront_cents = $${vals.length}
+        and details->>'manualEntry' = 'true' and details->'sellerLink' is null
+        and coalesce(details->'agent'->>'runId', '') = '' and details->>'worth' is null
+        and details->>'noPriceYet' is distinct from 'true'`;
+    }
     const { rows } = await db.query<Row>(
-      `update wishes set ${sets.join(", ")} where id = $${vals.length - 1} and user_id = $${vals.length} returning ${COLUMNS}`,
+      `update wishes set ${sets.join(", ")} where ${owner}${manual} returning ${COLUMNS}`,
       vals,
     );
+    if (!rows[0] && p.manualEdit) return c.json({ error: "Check the changes and try again." }, 409);
     if (!rows[0]) return c.json({ error: "That wish wasn't found." }, 404);
     return c.json({ wish: toWish(rows[0]) });
   });
