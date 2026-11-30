@@ -154,7 +154,7 @@ export default function PickDetail() {
             </Text>
           ) : (
             <View style={{ gap: layout.stack.base }}>
-              <Text style={[type.footnote, { color: p.ink2 }]}>Add it and your Dandy finds the real price.</Text>
+              <Text style={[type.footnote, { color: p.ink2 }]}>Add it to explore the price and running costs.</Text>
               <View style={{ gap: space[4] }}>
                 <PrimaryButton label="Add to my list" commit onPress={add} />
                 <QuietButton label="Not for me" onPress={skip} style={{ alignSelf: "center" }} />

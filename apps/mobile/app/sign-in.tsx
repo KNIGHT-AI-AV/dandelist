@@ -149,11 +149,11 @@ export default function SignIn() {
               </Rise>
               <Rise {...enter(1)}>
                 <Text accessibilityRole="header" style={[t.display, { color: p.ink }]}>
-                  Price everything{"\n"}you <Text style={{ fontFamily: fonts.displayItalic, color: p.accentText }}>want</Text>.
+                  Plan for what{"\n"}you <Text style={{ fontFamily: fonts.displayItalic, color: p.accentText }}>want</Text>.
                 </Text>
               </Rise>
               <Rise {...enter(2)}>
-                <Text style={[type.body, { color: p.ink2, marginBottom: layout.stack.tight }]}>Dandelist finds the real price of everything you want, and what it costs over the years.</Text>
+                <Text style={[type.body, { color: p.ink2, marginBottom: layout.stack.tight }]}>Save the things you want and see what they might cost to buy and keep.</Text>
               </Rise>
               {options ? (
                 <Rise {...enter(3)}>

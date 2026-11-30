@@ -23,6 +23,7 @@ import { thoughtOf } from "../lib/reveal";
 import { play, preloadSounds } from "../lib/sound";
 import { layout, type, usePalette, useTheme } from "../lib/theme";
 import { welcomeBack } from "../lib/back-target";
+import { readGuestWishDraft, writeGuestWishDraft } from "../lib/guest-wish-draft";
 import { cataloguePool, emptyWelcome, fetchPool, listTotal, listed, loadWelcome, markTitleSeen, saveWelcome, seenTitle, type FirstWish, type PoolItem, type WelcomeState } from "../lib/welcome";
 import { startWelcome } from "../lib/welcome-start";
 import { welcomeSteps, type Fade } from "../lib/welcome-steps";
@@ -255,16 +256,24 @@ export default function Welcome() {
   const startVoting = (from: Step, text: string) => {
     const leave = steps.leave(from);
     if (!leave) return;
-    if (latest.current.wish?.text !== text) {
-      made.current = [];
-      patch((s) => ({ ...s, wish: { text } }));
-    }
+    const previous = latest.current;
+    const wish = previous.wish?.text === text ? previous.wish : { text };
+    if (wish !== previous.wish) made.current = [];
+    const next = { ...previous, wish, items: [], kept: false };
+    setState(next);
+    void saveWelcome(next).then(async () => {
+      if (Platform.OS !== "web") return;
+      // The browser can allow tab storage while refusing persistent storage.
+      const stored = await loadWelcome();
+      if (stored?.wish?.text === text && !stored.kept && readGuestWishDraft("").trim() === text) {
+        writeGuestWishDraft(null);
+      }
+    }).catch(() => { /* The wish is still available on this screen. */ });
     seen.current = new Set();
     rounds.current = 0;
     answered.current = 0;
-    patch((s) => ({ ...s, items: [] }));
     setDone(1);
-    leave.to(nextVote(latest.current) ?? { kind: "when" });
+    leave.to(nextVote(next) ?? { kind: "when" });
   };
 
   /** A vote on the `at` pair; if they went Back before its price landed in the meter, it never happened. */
@@ -357,7 +366,7 @@ export default function Welcome() {
   const ticker =
     step.kind === "vote" && state.wish
       ? pricing === "pricing"
-        ? { text: thought?.text ?? `Finding the real price of ${wishTitle}`, done: false }
+        ? { text: thought?.text ?? `Checking costs for ${wishTitle}`, done: false }
         : found && state.wish.option
           ? { text: `${wishTitle}: ${dollars(state.wish.option.upfrontCents)}, on your list`, done: true }
           : null

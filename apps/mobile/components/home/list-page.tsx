@@ -291,7 +291,7 @@ export function ListPage() {
                 <Shade from={0.1} />
                 <Eyebrow color={p.ink}>Your first wish</Eyebrow>
                 <Text style={[t.title1, { color: p.ink }]}>What do you want?</Text>
-                <Text style={[type.callout, { color: p.ink2 }]}>Say it below. You get the real price, and what it costs to keep.</Text>
+                <Text style={[type.callout, { color: p.ink2 }]}>Type a wish below to explore what it might cost.</Text>
               </View>
             </Presence>
             <Presence show={late && loading} appear={0} collapse={false} rise={false}>

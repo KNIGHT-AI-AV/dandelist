@@ -7,6 +7,7 @@ import { fetch as streamingFetch } from "expo/fetch";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform } from "react-native";
 import { getSecret, setSecret } from "./storage";
+import { writeGuestWishDraft } from "./guest-wish-draft";
 
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8080";
 const REFRESH_KEY = "dandelist.refresh";
@@ -292,6 +293,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       access.current = t.accessToken;
       refreshToken.current = t.refreshToken;
       setUser(t.user);
+      writeGuestWishDraft(null);
       setStatus("signedIn");
       return (await step(owner, write(REFRESH_KEY, t.refreshToken, () => session.current === owner))) && latest(owner);
     },
