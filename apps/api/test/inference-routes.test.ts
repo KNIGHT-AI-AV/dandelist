@@ -95,8 +95,8 @@ describe("MG0177 membership route boundary",()=>{
   });
   it("a 24-hour cached hunt remains readable at quota without another admission",async()=>{
     entitlementsEnabled=true;rebuild();await fill("hunt",3);
-    const text="A camera",key=(await import("node:crypto")).createHash("sha256").update(JSON.stringify(["text",text.toLowerCase(),[]])).digest("hex");
-    await db.query("insert into agent_runs(user_id,cache_key,status,draft,answers,created_at,updated_at)values($1,$2,'done','{}','[]',$3,$3)",[userId,key,clock.toISOString()]);
+    const text="A trip to Lisbon",key=(await import("node:crypto")).createHash("sha256").update(JSON.stringify(["text",text.toLowerCase(),[]])).digest("hex");
+    await db.query("insert into agent_runs(user_id,cache_key,status,draft,answers,created_at,updated_at)values($1,$2,'done',$3,'[]',$4,$4)",[userId,key,JSON.stringify({kind:"visit"}),clock.toISOString()]);
     const r=await call("POST","/agent/runs",{text});expect(r.status).toBe(200);expect((await r.json() as any).run.cached).toBe(true);
     expect((await db.query("select * from entitlement_hunts")).rows).toHaveLength(3);expect(requests).toHaveLength(0);
     const conflicting=await app.request("/agent/runs",{method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json","Idempotency-Key":"fixture_hunt_0"},body:JSON.stringify({text})});expect(conflicting.status).toBe(409);

@@ -169,11 +169,18 @@ it.each(pages)("$name typed research checks the cited price before verification 
     });
     const email = "synthetic-research@example.com";
     expect((await call("/auth/email/start", { email })).ok).toBe(true);
-    const auth = (await (await call("/auth/email/verify", { email, code: mail.at(-1) })).json()) as { accessToken: string };
+    const auth = (await (await call("/auth/email/verify", { email, code: mail.at(-1) })).json()) as { accessToken: string; user: { id: string } };
     const token = await accepted(app, auth.accessToken);
+    const oldKey = createHash("sha256").update(JSON.stringify(["text", prompt.toLowerCase(), []])).digest("hex");
+    const previous = await db.query<{ id: string }>(
+      `insert into agent_runs (user_id, cache_key, status, draft, answers, result, created_at, updated_at)
+       values ($1, $2, 'done', '{"kind":"buy"}', '[]', '{"previous":true}', $3, $3) returning id`,
+      [auth.user.id, oldKey, clock.toISOString()],
+    );
     const start = await call("/agent/runs", { text: prompt }, token);
     expect(start.status).toBe(202);
     const { run: initial } = (await start.json()) as { run: Run };
+    expect(initial.id).not.toBe(previous.rows[0]?.id);
     const poll = async () => ((await (await call("/agent/runs/" + initial.id, undefined, token)).json()) as { run: Run }).run;
     let first: Run | undefined;
     for (let i = 0; i < 80; i++) {
@@ -210,6 +217,13 @@ it.each(pages)("$name typed research checks the cited price before verification 
     if (page.priceCurrency !== page.quotedCurrency) expect(final.result?.options[0]).toMatchObject({
       status: "verified", source: { price: 449, currency: "CAD", rate: 0.73, rateDate: "2026-11-30" }, upfrontCents: 32_777,
     });
+    const callsBeforeRepeat = calls.length;
+    const repeat = await call("/agent/runs", { text: prompt }, token);
+    expect(repeat.status).toBe(200);
+    expect(await repeat.json()).toMatchObject({ run: { id: initial.id, cached: true } });
+    expect(calls).toHaveLength(callsBeforeRepeat);
+    const original = await db.query("select result from agent_runs where id = $1", [previous.rows[0]?.id]);
+    expect(original.rows).toEqual([{ result: { previous: true } }]);
   } finally {
     releaseFinal();
     await pg.close();

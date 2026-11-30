@@ -7,7 +7,7 @@ import { estimateCard } from "../src/agent/estimate";
 import { huntWish, mergeFast, type HuntResult } from "../src/agent/find";
 import { lineFor } from "../src/agent/lines";
 import { bareName, closestPage, mediaKindOf, namesWish, parseAmount, photoCandidates, quickFind, readCandidates, wholeMention, wishWords, type ProductPage } from "../src/agent/quick";
-import { priceBasis, priceMentions, structuredPrices } from "../src/agent/tools";
+import { matchesSellerOffer, priceBasis, priceMentions, structuredPrices } from "../src/agent/tools";
 import { listingData } from "../src/dream/pages";
 import { imageResponse, jpegHeader, pngHeader } from "./images";
 import { visionReply } from "./vision";
@@ -43,7 +43,7 @@ const PAGES: Record<string, string> = {
   [DAYTONA]: html(`<title>Rolex Daytona | Watch Shop</title>${ld({ "@type": "Product", name: "Rolex Cosmograph Daytona", image: "/daytona.jpg", offers: { price: 15100, priceCurrency: "USD" } })}`, "<p>Daytona $15,100</p>"),
   [JEWELLER]: html(`<title>Rolex Submariner Date | Fine Jeweller</title><meta property="og:image" content="/static/logo.png">`, "<p>Rolex Submariner Date, new. Our price: $10,500.</p>"),
   [CHRONO]: html(
-    `<title>Rolex Submariner Date 126610LN | Chrono</title><meta property="og:site_name" content="Chrono">${ld({ "@type": "Product", name: "Rolex Submariner Date 126610LN", image: "https://img.chrono.example/sub-126610ln.jpg", offers: { "@type": "Offer", price: 9500, priceCurrency: "EUR", availability: "InStock" } })}`,
+    `<title>Rolex Submariner Date 126610LN | Chrono</title><meta property="og:site_name" content="Chrono">${ld({ "@type": "Product", name: "Rolex Submariner Date 126610LN", sku: "126610LN", image: "https://img.chrono.example/sub-126610ln.jpg", offers: { "@type": "Offer", price: 9500, priceCurrency: "EUR", availability: "InStock" } })}`,
     "<h1>Rolex Submariner Date 126610LN</h1><p>Rolex Submariner Date in Oystersteel.</p><p>EUR 9,500</p>",
   ),
   [VAGUE]: html(`<title>Rolex Submariner Date review | Watch Blog</title>`, "<p>The Submariner Date is a classic. Prices vary.</p>"),
@@ -126,6 +126,17 @@ beforeEach(() => {
 });
 const ctx = (by = Date.now() + 10_000) => ({ fetcher: fakeWeb, now: () => clock, onStep: (s: Step) => void steps.push(s), by });
 const metaOf = (fn: (body: Body) => unknown): Meta => ({ responses: async (body) => fn(body) as never });
+
+describe("product offer identity", () => {
+  it("requires the extra terms to identify a requested product or corroborated SKU", () => {
+    const manual = { name: "Leica Q3 43 User Manual", sku: "MANUAL-Q343", amount: 24, currency: "USD" };
+    expect(matchesSellerOffer(manual, 24, "USD", "Leica Q3 43", "Leica Q3 43")).toBe(false);
+    expect(matchesSellerOffer(manual, 24, "USD", "Leica Q3 43 User Manual")).toBe(true);
+    const camera = { name: "Leica Q3 43 Black 19084", sku: "19084", amount: 6300, currency: "USD" };
+    expect(matchesSellerOffer(camera, 6300, "USD", "Leica Q3 43 in Black")).toBe(true);
+    expect(matchesSellerOffer({ ...camera, sku: "19083" }, 6300, "USD", "Leica Q3 43 in Black")).toBe(false);
+  });
+});
 
 describe("the fast card", () => {
   it("prices the wish from its maker's page, with that page's own product photo", async () => {

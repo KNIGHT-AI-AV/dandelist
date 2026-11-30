@@ -297,10 +297,6 @@ export function sellerOffer(html: string, prices = structuredPrices(html), pageU
 }
 
 const PRODUCT_CONNECTORS = new Set(["a", "an", "the", "in", "with", "for", "and"]);
-const ACCESSORY_TERMS = new Set([
-  "accessory", "accessories", "adapter", "band", "battery", "cable", "cap", "case", "cases", "charger",
-  "cover", "filter", "hood", "lens", "mount", "protector", "shell", "skin", "stand", "strap", "straps",
-]);
 const productTerms = (name: string) => (name.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "")
   .match(/[\p{L}\p{N}]+\+*/gu) ?? []).filter((word) => !PRODUCT_CONNECTORS.has(word));
 
@@ -308,10 +304,14 @@ const productTerms = (name: string) => (name.toLowerCase().normalize("NFKD").rep
 export function matchesSellerOffer(offer: PageResult["sellerOffer"], amount: number, currency: string, wish: string, ...labels: string[]): boolean {
   if (!offer || offer.amount !== amount || offer.currency !== currency.toUpperCase()) return false;
   const listed = new Set(productTerms(offer.name));
-  const requested = productTerms(wish);
-  // A seller may name a device to describe what an accessory fits.
-  if ([...listed].some((term) => ACCESSORY_TERMS.has(term) && !requested.includes(term))) return false;
-  return [requested, ...labels.map(productTerms)].every((terms) => terms.length > 0 && terms.every((term) => listed.has(term)));
+  const requested = new Set(productTerms(wish));
+  const sku = offer.sku?.toLowerCase();
+  // An unexplained extra term can name the thing sold (a guide, a component or a different package).
+  // Permit only an unbroken item identifier that the same Product record supplies explicitly.
+  const identifier = sku && /^(?=.*\d)[a-z0-9]{3,32}$/.test(sku) ? sku : undefined;
+  return requested.size > 0 && [...listed].every((term) => requested.has(term) || term === identifier) &&
+    [...requested].every((term) => listed.has(term)) &&
+    labels.map(productTerms).every((terms) => terms.length > 0 && terms.every((term) => listed.has(term)));
 }
 
 /**

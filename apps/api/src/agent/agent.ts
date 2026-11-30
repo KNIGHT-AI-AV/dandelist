@@ -119,7 +119,7 @@ export type Draft = z.infer<typeof draftSchema>;
 
 /** The relevant identity can be split between the displayed name and the interpreted details. */
 export function productWishName(draft: Draft): string {
-  const identity = /^(?:(?:product|camera|item)\s+)?(?:brand|make|model(?: number)?|sku|trim|variant|version|edition|colou?r|finish|size|storage(?: capacity)?|capacity)$/i;
+  const identity = /^(?:(?:product|camera|item)\s+)?(?:brand|make|model(?: number)?|sku|trim|variant|version|edition|package|colou?r|finish|size|storage(?: capacity)?|capacity)$/i;
   return [draft.title, ...draft.specifics.filter(({ name }) => identity.test(name.trim())).map(({ value }) => value)].join(" ");
 }
 

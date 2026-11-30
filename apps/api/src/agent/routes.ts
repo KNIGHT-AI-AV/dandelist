@@ -263,19 +263,21 @@ export function agentRoutes(deps: AgentDeps) {
     // "Price it" and a draft read as money or priceless are other hunts than the same words or draft read as priced, so
     // neither is ever served the other's run from the cache.
     const worth = price ? ["price"] : draft && unpriced(draft) ? [draft.worth] : [];
-    const key = createHash("sha256")
-      .update(
-        JSON.stringify(
-          draft
-            ? [draft.title.toLowerCase(), draft.kind, draft.region, draft.currency, [...draft.specifics].sort((a, b) => a.name.localeCompare(b.name)), answers, ...worth]
-            : ["text", text!.toLowerCase().replace(/\s+/g, " ").trim(), answers, ...worth],
-        ),
-      )
-      .digest("hex");
+    const fingerprint = draft
+      ? [draft.title.toLowerCase(), draft.kind, draft.region, draft.currency, [...draft.specifics].sort((a, b) => a.name.localeCompare(b.name)), answers, ...worth]
+      : ["text", text!.toLowerCase().replace(/\s+/g, " ").trim(), answers, ...worth];
+    const hash = (fields: unknown[]) => createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+    const oldKey = hash(fingerprint);
+    const mayPriceProduct = !draft || (draft.kind === "buy" && (price || !unpriced(draft)));
+    const key = mayPriceProduct ? hash([...fingerprint, "current-product-offer-v2"]) : oldKey;
 
+    // A typed wish has no kind until it is read. Reuse old non-product results without model work.
     const cached = await db.query<RunRow>(
-      `select ${RUN_COLUMNS} from agent_runs where user_id = $1 and cache_key = $2 and status = 'done' and created_at > $3 order by created_at desc limit 1`,
-      [userId, key, new Date(now.getTime() - CACHE_MS).toISOString()],
+      `select ${RUN_COLUMNS} from agent_runs where user_id = $1 and status = 'done' and created_at > $3
+       and (cache_key = $2 or (cache_key = $4 and
+         (draft->>'kind' in ('own', 'do', 'visit') or (not $5 and draft->>'worth' in ('money', 'priceless')))))
+       order by created_at desc limit 1`,
+      [userId, key, new Date(now.getTime() - CACHE_MS).toISOString(), draft ? null : oldKey, price === true],
     );
     if (cached.rows[0]) {
       await validateCachedMembership(deps,c,"hunt",body.data);

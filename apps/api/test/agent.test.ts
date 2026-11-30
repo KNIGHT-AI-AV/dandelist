@@ -117,7 +117,7 @@ const fakeMeta = (async (_url: string, init: RequestInit) => {
   if (format === "wish_draft") {
     return reply([
       message(
-        JSON.stringify({ title: "Peloton Bike+", kind: "buy", summary: "A Peloton Bike+ for home.", specifics: [{ name: "model", value: "Bike+" }], region: "US", currency: "usd", unknowns: ["package"] }),
+        JSON.stringify({ title: "Peloton Bike+", kind: "buy", summary: "A Peloton Bike+ for home.", specifics: [{ name: "model", value: "Bike+" }, { name: "package", value: "Basics" }], region: "US", currency: "usd", unknowns: [] }),
       ),
     ]);
   }
