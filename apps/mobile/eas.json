@@ -34,6 +34,22 @@
         "EXPO_PUBLIC_UPDATE_CHANNEL": "store"
       }
     },
+    "retail-qa-ios": {
+      "extends": "production",
+      "env": {
+        "DANDELIST_RETAIL_QA": "1",
+        "EXPO_PUBLIC_NATIVE_MEMBERSHIP": "1",
+        "EXPO_PUBLIC_BILLING_SANDBOX": "0"
+      }
+    },
+    "retail-qa-android": {
+      "extends": "production-android",
+      "env": {
+        "DANDELIST_RETAIL_QA": "1",
+        "EXPO_PUBLIC_NATIVE_MEMBERSHIP": "1",
+        "EXPO_PUBLIC_BILLING_SANDBOX": "0"
+      }
+    },
     "apk": {
       "distribution": "internal",
       "autoIncrement": true,
