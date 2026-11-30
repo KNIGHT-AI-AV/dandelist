@@ -10,6 +10,7 @@ import { haptic } from "../../lib/motion";
 import { layout, space, usePalette, useType } from "../../lib/theme";
 import { MAIN } from "../../lib/landmark";
 import { currentSignIn } from "../../lib/auth";
+import { takeManualWish } from "../../lib/manual-wish-handoff";
 import { canEditManualWish, useWishes, type Wish, type WishKind, type WishTier } from "../../lib/wishes";
 import { Atmosphere } from "../../components/atmosphere";
 import { useMembershipUI } from "../../lib/membership/ui";
@@ -39,6 +40,7 @@ const HORIZONS = [
 ];
 
 const NAME_MISSING = "Give the wish a name.";
+const NOTE_MAX = 600;
 
 function closeManualWish(id?: string) {
   if (router.canGoBack()) router.back();
@@ -47,11 +49,11 @@ function closeManualWish(id?: string) {
 }
 
 export default function ManualWish() {
-  const { name, edit } = useLocalSearchParams<{ name?: string; edit?: string }>();
+  const { name, edit, fromResearch } = useLocalSearchParams<{ name?: string; edit?: string; fromResearch?: string }>();
   const { wishes, status } = useWishes();
   const p = usePalette();
   const t = useType();
-  if (!edit) return <ManualWishForm handedName={name} />;
+  if (!edit) return <ManualWishForm handedName={name} fromResearch={fromResearch === "1"} />;
   const wish = wishes.find((item) => item.id === edit);
   if (wish && canEditManualWish(wish)) return <ManualWishForm key={edit} editing={wish} />;
   return (
@@ -62,7 +64,7 @@ export default function ManualWish() {
   );
 }
 
-function ManualWishForm({ handedName, editing }: { handedName?: string; editing?: Wish }) {
+function ManualWishForm({ handedName, fromResearch, editing }: { handedName?: string; fromResearch?: boolean; editing?: Wish }) {
   const membership=useMembershipUI(),handed=useRef(false);
   const { add, editManual } = useWishes();
   const original = useRef(editing).current;
@@ -74,12 +76,19 @@ function ManualWishForm({ handedName, editing }: { handedName?: string; editing?
   const { width } = useWindowDimensions();
   const gutter = layout.gutter(width);
   const [name, setName] = useState(editing?.name ?? "");
-  useEffect(()=>{if(editing||!membership.value||handed.current)return;handed.current=true;const kept=keptWishName(!!membership.value,handedName,name);if(kept!==null)setName(kept);},[editing,membership.value,handedName]);
+  useEffect(()=>{if(editing||fromResearch||!membership.value||handed.current)return;handed.current=true;const kept=keptWishName(!!membership.value,handedName,name);if(kept!==null)setName(kept);},[editing,fromResearch,membership.value,handedName]);
   const [kind, setKind] = useState<WishKind>("buy");
   const [tier, setTier] = useState<WishTier>("nice");
   const [upfrontCents, setUpfrontCents] = useState<number | null>(editing?.details.noPriceYet ? null : editing?.item.upfrontCents ?? null);
   const [recurringCents, setRecurringCents] = useState<number | null>(null);
   const [note, setNote] = useState("");
+  useEffect(() => {
+    if (!fromResearch || currentSignIn() !== account.current) return;
+    const draft = takeManualWish(account.current);
+    if (!draft) return;
+    setName((value) => value || draft.name);
+    setNote((value) => value || draft.note);
+  }, [fromResearch]);
   const [period, setPeriod] = useState<Period>("month");
   const [horizon, setHorizon] = useState("5");
   const [submitted, setSubmitted] = useState(false);
@@ -95,13 +104,18 @@ function ManualWishForm({ handedName, editing }: { handedName?: string; editing?
   const recurring = recurringCents ?? 0;
   const years = Number(horizon);
   const nameError = name.trim() ? null : NAME_MISSING;
+  const noteError = note.trim().length > NOTE_MAX ? `Keep the note under ${NOTE_MAX} characters.` : null;
 
   async function save() {
-    if (saving.current || (original && (currentSignIn() !== account.current || upfrontCents === null))) return;
+    if (saving.current || ((original || fromResearch) && currentSignIn() !== account.current) || (original && upfrontCents === null)) return;
     setSubmitted(true);
     if (nameError) {
       haptic.error();
       nameInput.current?.focus();
+      return;
+    }
+    if (noteError) {
+      haptic.error();
       return;
     }
     saving.current = true;
@@ -163,7 +177,7 @@ function ManualWishForm({ handedName, editing }: { handedName?: string; editing?
         <MoneyField ref={priceInput} label={editing ? "Price upfront (USD)" : "Price upfront (USD, optional)"} cents={upfrontCents} onChangeCents={setUpfrontCents} placeholder="$2,400" next={!editing ? runningInput : undefined} />
         {!editing ? <>
           <MoneyField ref={runningInput} label="Running cost (USD, optional)" cents={recurringCents} onChangeCents={setRecurringCents} placeholder="$30" returnKeyType="done" />
-          <Field label="Why do you want it? (optional)" value={note} onChangeText={setNote} maxLength={600} multiline />
+          <Field label="Why do you want it? (optional)" value={note} onChangeText={setNote} maxLength={NOTE_MAX} multiline error={noteError} submitted={submitted} />
           {choiceRow("Running cost is paid", PERIODS, period, setPeriod)}
         </> : null}
         {choiceRow("Look ahead", HORIZONS, horizon, setHorizon)}
