@@ -172,6 +172,32 @@ describe("email-code sign-in", () => {
     expect((await db.query("select count(*) as n from sessions")).rows[0]).toEqual({ n: 0 });
   });
 
+  it("deletes all codes for the account email while retaining codes for a linked provider alias", async () => {
+    const deleted = await signIn();
+    const retained = await signIn("Other@Example.com");
+    await db.query("insert into user_identities (provider, subject, user_id, email) values ('apple', 'fixture-link', $1, $2)", [
+      deleted.user.id, retained.user.email,
+    ]);
+    expect((await post("/auth/email/start", { email: " ADA@EXAMPLE.COM " })).status).toBe(204);
+    clock = new Date(clock.getTime() + 11 * 60 * 1000);
+    expect((await post("/auth/email/start", { email: deleted.user.email })).status).toBe(204);
+    expect((await post("/auth/email/start", { email: retained.user.email })).status).toBe(204);
+    const retainedCode = mail.at(-1)!.code;
+    const rowsFor = async (email: string) => (
+      await db.query("select id, consumed_at, expires_at from email_codes where email = $1 order by created_at, id", [email])
+    ).rows;
+    expect(await rowsFor(deleted.user.email)).toHaveLength(3);
+    const retainedRows = await rowsFor(retained.user.email);
+    expect(retainedRows).toHaveLength(2);
+    const remove = () => app.request("/me", { method: "DELETE", headers: { Authorization: `Bearer ${deleted.accessToken}` } });
+
+    expect((await remove()).status).toBe(204);
+    expect(await rowsFor(deleted.user.email)).toEqual([]);
+    expect(await rowsFor(retained.user.email)).toEqual(retainedRows);
+    expect((await remove()).status).toBe(401);
+    expect((await post("/auth/email/verify", { email: retained.user.email, code: retainedCode })).status).toBe(200);
+  });
+
   it("rejects requests without a token", async () => {
     expect((await app.request("/me")).status).toBe(401);
   });
