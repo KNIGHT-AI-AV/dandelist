@@ -64,7 +64,8 @@ const deps: Parameters<typeof createApp>[0] = {
     production: env.NODE_ENV === "production",
     google: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } : undefined,
     github: env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET ? { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET } : undefined,
-    apple: { servicesId: env.APPLE_SERVICES_ID, bundleId: env.APPLE_BUNDLE_ID || undefined },
+    apple: { servicesId: env.APPLE_SERVICES_ID, bundleId: env.APPLE_BUNDLE_ID || undefined,
+      ...(env.APPLE_TEAM_ID ? { revocation: { teamId: env.APPLE_TEAM_ID, keyId: env.APPLE_SIGNIN_KEY_ID!, privateKey: env.APPLE_SIGNIN_PRIVATE_KEY! } } : {}) },
     facebook: env.FACEBOOK_APP_ID && env.FACEBOOK_APP_SECRET ? { appId: env.FACEBOOK_APP_ID, appSecret: env.FACEBOOK_APP_SECRET } : undefined,
   },
 };

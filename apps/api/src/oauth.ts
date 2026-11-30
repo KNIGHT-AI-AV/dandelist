@@ -1,7 +1,7 @@
 import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { EncryptJWT, createLocalJWKSet, jwtDecrypt, jwtVerify, type JWTPayload, type JWTVerifyOptions } from "jose";
+import { EncryptJWT, SignJWT, importPKCS8, createLocalJWKSet, jwtDecrypt, jwtVerify, type JWTPayload, type JWTVerifyOptions } from "jose";
 import { z } from "zod";
 import type { AuthVars } from "./auth";
 import type { Db } from "./db";
@@ -43,7 +43,7 @@ export interface OAuthConfig {
   google?: { clientId: string; clientSecret: string };
   github?: { clientId: string; clientSecret: string };
   /** `servicesId` turns on Apple for the web and Android; `bundleId` turns on the native iOS sheet. */
-  apple?: { servicesId?: string; bundleId?: string };
+  apple?: { servicesId?: string; bundleId?: string; revocation?: { teamId: string; keyId: string; privateKey: string } };
   /** Facebook Login; on only when both are set. */
   facebook?: { appId: string; appSecret: string };
   /** Outbound HTTP for token exchanges and signing keys; tests replace it. */
@@ -66,6 +66,7 @@ export interface Profile {
   email: string | null;
   emailVerified: boolean;
   name: string | null;
+  appleRefreshToken?: string;
 }
 
 const STATE_TTL_S = 10 * 60;
@@ -117,17 +118,18 @@ type LinkRequest = z.infer<typeof linkSchema>;
  * as well as authenticated, so the PKCE verifier, the nonce and the user id never travel readable through the browser
  * or the provider's logs. Each kind has its own key and audience, so one can't be passed off as the other.
  */
-function codec<T extends Record<string, unknown>>(jwtSecret: string, info: string, audience: string, schema: z.ZodType<T, z.ZodTypeDef, unknown>) {
+function codec<T extends Record<string, unknown>>(jwtSecret: string, info: string, audience: string, schema: z.ZodType<T, z.ZodTypeDef, unknown>, ttl: number | null = STATE_TTL_S) {
   const key = new Uint8Array(hkdfSync("sha256", jwtSecret, new Uint8Array(0), info, 32));
   return {
-    seal: (s: T, nowS: number) =>
-      new EncryptJWT({ ...s } as JWTPayload)
+    seal: (s: T, nowS: number) => {
+      const jwt = new EncryptJWT({ ...s } as JWTPayload)
         .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
         .setIssuer(STATE_ISSUER)
         .setAudience(audience)
-        .setIssuedAt(nowS)
-        .setExpirationTime(nowS + STATE_TTL_S)
-        .encrypt(key),
+        .setIssuedAt(nowS);
+      if (ttl !== null) jwt.setExpirationTime(nowS + ttl);
+      return jwt.encrypt(key);
+    },
     async open(token: string, now: Date): Promise<T | null> {
       try {
         const { payload } = await jwtDecrypt(token, key, {
@@ -244,12 +246,44 @@ function verifierMatches(verifier: string, challenge: string): boolean {
 }
 
 /** The identity a link ticket carries until the account that asked for it redeems it. */
-type LinkIdentityRow = { provider: Provider; subject: string; email: string | null; name: string | null };
+type LinkIdentityRow = { provider: Provider; subject: string; email: string | null; name: string | null; appleRefreshToken?: string };
+
+/** Reuse the OAuth AES-256-GCM codec and JWT_SECRET, with a purpose-specific HKDF key and no state expiry. */
+const appleRefreshCodec = (secret: string) => codec(secret, "dandelist apple refresh v1", "dandelist-apple-refresh",
+  z.object({ refreshToken: z.string().min(1).max(8000), clientId: z.string().min(1), subject: z.string().min(1) }), null);
+
+async function appleClientSecret(config: NonNullable<NonNullable<OAuthConfig["apple"]>["revocation"]>, clientId: string, now: Date) {
+  const issued = Math.floor(now.getTime() / 1000);
+  return new SignJWT({}).setProtectedHeader({ alg: "ES256", kid: config.keyId }).setIssuer(config.teamId)
+    .setSubject(clientId).setAudience(APPLE_ISSUER).setIssuedAt(issued).setExpirationTime(issued + 300)
+    .sign(await importPKCS8(config.privateKey, "ES256"));
+}
+
+/** Failure cannot prevent local deletion. Never log errors supplied by the transport or a token response. */
+export async function revokeAppleTokens(deps: OAuthRouteDeps, userId: string): Promise<void> {
+  const apple = deps.oauth?.apple;
+  if (!apple?.revocation) return;
+  try {
+    const rows = (await deps.db.query<{ subject: string; apple_refresh_token_encrypted: string }>(
+      "select subject, apple_refresh_token_encrypted from user_identities where user_id=$1 and provider='apple' and apple_refresh_token_encrypted is not null", [userId])).rows;
+    for (const row of rows) {
+      try {
+        const token = await appleRefreshCodec(deps.jwtSecret).open(row.apple_refresh_token_encrypted, deps.now());
+        if (!token || token.subject !== row.subject || ![apple.bundleId, apple.servicesId].includes(token.clientId)) throw Error();
+        const body = new URLSearchParams({ client_id: token.clientId, client_secret: await appleClientSecret(apple.revocation, token.clientId, deps.now()), token: token.refreshToken, token_type_hint: "refresh_token" });
+        const response = await (deps.oauth?.fetch ?? fetch)(`${APPLE_ISSUER}/auth/revoke`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: body.toString(), signal: AbortSignal.timeout(5000) });
+        if (!response.ok) throw Error();
+      } catch { console.warn("Apple token revocation failed"); }
+    }
+  } catch { console.warn("Apple token revocation failed"); }
+}
 
 export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string) => Promise<Session>, auth: MiddlewareHandler<{ Variables: AuthVars }>) {
   const app = new Hono<{ Variables: AuthVars }>();
   const { db } = deps;
   const cfg = deps.oauth;
+  // Disabled: unknown authorizationCode fields are stripped just as before; no new validation or writes.
+  const appleNativeBody = cfg?.apple?.revocation ? nativeBody.extend({ authorizationCode: z.string().min(1).max(8000) }) : nativeBody;
   const production = cfg?.production ?? false;
   const webOrigins = deps.webOrigins ?? [];
   const state = codec<State>(deps.jwtSecret, "dandelist oauth state v1", STATE_AUDIENCE, stateSchema);
@@ -273,6 +307,25 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
   const webEnabled: Record<Provider, boolean> = { apple: !!appleServicesId, google: !!google, github: !!github, facebook: !!facebook };
   const apiBase = (cfg?.apiUrl ?? "").replace(/\/+$/, "");
   const callbackUrl = (p: Provider) => `${apiBase}/auth/oauth/${p}/callback`;
+
+  async function appleRefresh(code: string | undefined, clientId: string, profile: Profile, redirectUri?: string): Promise<string | undefined> {
+    if (!cfg?.apple?.revocation) return undefined;
+    try {
+      if (!code) throw Error();
+      const body = new URLSearchParams({ client_id: clientId, client_secret: await appleClientSecret(cfg.apple.revocation, clientId, deps.now()), code, grant_type: "authorization_code", ...(redirectUri ? { redirect_uri: redirectUri } : {}) });
+      const response = await http()(`${APPLE_ISSUER}/auth/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: body.toString(), signal: AbortSignal.timeout(5000) });
+      if (!response.ok) throw Error();
+      const token = z.object({ refresh_token: z.string().min(1).max(8000), id_token: z.string().min(20).max(8000) }).parse(await response.json());
+      const claims = await appleKeys.verify(token.id_token, { issuer: APPLE_ISSUER, audience: clientId, algorithms: ["RS256"], currentDate: deps.now() });
+      if (claims.sub !== profile.subject) throw Error();
+      return await appleRefreshCodec(deps.jwtSecret).seal({ refreshToken: token.refresh_token, clientId, subject: profile.subject }, nowS());
+    } catch { throw new Error("Apple token exchange failed"); }
+  }
+
+  async function saveAppleRefresh(userId: string, subject: string, encrypted: string | undefined) {
+    if (!cfg?.apple?.revocation || !encrypted) return;
+    await db.query("update user_identities set apple_refresh_token_encrypted=$3 where user_id=$1 and provider='apple' and subject=$2", [userId, subject, encrypted]);
+  }
 
   // The browser that starts a sign-in must be the one that finishes it, or a stranger could finish their own sign-in
   // in your browser and sign you into their account. A short-lived cookie carries the flow's nonce for that check.
@@ -429,7 +482,7 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
       const email = text(me.email);
       return { subject: String(me.id), email, emailVerified: !!email, name: text(me.name) };
     }
-    // Apple on the web posts back an id_token alongside the code; we only need the token, so no client secret.
+    // Exchange the authorization code only when revocation is configured.
     if (!params.id_token) throw new Error("Apple returned no id_token");
     let name: string | null = null;
     try {
@@ -438,7 +491,9 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
     } catch {
       // Apple sends the name only the first time; a malformed value is the same as none.
     }
-    return appleProfile(params.id_token, appleServicesId!, async (nonce) => nonce === s.n, name);
+    const profile = await appleProfile(params.id_token, appleServicesId!, async (nonce) => nonce === s.n, name);
+    const encrypted = await appleRefresh(params.code, appleServicesId!, profile, callbackUrl("apple"));
+    return { ...profile, ...(encrypted ? { appleRefreshToken: encrypted } : {}) };
   }
 
   const ownerOf = async (p: Provider, subject: string) =>
@@ -476,7 +531,9 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
       link.email,
       link.name,
     ]);
-    return (await ownerOf(link.provider, link.subject)) === userId ? "linked" : "taken";
+    if ((await ownerOf(link.provider, link.subject)) !== userId) return "taken";
+    if (link.provider === "apple") await saveAppleRefresh(userId, link.subject, link.appleRefreshToken);
+    return "linked";
   }
 
   const takenMessage = (p: Provider) => `That ${PROVIDER_NAMES[p]} account is already linked to another Dandelist account. Sign in with it there and unlink it first.`;
@@ -580,14 +637,15 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
         const owner = await ownerOf(p, profile.subject);
         if (owner && owner !== s.u) return bounce("taken");
         if (!(await db.query("select 1 from users where id = $1", [s.u])).rows.length) return bounce("failed");
-        const link: LinkIdentityRow = { provider: p, subject: profile.subject, email: profile.email ? normalizeEmail(profile.email) : null, name: profile.name };
+        const link: LinkIdentityRow = { provider: p, subject: profile.subject, email: profile.email ? normalizeEmail(profile.email) : null, name: profile.name, ...(profile.appleRefreshToken ? { appleRefreshToken: profile.appleRefreshToken } : {}) };
         return back(`ticket=${await issueTicket(s.u, s.c, link)}`);
       }
       const userId = await accountFor(p, profile);
+      if (p === "apple") await saveAppleRefresh(userId, profile.subject, profile.appleRefreshToken);
       return back(`ticket=${await issueTicket(userId, s.c)}`);
     } catch (e) {
       if (e instanceof OAuthFailure) return bounce(e.code);
-      console.warn(`${p} ${s.u ? "link" : "sign-in"} failed: ${e instanceof Error ? e.message : String(e)}`);
+      console.warn(p === "apple" ? "Apple sign-in or link failed" : `${p} ${s.u ? "link" : "sign-in"} failed: ${e instanceof Error ? e.message : String(e)}`);
       return bounce("failed");
     }
   }
@@ -638,7 +696,7 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
   app.post("/apple/native", async (c) => {
     noStore(c);
     if (!appleBundleId) return c.json({ error: "Sign in with Apple isn't available." }, 404);
-    const parsed = nativeBody.safeParse(await c.req.json().catch(() => null));
+    const parsed = appleNativeBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "Apple didn't send a sign-in. Try again." }, 400);
     if (!nativePerIp.take(ip(c), deps.now().getTime())) return c.json({ error: "Too many sign-in attempts from this network. Try again in an hour." }, 429);
     const { identityToken, fullName } = parsed.data;
@@ -647,12 +705,16 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
       // expo-apple-authentication hands the nonce to Apple unchanged and Apple returns it unchanged in the token, so
       // the claim is the raw nonce from /auth/apple/nonce. It must be one we issued and is used up here.
       profile = await appleProfile(identityToken, appleBundleId, consumeAppleNonce, text([fullName?.givenName, fullName?.familyName].filter(Boolean).join(" ")));
+      const code = "authorizationCode" in parsed.data ? parsed.data.authorizationCode as string : undefined;
+      profile.appleRefreshToken = await appleRefresh(code, appleBundleId, profile);
     } catch (e) {
-      console.warn(`native Apple sign-in rejected: ${e instanceof Error ? e.message : String(e)}`);
+      console.warn("native Apple sign-in rejected");
       return c.json({ error: "Apple couldn't confirm that sign-in. Try again." }, 401);
     }
     try {
-      return c.json(await signedIn(await accountFor("apple", profile)));
+      const userId = await accountFor("apple", profile);
+      await saveAppleRefresh(userId, profile.subject, profile.appleRefreshToken);
+      return c.json(await signedIn(userId));
     } catch (e) {
       if (e instanceof OAuthFailure) return c.json({ error: "Apple didn't share a verified email. Sign in with an email code instead." }, 400);
       throw e;
@@ -690,19 +752,21 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
   app.post("/link/apple/native", auth, async (c) => {
     noStore(c);
     if (!appleBundleId) return c.json({ error: "Sign in with Apple isn't available." }, 404);
-    const parsed = nativeBody.safeParse(await c.req.json().catch(() => null));
+    const parsed = appleNativeBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "Apple didn't send an account. Try again." }, 400);
     if (!nativePerIp.take(ip(c), deps.now().getTime())) return c.json({ error: "Too many tries from this network. Try again in an hour." }, 429);
     const { identityToken, fullName } = parsed.data;
     let profile: Profile;
     try {
       profile = await appleProfile(identityToken, appleBundleId, consumeAppleNonce, text([fullName?.givenName, fullName?.familyName].filter(Boolean).join(" ")));
+      const code = "authorizationCode" in parsed.data ? parsed.data.authorizationCode as string : undefined;
+      profile.appleRefreshToken = await appleRefresh(code, appleBundleId, profile);
     } catch (e) {
-      console.warn(`native Apple link rejected: ${e instanceof Error ? e.message : String(e)}`);
+      console.warn("native Apple link rejected");
       return c.json({ error: "Apple couldn't confirm that account. Try again." }, 401);
     }
     const userId = c.get("userId");
-    const link: LinkIdentityRow = { provider: "apple", subject: profile.subject, email: profile.email ? normalizeEmail(profile.email) : null, name: profile.name };
+    const link: LinkIdentityRow = { provider: "apple", subject: profile.subject, email: profile.email ? normalizeEmail(profile.email) : null, name: profile.name, ...(profile.appleRefreshToken ? { appleRefreshToken: profile.appleRefreshToken } : {}) };
     if ((await attach(userId, link)) === "taken") return c.json({ error: takenMessage("apple") }, 409);
     return c.json({ identities: await listIdentities(db, userId) });
   });

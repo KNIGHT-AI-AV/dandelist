@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
-import { SignJWT, exportJWK, generateKeyPair, type JWTPayload, type KeyLike } from "jose";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { SignJWT, exportJWK, exportPKCS8, jwtVerify, generateKeyPair, type JWTPayload, type KeyLike } from "jose";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { readEnv } from "../src/env";
 import { createApp } from "../src/app";
 import { migrate, type Db } from "../src/db";
 import { redirectAllowed, type OAuthConfig } from "../src/oauth";
@@ -16,9 +17,15 @@ type Keys = { privateKey: KeyLike; publicKey: KeyLike };
 let googleKeys: Keys;
 let appleKeys: Keys;
 let strangerKeys: Keys;
+let signinKeys: Keys;
+let signinPem: string;
+let exchangeFailure = "", revokeFailure = "", exchangedSubject = "apple-store-user";
+const appleRefreshValue = "synthetic-apple-refresh-private";
 
 beforeAll(async () => {
   [googleKeys, appleKeys, strangerKeys] = await Promise.all([generateKeyPair("RS256"), generateKeyPair("RS256"), generateKeyPair("RS256")]);
+  signinKeys = await generateKeyPair("ES256");
+  signinPem = await exportPKCS8(signinKeys.privateKey);
 });
 
 let db: Db;
@@ -53,6 +60,16 @@ const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => 
   calls.push({ url, body });
   if (url === "https://www.googleapis.com/oauth2/v3/certs") return json({ keys: [{ ...(await exportJWK(googleKeys.publicKey)), kid: "g1", alg: "RS256", use: "sig" }] });
   if (url === "https://appleid.apple.com/auth/keys") return json({ keys: [{ ...(await exportJWK(appleKeys.publicKey)), kid: "a1", alg: "RS256", use: "sig" }] });
+  if (url === "https://appleid.apple.com/auth/token") {
+    if (exchangeFailure === "throw") throw Error(appleRefreshValue);
+    if (exchangeFailure) return json({ error: appleRefreshValue }, 400);
+    const form = new URLSearchParams(body);
+    return json({ refresh_token: appleRefreshValue, id_token: await appleToken({ sub: exchangedSubject }, form.get("client_id")!) });
+  }
+  if (url === "https://appleid.apple.com/auth/revoke") {
+    if (revokeFailure === "throw") throw Error(appleRefreshValue);
+    return revokeFailure ? json({ error: appleRefreshValue }, 400) : new Response(null, { status: 200 });
+  }
   if (url === "https://oauth2.googleapis.com/token") {
     const form = new URLSearchParams(body);
     if (form.get("code") !== "good-code" || b64sha(form.get("code_verifier") ?? "") !== lastChallenge) return json({ error: "invalid_grant" }, 400);
@@ -100,6 +117,7 @@ beforeEach(async () => {
   githubEmails = [];
   nextGoogle = {};
   lastChallenge = "";
+  exchangeFailure = ""; revokeFailure = ""; exchangedSubject = "apple-store-user";
   app = makeApp(fullConfig());
 });
 
@@ -523,5 +541,116 @@ describe("Apple", () => {
     // A brand-new Apple user with no email has nothing to sign in as.
     expect(await native({ sub: "000888.apple" })).toBe(400);
     expect(await native({ sub: "000777.apple" }, APPLE_BUNDLE)).toBe(401);
+  });
+});
+
+
+const revocationConfig = (): OAuthConfig => ({ ...fullConfig(), apple: { servicesId: APPLE_SERVICES, bundleId: APPLE_BUNDLE,
+  revocation: { teamId: "TEAM123456", keyId: "KEY1234567", privateKey: signinPem } } });
+async function storeAppleSignIn(code: unknown = "synthetic-auth-code") {
+  const nonce = await appleNonce();
+  return postJson("/auth/apple/native", { identityToken: await appleToken({ sub: "apple-store-user", email: "apple-store@example.com", email_verified: true, nonce }), authorizationCode: code });
+}
+const removeAppleAccount = (token: string) => app.request("/me", { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+const tokenCalls = () => calls.filter(c => /auth\/(token|revoke)$/.test(c.url));
+
+describe("MG0197 Apple revocation", () => {
+  it("keeps the disabled native contract and ignores even malformed authorization codes", async () => {
+    const query = vi.spyOn(db, "query");
+    const res = await storeAppleSignIn({ ignored: true });
+    expect(res.status).toBe(200);
+    const session = await res.json() as { accessToken: string };
+    expect(Object.keys(session).sort()).toEqual(["accessToken", "expiresIn", "refreshToken", "user"]);
+    expect(query.mock.calls.some(c => /update user_identities set apple_refresh_token/.test(c[0]))).toBe(false);
+    expect((await removeAppleAccount(session.accessToken)).status).toBe(204);
+    expect(tokenCalls()).toEqual([]);
+  });
+
+  it("exchanges, stores encrypted bytes and revokes the correct native refresh token before deletion", async () => {
+    app = makeApp(revocationConfig());
+    const res = await storeAppleSignIn(); expect(res.status).toBe(200);
+    const session = await res.json() as { accessToken: string };
+    const stored = (await db.query<{ apple_refresh_token_encrypted: string }>("select apple_refresh_token_encrypted from user_identities")).rows[0]!.apple_refresh_token_encrypted;
+    expect(stored.split(".")).toHaveLength(5);
+    expect(stored).not.toContain(appleRefreshValue);
+    // Persistent tokens must still decrypt long after the ten-minute OAuth state TTL.
+    clock = new Date(clock.getTime() + 11 * 60 * 1000);
+    expect((await removeAppleAccount(session.accessToken)).status).toBe(204);
+    const [exchange, revoke] = tokenCalls();
+    const e = new URLSearchParams(exchange!.body), r = new URLSearchParams(revoke!.body);
+    expect(Object.fromEntries(e)).toMatchObject({ client_id: APPLE_BUNDLE, grant_type: "authorization_code", code: "synthetic-auth-code" });
+    expect(e.has("redirect_uri")).toBe(false);
+    expect(Object.fromEntries(r)).toMatchObject({ client_id: APPLE_BUNDLE, token: appleRefreshValue, token_type_hint: "refresh_token" });
+    const jwt = await jwtVerify(e.get("client_secret")!, signinKeys.publicKey, { algorithms: ["ES256"], issuer: "TEAM123456", audience: "https://appleid.apple.com", subject: APPLE_BUNDLE, currentDate: new Date("2026-10-27T12:00:00Z") });
+    expect(jwt.protectedHeader.kid).toBe("KEY1234567");
+    expect((await db.query("select 1 from user_identities")).rows).toEqual([]);
+  });
+
+  it("uses the Services ID and redirect_uri for browser Apple sign-in", async () => {
+    app = makeApp(revocationConfig());
+    const s = await start("apple");
+    const res = await callback("apple", { state: s.state, code: "browser-code", id_token: await appleToken({ sub: "apple-store-user", email: "apple-store@example.com", email_verified: true, nonce: s.nonce }, APPLE_SERVICES) }, s.cookie);
+    expect(landing(res).error).toBeNull();
+    const redeemed = await redeem(landing(res).ticket!);
+    const session = await redeemed.json() as { accessToken: string };
+    expect((await removeAppleAccount(session.accessToken)).status).toBe(204);
+    const [exchange, revoke] = tokenCalls();
+    expect(Object.fromEntries(new URLSearchParams(exchange!.body))).toMatchObject({ client_id: APPLE_SERVICES, redirect_uri: "https://api.test/auth/oauth/apple/callback", code: "browser-code" });
+    expect(new URLSearchParams(revoke!.body).get("client_id")).toBe(APPLE_SERVICES);
+  });
+
+  it("stores a native link code and revokes before unlink removes the only saved Apple token", async () => {
+    app = makeApp(revocationConfig());
+    const session = await (await storeAppleSignIn()).json() as { accessToken: string; user: { id: string } };
+    await db.query("update users set ai_consent_version=2 where id=$1", [session.user.id]);
+    const nonce = await appleNonce();
+    const link = await app.request("/auth/link/apple/native", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.accessToken}` },
+      body: JSON.stringify({ identityToken: await appleToken({ sub: "apple-store-user", nonce }), authorizationCode: "link-code" }) });
+    expect(link.status).toBe(200);
+    expect((await app.request("/me/identities/apple", { method: "DELETE", headers: { Authorization: `Bearer ${session.accessToken}` } })).status).toBe(200);
+    expect(tokenCalls().map(c => c.url.split("/").at(-1))).toEqual(["token", "token", "revoke"]);
+    expect((await removeAppleAccount(session.accessToken)).status).toBe(204);
+    expect(tokenCalls()).toHaveLength(3);
+  });
+
+  it.each(["http", "throw"])("rejects failed exchange (%s) without creating identities or logging tokens", async failure => {
+    app = makeApp(revocationConfig()); exchangeFailure = failure;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect((await storeAppleSignIn()).status).toBe(401);
+      expect((await db.query("select 1 from user_identities")).rows).toEqual([]);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(appleRefreshValue);
+      expect(warn).toHaveBeenCalledWith("native Apple sign-in rejected");
+    } finally { warn.mockRestore(); }
+  });
+
+  it("rejects an exchange whose identity token belongs to another Apple subject", async () => {
+    app = makeApp(revocationConfig()); exchangedSubject = "other-subject";
+    expect((await storeAppleSignIn()).status).toBe(401);
+    expect((await db.query("select 1 from users")).rows).toEqual([]);
+  });
+
+  it.each(["http", "throw", "ciphertext"])("deletes despite revoke failure (%s), with token-free logs", async failure => {
+    app = makeApp(revocationConfig());
+    const session = await (await storeAppleSignIn()).json() as { accessToken: string };
+    if (failure === "ciphertext") await db.query("update user_identities set apple_refresh_token_encrypted='corrupt'");
+    else revokeFailure = failure;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect((await removeAppleAccount(session.accessToken)).status).toBe(204);
+      expect((await db.query("select 1 from users")).rows).toEqual([]);
+      expect(warn).toHaveBeenCalledWith("Apple token revocation failed");
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(appleRefreshValue);
+    } finally { warn.mockRestore(); }
+  });
+
+  it("requires the all-or-none key group and a configured identity-token audience", () => {
+    const base = { DATABASE_URL: "pglite:", JWT_SECRET: "s".repeat(32), CODE_PEPPER: "p".repeat(16) };
+    expect(readEnv(base).APPLE_TEAM_ID).toBeUndefined();
+    const group = { APPLE_TEAM_ID: "TEAM123456", APPLE_SIGNIN_KEY_ID: "KEY1234567", APPLE_SIGNIN_PRIVATE_KEY: signinPem };
+    expect(readEnv({ ...base, ...group }).APPLE_TEAM_ID).toBe(group.APPLE_TEAM_ID);
+    for (const key of Object.keys(group)) expect(() => readEnv({ ...base, ...group, [key]: "" })).toThrow(/Apple sign-in/);
+    expect(() => readEnv({ ...base, ...group, APPLE_BUNDLE_ID: "" })).toThrow(/client ID/);
+    expect(() => readEnv({ ...base, ...group, APPLE_SIGNIN_PRIVATE_KEY: "invalid" })).toThrow(/Invalid Apple/);
   });
 });
