@@ -29,7 +29,7 @@ beforeAll(async()=>{
   b=(await db.query<{id:string}>("insert into users(email)values('entitlement-b@example.invalid')returning id")).rows[0]!.id;
 });
 beforeEach(async()=>{
-  await db.exec("truncate entitlements,entitlement_purchases,entitlement_events,entitlement_hunts");instant=Date.now();getSubscription.mockClear();push.mockClear();
+  await db.exec("truncate entitlements,entitlement_purchases,native_purchase_recovery,entitlement_events,entitlement_hunts");instant=Date.now();getSubscription.mockClear();push.mockClear();
   google={subscriptionState:"SUBSCRIPTION_STATE_ACTIVE",latestOrderId:"GPA.FIXTURE.1234..0",externalAccountIdentifiers:{obfuscatedExternalAccountId:googleAccountId(a)},lineItems:[{productId:PRODUCTS.monthly,expiryTime:new Date(instant+30*86400000).toISOString(),autoRenewingPlan:{autoRenewEnabled:true},offerPhase:{basePrice:{}}}]};
   service=new EntitlementService(db,{enabled:true,apple,google:{getSubscription},googlePush:{verify:push},packageName:"com.knightaiav.dandelist"});
 });

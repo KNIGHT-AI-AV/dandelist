@@ -36,7 +36,7 @@ beforeAll(async()=>{
   }
 });
 beforeEach(async()=>{
-  await db.exec("truncate entitlement_hunts,entitlements,entitlement_purchases,entitlement_events,entitlement_staff_sources,spend_ledger,spend_reservations,inference_month_warnings;delete from users");
+  await db.exec("truncate entitlement_hunts,entitlements,entitlement_purchases,native_purchase_recovery,entitlement_events,entitlement_staff_sources,spend_ledger,spend_reservations,inference_month_warnings;delete from users");
   user=(await db.query<{id:string}>("insert into users(email,ai_consent_version)values('fixture@example.invalid',2)returning id")).rows[0]!.id;
   service=new EntitlementService(db,{enabled:true});await clock("2026-11-28T20:00:00Z");
 });
