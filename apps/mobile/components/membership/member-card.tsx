@@ -28,4 +28,23 @@ export function MemberCardView({membership,name,onOpen,onPortal,onYearly,nativeS
     {nativeStore?<><NativeManage membership={m} store={nativeStore}/>{onOpen?<><NativeRestore store={nativeStore}/><NativeStatus store={nativeStore}/></>:null}</>:null}
   </View>;
 }
-export function MemberCard({name}:{name?:string|null}){const ui=useMembershipUI();return ui.value?<View style={{width:"100%",maxWidth:Platform.OS==="web"?420/zoom():undefined,alignSelf:"center",gap:16}}><MemberCardView membership={ui.value} name={name} nativeStore={ui.nativeStore} yearlyAllowed={!!ui.permits?.("S15",true)} onOpen={()=>void ui.open()} onPortal={()=>void ui.portal()} onYearly={()=>void ui.open("S15")}/><TrialTimelineEntry/></View>:null;}
+export function MemberCard({ name }: { name?: string | null }) {
+  const ui = useMembershipUI();
+  if (!ui.value) return null;
+
+  return (
+    <View style={{ width: "100%", maxWidth: Platform.OS === "web" ? 420 / zoom() : undefined, alignSelf: "center", gap: 16 }}>
+      {ui.value.available === false ? <MemberText>{copy.aiUnavailable}</MemberText> : null}
+      <MemberCardView
+        membership={ui.value}
+        name={name}
+        nativeStore={ui.nativeStore}
+        yearlyAllowed={!!ui.permits?.("S15", true)}
+        onOpen={() => void ui.open()}
+        onPortal={() => void ui.portal()}
+        onYearly={() => void ui.open("S15")}
+      />
+      <TrialTimelineEntry />
+    </View>
+  );
+}
