@@ -1,3 +1,5 @@
+import { isStoreListing } from "./store-listing";
+
 /**
  * The update prompt's rules, with no React Native in them so tests can check them (owner, 2026-10-30: "a nice little
  * pop-up when they first log in or get onto the app ... And if they deny it, then the next time they go to the app,
@@ -110,12 +112,6 @@ export function versionName(v: unknown): string | null {
   return s.length <= VERSION_MAX && VERSION.test(s) ? s : null;
 }
 
-/** The only links a store build may be offered: its platform's official listing, over https, with no port or login. */
-export const LISTING: Readonly<Record<Os, RegExp>> = {
-  ios: /^https:\/\/apps\.apple\.com(?:\/[^\s"'<>\\]*)?$/i,
-  android: /^https:\/\/play\.google\.com(?:\/[^\s"'<>\\]*)?$/i,
-};
-
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** A staged or prerelease marker: present with any value but false. */
 const marked = (v: unknown) => v !== undefined && v !== false;
@@ -129,7 +125,7 @@ function routeEntry(v: unknown, route: Channel, os: Os): StoreEntry | null {
   const name = versionName(version);
   if (route === "store") {
     // Only a build that store already serves, at its official listing. A version like "1.5.0-beta" is a prerelease.
-    if (!LISTING[os].test(entry.url) || marked(staged) || marked(prerelease) || (version !== undefined && !name)) return null;
+    if (!isStoreListing(os, entry.url) || marked(staged) || marked(prerelease) || (version !== undefined && !name)) return null;
     // A minimum above the entry's own build could never be met from its url, so it counts as no minimum.
     const min = buildNumber(minBuild);
     if (min !== null && min <= b) entry.minBuild = min;

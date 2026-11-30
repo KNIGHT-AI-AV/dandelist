@@ -199,6 +199,15 @@ describe("store routing", () => {
     }
   });
 
+  it.each([
+    ["ios", "https://apps.apple.com/us/app/other/id123"],
+    ["android", "https://play.google.com/apps/testing/com.knightaiav.dandelist"],
+    ["android", PLAY + "&id=other.app"],
+  ] as const)("keeps %s retail out of a non-Dandelist or enrollment destination", (os, url) => {
+    const latest = parseLatest({ [os]: { store: { build: 21, minBuild: 20, url } } });
+    expect(offerFor(store(19, os), latest)).toBeNull();
+  });
+
   it("keeps a preview build exactly as today, from a flat or a nested preview, and never sends it to the store route", () => {
     const flat = parseLatest({ ios: { build: 21, url: TESTFLIGHT } });
     const nested = parseLatest({ ios: { preview: { build: 21, url: TESTFLIGHT }, store: { build: 30, url: APP_STORE } } });

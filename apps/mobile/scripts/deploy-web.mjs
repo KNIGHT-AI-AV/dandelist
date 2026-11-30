@@ -5,6 +5,7 @@
  */
 import { execFileSync, execSync } from "node:child_process";
 import { copyFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { validateUpdateFeed } from "./validate-update-feed.mjs";
 
 const args = process.argv.slice(2);
 if (args.some((arg) => arg !== "--build-only")) throw new Error("Only --build-only is supported");
@@ -23,6 +24,7 @@ const env = {
   EXPO_PUBLIC_WEB_VERSION: process.env.EXPO_PUBLIC_WEB_VERSION || webVersion(),
 };
 const run = (cmd) => execSync(cmd, { stdio: "inherit", env, cwd: new URL("..", import.meta.url) });
+validateUpdateFeed(JSON.parse(readFileSync(new URL("../public/latest.json", import.meta.url), "utf8")));
 run("npx expo export --platform web --clear");
 // The same published, script-free store pages as export:web; Cloudflare Pages serves these files before SPA fallback.
 run("node scripts/export-legal.cjs");
@@ -31,12 +33,7 @@ run("node scripts/export-legal.cjs");
 // this bundle's version added. Stop rather than publish a file the apps can't read.
 const latestFile = new URL("../dist/latest.json", import.meta.url);
 const latest = JSON.parse(readFileSync(latestFile, "utf8"));
-for (const os of ["ios", "android"]) {
-  const { build, url } = latest[os] ?? {};
-  if (!Number.isInteger(build) || build < 1 || typeof url !== "string" || (url !== "" && !url.startsWith("https://"))) {
-    throw new Error(`public/latest.json: ${os} needs a whole build number and an https url ("" never asks)`);
-  }
-}
+validateUpdateFeed(latest);
 latest.web = { version: env.EXPO_PUBLIC_WEB_VERSION };
 writeFileSync(latestFile, `${JSON.stringify(latest, null, 2)}\n`);
 

@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
+import { isStoreListing } from "../lib/store-listing";
 import { fonts, space, usePalette } from "../lib/theme";
 import { fetchLatest, type Latest, type Os } from "../lib/update-core";
 
@@ -22,16 +23,12 @@ function phonePlatform({ userAgent, platform, maxTouchPoints }: Pick<Navigator, 
 export function publicStoreLinks(latest: Latest | null, platform: Os | null = null) {
   const result: { label: string; url: string }[] = [];
   const ios = latest?.ios.store;
-  if (platform !== "android" && ios && /^\/([a-z]{2}\/)?app\/([^/]+\/)?id6827360772\/?$/i.test(new URL(ios.url).pathname)) {
+  if (platform !== "android" && ios && isStoreListing("ios", ios.url)) {
     result.push({ label: "App Store", url: ios.url });
   }
   const android = latest?.android.store;
-  if (platform !== "ios" && android) {
-    const url = new URL(android.url);
-    const ids = url.searchParams.getAll("id");
-    if (url.pathname === "/store/apps/details" && ids.length === 1 && ids[0] === "com.knightaiav.dandelist") {
-      result.push({ label: "Google Play", url: android.url });
-    }
+  if (platform !== "ios" && android && isStoreListing("android", android.url)) {
+    result.push({ label: "Google Play", url: android.url });
   }
   return result;
 }
