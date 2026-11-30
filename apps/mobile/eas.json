@@ -43,6 +43,10 @@
         "EXPO_PUBLIC_BILLING_SANDBOX": "0"
       }
     },
+    "retail-sim-ios": {
+      "extends": "retail-qa-ios",
+      "ios": { "simulator": true }
+    },
     "retail-qa-android": {
       "extends": "production-android",
       "env": {
