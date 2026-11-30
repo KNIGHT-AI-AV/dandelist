@@ -5,6 +5,7 @@ import { haptic, native, useReducedMotion } from "../../lib/motion";
 import { fonts, layout, radius, type, usePalette } from "../../lib/theme";
 import { DandyAvatar } from "../dandy-avatar";
 import { Eyebrow, Glass } from "../lux";
+import { useRadioKeys } from "./kit";
 
 /**
  * Customising the Dandy (owner, 2026-10-28): a name, one of four personalities that changes how it speaks, one of five
@@ -73,6 +74,7 @@ export function DandyFields({ draft }: { draft: DandyDraft }) {
   const p = usePalette();
   const { dandy, shown, name, setName, keepName, choose } = draft;
   const swatch = 30;
+  const shapeKeys = useRadioKeys(SHAPES, dandy.shape, shape => choose({ shape }));
   return (
     <>
       <Group label="Its name">
@@ -111,11 +113,11 @@ export function DandyFields({ draft }: { draft: DandyDraft }) {
       </Group>
 
       <Group label="Its shape">
-        <View style={{ flexDirection: "row", justifyContent: "space-between" }} accessibilityRole="radiogroup" accessibilityLabel="Shape">
-          {SHAPES.map((s) => {
+        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", columnGap: 4, rowGap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Shape">
+          {SHAPES.map((s, index) => {
             const on = dandy.shape === s;
             return (
-              <Pressable key={s} accessibilityRole="radio" aria-checked={on} accessibilityState={{ checked: on }} accessibilityLabel={s} onPress={() => choose({ shape: s })} hitSlop={6}>
+              <Pressable key={s} accessibilityRole="radio" aria-checked={on} accessibilityState={{ checked: on }} accessibilityLabel={s} onPress={() => choose({ shape: s })} {...shapeKeys(s, index)}>
                 <View style={{ width: 56, height: 56, borderRadius: radius.control, borderCurve: "continuous", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: on ? p.accent : p.hair }}>
                   <DandyAvatar dandy={{ ...shown, shape: s }} size={34} />
                 </View>

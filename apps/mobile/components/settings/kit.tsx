@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type Ref } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { Platform, Pressable, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { layout, radius, type, usePalette } from "../../lib/theme";
 import { Glass, Hairline, Icon } from "../lux";
@@ -21,6 +21,34 @@ export function Section({ title, hint, children }: { title: string; hint?: strin
 
 export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return <Glass style={[{ borderRadius: radius.lg, borderCurve: "continuous", paddingVertical: 4 }, style]}>{children}</Glass>;
+}
+
+/** A checked option is the group's tab stop. Arrow keys select and stay inside the group. */
+export function useRadioKeys<T extends string>(choices: readonly T[], selected: T, choose: (value: T) => void) {
+  const refs = useRef<Partial<Record<T, View | null>>>({});
+  return (value: T, index: number) => Platform.OS === "web" ? {
+    ref: (node: View | null) => { refs.current[value] = node; },
+    tabIndex: value === selected ? (0 as const) : (-1 as const),
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      const last = choices.length - 1;
+      const destinations: Partial<Record<string, number>> = {
+        ArrowLeft: index === 0 ? last : index - 1,
+        ArrowUp: index === 0 ? last : index - 1,
+        ArrowRight: index === last ? 0 : index + 1,
+        ArrowDown: index === last ? 0 : index + 1,
+        Home: 0,
+        End: last,
+      };
+      const next = destinations[event.key];
+      if (typeof next !== "number") return;
+      event.preventDefault();
+      // The home pager also handles ArrowLeft and ArrowRight at the window level.
+      event.stopPropagation();
+      const nextValue = choices[next]!;
+      choose(nextValue);
+      refs.current[nextValue]?.focus();
+    },
+  } : undefined;
 }
 
 /** A divider between rows, inset to the text. */
