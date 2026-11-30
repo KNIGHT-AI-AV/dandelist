@@ -28,13 +28,14 @@ it("state clears immediately on owner change and ignores late responses",async()
   expect(s.read().value).toBeNull();await s.refresh();const current=s.read();wait.resolve(Response.json({...membership(),surfaces:["S1"]}));await old;expect(s.read()).toBe(current);
   s.setOwner(null,null);await s.refresh();expect(s.read().value).toBeNull();
 });
-it.each(["web","ios","android"])("keeps store-only offers on the appropriate platform (%s)",async platform=>{
+it.each(["web","ios","android"])("keeps store-only offers on the appropriate platform and preserves the recovery hint (%s)",async platform=>{
   mocks.platform=platform;
   const s=new MembershipState();
-  s.setOwner("a",async()=>Response.json({...membership(),available:true,webCheckoutAvailable:false}));
+  const billing:Membership["billing"]={platform:"ios",plan:"monthly",expiresAt:null,trialEndsAt:null,cancelAtPeriodEnd:false,recoveryPlatforms:["ios","android"]};
+  s.setOwner("a",async()=>Response.json({...membership(),state:"expired",available:true,webCheckoutAvailable:false,billing}));
   await s.refresh();
   expect(s.read().value?.surfaces).toEqual(platform==="web"?[]:["S2","S8"]);
-  expect(s.read().value?.available).toBe(true);
+  expect(s.read().value).toMatchObject({available:true,webCheckoutAvailable:false,billing});
 });
 it("explicitly opening a web sales sheet cannot restore checkout in native-only mode",()=>{
   const m:Membership={...membership(),available:true,webCheckoutAvailable:false,tier:"member",state:"active",billing:{platform:"web",plan:"monthly",expiresAt:null,trialEndsAt:null,cancelAtPeriodEnd:false}};

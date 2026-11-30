@@ -116,10 +116,14 @@ it("fails closed when a verifier is unconfigured", async () => {
   expect((await call("POST", "/me/billing/google", a.token, { purchaseToken: "fixture" })).status).toBe(503); expect(getSubscription).not.toHaveBeenCalled();
 });
 
-it.each(["ios", "android"] as const)("repairs a stale paid %s expiration on the existing account-bound restore API without a notification", async platform => {
-  app = createApp({ ...deps(), entitlementsEnabled: true, billing: { enabled: true, service, apple: true, google: true } });
+it.each(["ios", "android"] as const)("repairs a stale paid %s expiration on native-only billing without a notification", async platform => {
+  app = createApp({ ...deps(), entitlementsEnabled: true, nativeOnlyBilling: true,
+    billing: { enabled: true, service, apple: platform === "ios", google: platform === "android" } });
   const a = await account();
   const b = await account();
+  expect(await (await call("GET", "/me/billing", a.token)).json()).toMatchObject({
+    stores: { ios: platform === "ios", android: platform === "android" },
+  });
   const endpoint = platform === "ios" ? "apple" : "google";
   const proof = "fixture-private-play-purchase";
   const before = Date.now() - 7 * 86_400_000;
@@ -133,7 +137,7 @@ it.each(["ios", "android"] as const)("repairs a stale paid %s expiration on the 
     : { purchaseToken: proof };
   expect((await call("POST", "/me/billing/" + endpoint, a.token, initial)).status).toBe(200);
   const stale = await (await call("GET", "/me/membership", a.token)).json();
-  expect(stale).toMatchObject({ tier: "free", state: "expired", billing: { recoveryPlatforms: [platform] } });
+  expect(stale).toMatchObject({ tier: "free", state: "expired", webCheckoutAvailable: false, billing: { recoveryPlatforms: [platform] } });
   expect(JSON.stringify(stale)).not.toMatch(/fixture-original|fixture-transaction|fixture-private-play-purchase/);
   expect(await (await call("GET", "/me/membership", b.token)).json()).not.toHaveProperty("billing.recoveryPlatforms");
 

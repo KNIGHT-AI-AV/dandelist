@@ -68,7 +68,7 @@ it("billed prices are the largest rendered price text and are read in full",asyn
 });
 it("G7 retains web management but removes the yearly offer while AI is unavailable",async()=>{await render(createElement(MemberCardView,{membership:{...base(),available:false,tier:"member",state:"active",billing:{...base().billing!,platform:"web",plan:"monthly"}},onPortal:h.portal}));expect(text()).toContain(copy.manage);expect(text()).not.toContain(copy.switchYearly);});
 it("native-only web account shows paid status without offering a disabled portal or annual switch",async()=>{
-  await render(createElement(MemberCardView,{membership:{...base(),webCheckoutAvailable:false,tier:"member",state:"active",billing:{...base().billing!,platform:"web",plan:"monthly"}},onPortal:h.portal,onYearly:h.open}));
+  await render(createElement(MemberCardView,{membership:{...base(),webCheckoutAvailable:false,tier:"member",state:"active",billing:{...base().billing!,platform:"web",plan:"monthly"}},onPortal:h.portal,onYearly:h.ui.open}));
   expect(text()).toContain(copy.member);
   expect(text()).not.toContain(copy.manage);
   expect(text()).not.toContain(copy.switchYearly);
