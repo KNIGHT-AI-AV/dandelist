@@ -105,13 +105,14 @@ describe("wishes", () => {
   });
 
   it("sets the first manual upfront price and rejects a stale blank-price edit even when the first amount was zero", async () => {
+    type WishResponse = { wish: { id: string; details: { noPriceYet?: true } } };
     const ada = await signIn("ada@example.com");
     const bo = await signIn("bo@example.com");
     const note = "Keep the same note.";
     const original = { ...gym, upfrontCents: 0, noPriceYet: true, note, details: { manualEntry: true } };
     const save = await call("POST", "/wishes", ada, original);
     expect(save.status).toBe(201);
-    const { wish } = (await save.json()) as { wish: { id: string; details: { noPriceYet?: true } } };
+    const { wish } = (await save.json()) as WishResponse;
     expect(wish.details.noPriceYet).toBe(true);
     const path = `/wishes/${wish.id}`;
     const oldGuard = { name: gym.name, upfrontCents: 0 };
@@ -122,7 +123,7 @@ describe("wishes", () => {
 
     const firstPrice = await call("PATCH", path, ada, { manualEdit: unknownGuard, upfrontCents: 0 });
     expect(firstPrice.status).toBe(200);
-    const priced = await firstPrice.json();
+    const priced = (await firstPrice.json()) as WishResponse;
     expect(priced).toMatchObject({ wish: { id: wish.id, upfrontCents: 0, note, recurring: gym.recurring, details: { manualEntry: true } } });
     expect(priced.wish.details).not.toHaveProperty("noPriceYet");
     expect((await call("PATCH", path, ada, { manualEdit: unknownGuard, upfrontCents: 2500 })).status).toBe(409);
@@ -136,7 +137,7 @@ describe("wishes", () => {
     ]) {
       const saved = await call("POST", "/wishes", ada, { ...original, ...other });
       expect(saved.status).toBe(201);
-      const { wish: denied } = await saved.json();
+      const { wish: denied } = (await saved.json()) as WishResponse;
       expect(denied.details.noPriceYet).toBe(true);
       expect((await call("PATCH", `/wishes/${denied.id}`, ada, { manualEdit: unknownGuard, upfrontCents: 1500 })).status).toBe(409);
     }
