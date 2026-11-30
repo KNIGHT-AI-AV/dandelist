@@ -1,6 +1,6 @@
 import { reportProblem } from "../help";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { linkErrorMessage, useAuth, useSignInOptions, type LinkedIdentity } from "../../lib/auth";
@@ -18,7 +18,7 @@ import { AgentKeys } from "../settings/agent-keys";
 import { DandyEditor } from "../settings/dandy-editor";
 import { DeleteAccount } from "../settings/delete-account";
 import { FactsCard } from "../settings/facts";
-import { Card, Row, RowRule, Section } from "../settings/kit";
+import { Card, Row, RowRule, Section, useRadioKeys } from "../settings/kit";
 import { LinkedAccounts } from "../settings/linked-accounts";
 import { MemoryCard } from "../settings/memory";
 import { NotificationSettings } from "../settings/notifications";
@@ -224,33 +224,16 @@ export function SettingsPage() {
   );
 }
 
+const currencyCodes = CURRENCIES.map(currency => currency.code);
+
 function CurrencySettings() {
   const p = usePalette();
   const money = useMoney();
-  const radios = useRef<Partial<Record<CurrencyCode, View | null>>>({});
   const choose = (code: CurrencyCode) => {
     haptic.select();
     money.choose(code);
   };
-  const onKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
-    const last = CURRENCIES.length - 1;
-    const destinations: Partial<Record<string, number>> = {
-      ArrowLeft: index === 0 ? last : index - 1,
-      ArrowUp: index === 0 ? last : index - 1,
-      ArrowRight: index === last ? 0 : index + 1,
-      ArrowDown: index === last ? 0 : index + 1,
-      Home: 0,
-      End: last,
-    };
-    const next = destinations[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    // The home pager also handles ArrowLeft and ArrowRight at the window level.
-    event.stopPropagation();
-    const { code } = CURRENCIES[next]!;
-    choose(code);
-    radios.current[code]?.focus();
-  };
+  const radioKeys = useRadioKeys(currencyCodes, money.code, choose);
   return (
     <View style={{ paddingHorizontal: layout.cardPad, paddingVertical: 16, gap: 12 }}>
       <Text style={[type.body, { color: p.ink }]}>Currency</Text>
@@ -261,12 +244,11 @@ function CurrencySettings() {
           return (
             <Pressable
               key={item.code}
-              ref={node => { radios.current[item.code] = node; }}
               accessibilityRole="radio"
               accessibilityLabel={`${label}, ${item.name}`}
               aria-checked={selected}
               accessibilityState={{ checked: selected }}
-              {...(Platform.OS === "web" ? { tabIndex: selected ? 0 : -1, onKeyDown: (event: KeyboardEvent<HTMLElement>) => onKeyDown(event, index) } : undefined)}
+              {...radioKeys(item.code, index)}
               onPress={() => choose(item.code)}
               style={({ pressed }) => ({
                 flexBasis: "30%", flexGrow: 1, minHeight: layout.control.chip, paddingHorizontal: 8,
