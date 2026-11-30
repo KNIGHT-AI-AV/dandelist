@@ -34,6 +34,10 @@ function rebuild(nativeOnlyBilling = false) {
     alive: { noteOrigin() {}, keep<T>(p: Promise<T>) { background.push(p); return p; } } as unknown as Alive,
     webFetch: (async () => new Response("", { status: 404 })) as typeof fetch });
 }
+async function researchRun(response: Response) {
+  const { run } = await response.json() as { run: { id: string; status: string; result: unknown; error: string | null } };
+  return run;
+}
 async function finish(response: Response) { await response.text(); await Promise.all(background); }
 async function usage(kind: AllowanceKind) { return (await service.allowance(userId)).allowances[kind].used; }
 async function charge(usd: number, owner: string | null = null, at = clock.toISOString(), tier = "member") {
@@ -80,7 +84,7 @@ it("resumes the same research after a lost response in the free pilot", async ()
     const first = await call("/agent/runs", body);
     const retries = await Promise.all([call("/agent/runs", body), call("/agent/runs", body)]);
     expect([first, ...retries].map(r => r.status)).toEqual([202, 202, 202]);
-    const ids = await Promise.all([first, ...retries].map(async r => (await r.json()).run.id));
+    const ids = await Promise.all([first, ...retries].map(async r => (await researchRun(r)).id));
     const rows = await db.query("select id from agent_runs where user_id=$1", [userId]);
     unblock();
     await Promise.all(background);
@@ -103,7 +107,7 @@ it("coalesces competing member claims without changing keyed duplicate and confl
   try {
     const competing = await Promise.all([call("/agent/runs", body, key), call("/agent/runs", body, key)]);
     expect(competing.map(r => r.status).sort()).toEqual([202, 409]);
-    const id = (await competing.find(r => r.status === 202)!.json()).run.id;
+    const id = (await researchRun(competing.find(r => r.status === 202)!)).id;
     expect(await competing.find(r => r.status === 409)!.json()).toMatchObject({ code: "duplicate" });
     const conflict = await call("/agent/runs", { ...body, persona: "heir" }, key);
     expect(conflict.status).toBe(409);
@@ -112,7 +116,7 @@ it("coalesces competing member claims without changing keyed duplicate and confl
     const attachedKey = "synthetic_camera_attached";
     const joined = await Promise.all([call("/agent/runs", body), call("/agent/runs", body, attachedKey)]);
     expect(joined.map(r => r.status)).toEqual([202, 202]);
-    for (const r of joined) expect((await r.json()).run.id).toBe(id);
+    for (const r of joined) expect((await researchRun(r)).id).toBe(id);
     expect((await call("/agent/runs", body, attachedKey)).status).toBe(409);
     expect(await usage("hunt")).toBe(1);
     expect(background).toHaveLength(1);
@@ -120,14 +124,14 @@ it("coalesces competing member claims without changing keyed duplicate and confl
     // A changed request gets separate work even when the completed-cache fingerprint matches.
     const changed = await call("/agent/runs", { ...body, persona: "heir" });
     expect(changed.status).toBe(202);
-    const changedId = (await changed.json()).run.id;
+    const changedId = (await researchRun(changed)).id;
     expect(changedId).not.toBe(id);
     expect(await usage("hunt")).toBe(2);
     // The earlier job can finish before the second one. The second device still polls its own in-flight work.
     await db.query("update agent_runs set status='done' where id=$1", [id]);
     const retry = await call("/agent/runs", { ...body, persona: "heir" });
     expect(retry.status).toBe(202);
-    expect((await retry.json()).run.id).toBe(changedId);
+    expect((await researchRun(retry)).id).toBe(changedId);
   } finally {
     unblock();
     await Promise.all(background);
@@ -139,10 +143,10 @@ it("isolates accounts and replaces stale or failed work with a new run", async (
   enabled = false;
   rebuild();
   const body = { text: "A synthetic camera" };
-  const { run: first } = await (await call("/agent/runs", body)).json();
+  const first = await researchRun(await call("/agent/runs", body));
   await Promise.all(background);
   const getRun = (id: string) => app.request(`/agent/runs/${id}`, { headers: { Authorization: `Bearer ${token}` } });
-  expect((await (await getRun(first.id)).json()).run.status).toBe("error");
+  expect((await researchRun(await getRun(first.id))).status).toBe("error");
 
   // Simulate an abandoned worker. A second user's fresh run with the same intent is also off-limits.
   await db.query("update agent_runs set status='running',created_at=$2,updated_at=$2 where id=$1", [first.id, new Date(clock.getTime() - 121_000)]);
@@ -150,11 +154,11 @@ it("isolates accounts and replaces stale or failed work with a new run", async (
   const foreign = (await db.query<{ id: string }>(`insert into agent_runs(user_id,cache_key,intent_key,draft,created_at,updated_at)
     select $2,cache_key,intent_key,draft,$3,$3 from agent_runs where id=$1 returning id`, [first.id, other, clock])).rows[0]!.id;
   expect((await getRun(foreign)).status).toBe(404);
-  expect((await (await getRun(first.id)).json()).run).toMatchObject({ status: "error", result: null });
+  expect((await researchRun(await getRun(first.id)))).toMatchObject({ status: "error", result: null });
 
   const retry = await call("/agent/runs", body);
   expect(retry.status).toBe(202);
-  const own = (await retry.json()).run.id;
+  const own = (await researchRun(retry)).id;
   expect(own).not.toBe(first.id);
   expect(own).not.toBe(foreign);
   await Promise.all(background);
@@ -163,7 +167,7 @@ it("isolates accounts and replaces stale or failed work with a new run", async (
 
   const next = await call("/agent/runs", body);
   expect(next.status).toBe(202);
-  expect((await next.json()).run.id).not.toBe(own);
+  expect((await researchRun(next)).id).not.toBe(own);
   await Promise.all(background);
 });
 
@@ -189,17 +193,17 @@ it.each(["replacement", "timeout poll"])("keeps a run expired by %s failed even 
     const body = { text: "One hundred dollars" };
     const response = await call("/agent/runs", body);
     expect(response.status).toBe(202);
-    const { run: old } = await response.json();
+    const old = await researchRun(response);
     await dispatched;
     await db.query("update agent_runs set created_at=$2 where id=$1", [old.id, new Date(clock.getTime() - 121_000)]);
     if (expiresBy === "replacement") {
       const replacement = await call("/agent/runs", body);
       expect(replacement.status).toBe(202);
-      expect((await replacement.json()).run.id).not.toBe(old.id);
+      expect((await researchRun(replacement)).id).not.toBe(old.id);
     } else {
       const poll = await app.request(`/agent/runs/${old.id}`, { headers: { Authorization: `Bearer ${token}` } });
       expect(poll.status).toBe(200);
-      expect((await poll.json()).run).toMatchObject({ id: old.id, status: "error", result: null });
+      expect((await researchRun(poll))).toMatchObject({ id: old.id, status: "error", result: null });
       expect((await db.query("select status from agent_runs")).rows).toEqual([{ status: "error" }]);
     }
     unblock();
@@ -210,7 +214,7 @@ it.each(["replacement", "timeout poll"])("keeps a run expired by %s failed even 
     if (expiresBy === "timeout poll") {
       const replacement = await call("/agent/runs", body);
       expect(replacement.status).toBe(202);
-      expect((await replacement.json()).run.id).not.toBe(old.id);
+      expect((await researchRun(replacement)).id).not.toBe(old.id);
     }
   } finally {
     unblock();
@@ -233,7 +237,7 @@ it("returns the actual result if settlement beats a timeout poll to the row", as
   try {
     const poll = await app.request(`/agent/runs/${old!.id}`, { headers: { Authorization: `Bearer ${token}` } });
     expect(poll.status).toBe(200);
-    expect((await poll.json()).run).toMatchObject({ id: old!.id, status: "done", error: null, result: finalResult });
+    expect((await researchRun(poll))).toMatchObject({ id: old!.id, status: "done", error: null, result: finalResult });
   } finally {
     spy.mockRestore();
   }
