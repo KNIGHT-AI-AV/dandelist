@@ -3,6 +3,7 @@ import type { Db } from "../db";
 import type { Mailer } from "../mailer";
 import { EntitlementService } from "../entitlements";
 import { AppleVerifier, Environment } from "./apple";
+import { createAppleRecoveryAdapter } from "./apple-recovery";
 import { StripeBilling } from "./stripe";
 import { stripeTransport } from "./stripe-rest";
 import { GoogleOidcAuthenticator, googlePlayAccessToken } from "./google-auth";
@@ -30,9 +31,10 @@ export function configureBilling(env: Env, db: Db, mailer: Mailer): { billing?: 
       webOrigin: env.BILLING_WEB_ORIGIN }, true) : undefined;
   const billing = { enabled: true, apple: !!apple, google: !!google, stripe, service: new EntitlementService(db, { enabled: true, apple,
     google: google?.client, googlePush: google?.push, packageName: env.BILLING_GOOGLE_PACKAGE_NAME }) };
-  const nativeRecovery = google && env.BILLING_GOOGLE_PACKAGE_NAME
-    ? new NativePurchaseRecovery(db, { android: createPlayRecoveryAdapter(google.client, env.BILLING_GOOGLE_PACKAGE_NAME) })
-    : undefined;
+  const ios = createAppleRecoveryAdapter(env, apple);
+  const android = google && env.BILLING_GOOGLE_PACKAGE_NAME
+    ? createPlayRecoveryAdapter(google.client, env.BILLING_GOOGLE_PACKAGE_NAME) : undefined;
+  const nativeRecovery = ios || android ? new NativePurchaseRecovery(db, { ios, android }) : undefined;
   return { billing, billingJobs: env.BILLING_INTERNAL_TOKEN
     ? { token: env.BILLING_INTERNAL_TOKEN, emails: new BillingEmails(db, mailer, true), nativeRecovery }
     : undefined };

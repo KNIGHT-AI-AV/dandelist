@@ -8,7 +8,7 @@ create table native_purchase_recovery (
 );
 
 create index entitlement_purchases_recovery_due on entitlement_purchases(platform, expires_at, external_key)
-  where upsell_paid and state in ('active', 'grace') and not cancel_at_period_end;
+  where state in ('active', 'grace') and not cancel_at_period_end;
 
 -- An observation is usable only while this worker owns its claim and the
 -- purchase still matches the row seen before the outbound store request.
@@ -26,7 +26,7 @@ begin
   if not found then return false; end if;
   select * into purchase from entitlement_purchases where platform = p_platform and external_key = p_key for update;
   if not found or purchase.user_id <> p_user or purchase.original_transaction_id <> p_original
-     or purchase.product <> p_product or not purchase.upsell_paid or purchase.cancel_at_period_end
+     or purchase.product <> p_product or purchase.cancel_at_period_end
      or purchase.state not in ('active', 'grace') or purchase.state <> p_prior_state
      or purchase.expires_at <> p_prior_expiry or purchase.event_at <> p_prior_event then
     return false;

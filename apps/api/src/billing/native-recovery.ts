@@ -37,7 +37,7 @@ const claimSql = `
     from entitlement_purchases p
     left join native_purchase_recovery r using (platform, external_key)
     cross join instant i
-    where p.platform = $1 and p.upsell_paid and p.state in ('active','grace')
+    where p.platform = $1 and p.state in ('active','grace')
       and not p.cancel_at_period_end
       and p.expires_at between i.at - interval '7 days' and i.at + interval '6 hours'
       and (r.check_after is null or r.check_after <= i.at)

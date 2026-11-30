@@ -20,7 +20,7 @@ it.each(["038","040"])("migrations from %s upgrade additively without rewriting 
     await db.query("insert into user_identities(provider,subject,user_id,email,name) values('apple','migration-apple-subject',$1,'paid@fixture.invalid','Fixture')", [paid]);
     const tables = ["entitlements", "entitlement_purchases", "entitlement_events", "entitlement_hunts", "spend_ledger", "user_identities"];
     const before = await Promise.all(tables.map(async table => (await db.query(`select * from ${table} order by 1`)).rows));
-    expect(await migrate(db)).toEqual([...(first==="038"?["038_web_billing.sql", "039_web_refund_state.sql"]:[]),"040_pick_day.sql","041_upsell_events.sql","042_apple_refresh_token.sql"]);
+    expect(await migrate(db)).toEqual([...(first==="038"?["038_web_billing.sql", "039_web_refund_state.sql"]:[]),"040_pick_day.sql","041_upsell_events.sql","042_apple_refresh_token.sql","043_native_purchase_recovery.sql"]);
     const after = await Promise.all(tables.map(async table => (await db.query(`select * from ${table} order by 1`)).rows.map(row => {
       const {pick_day,upsell_renewals,upsell_paid,apple_refresh_token_encrypted,...old}=row;
       if(table==="user_identities")expect(apple_refresh_token_encrypted).toBeNull();
