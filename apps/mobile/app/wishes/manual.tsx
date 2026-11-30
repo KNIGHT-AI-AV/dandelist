@@ -60,6 +60,7 @@ export default function ManualWish() {
   const [checking, setChecking] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [useCheckedPrice, setUseCheckedPrice] = useState(false);
+  const [includeSellerPhoto, setIncludeSellerPhoto] = useState(false);
   const linkRequest = useRef(0);
   const saving = useRef(false);
   useEffect(()=>{if(!membership.value||handed.current)return;handed.current=true;const kept=keptWishName(!!membership.value,params.name,name);if(kept!==null)setName(kept);},[membership.value,params.name]);
@@ -93,6 +94,7 @@ export default function ManualWish() {
     setLinkError(null);
     setChecking(false);
     setUseCheckedPrice(false);
+    setIncludeSellerPhoto(false);
   }
 
   async function checkLink() {
@@ -102,6 +104,7 @@ export default function ManualWish() {
     setChecking(true);
     setPreview(null);
     setUseCheckedPrice(false);
+    setIncludeSellerPhoto(false);
     setLinkError(null);
     try {
       const res = await bindToSignIn(api, account)("/wishes/seller-link", {
@@ -142,6 +145,7 @@ export default function ManualWish() {
         name: selectedName, kind, tier, upfrontCents: upfront, recurringCents: recurring, period, note,
         sellerUrl: link.trim() || undefined,
         sellerConfirmation: selected?.confirmation,
+        ...(selected && includeSellerPhoto ? { includeSellerPhoto: true } : {}),
         ...(selectedCents === null ? { noPriceYet: true } : {}),
       });
       router.back();
@@ -183,6 +187,7 @@ export default function ManualWish() {
               {preview.price ? (
                 <>
                   <Text style={[t.callout, { color: p.ink }]}>{preview.price.name}</Text>
+                  {preview.price.sku ? <Text style={[t.footnote, { color: p.ink2 }]}>SKU {preview.price.sku}</Text> : null}
                   <Text style={[t.callout, { color: p.ink }]}>{sellerAmount(preview.price)}</Text>
                   <Text style={[t.footnote, { color: p.ink2 }]}>{hostOf(preview.url)} · {sellerCheckDate(preview.price)}</Text>
                   <Pressable accessibilityRole="link" onPress={() => Linking.openURL(preview.url)}
@@ -192,6 +197,9 @@ export default function ManualWish() {
                   {selected
                     ? <Text style={[t.footnote, { color: p.ink2 }]}>Seller price selected</Text>
                     : <QuietButton label="Use this price" onPress={useSellerPrice} />}
+                  {selected && preview.photoCandidate ? (
+                    <Chip label="Keep seller photo link" selected={includeSellerPhoto} onPress={() => setIncludeSellerPhoto(!includeSellerPhoto)} />
+                  ) : null}
                 </>
               ) : <Text style={[t.footnote, { color: p.ink2 }]}>Price unverified. Keep the link and enter your own price or leave it blank.</Text>}
             </View>
@@ -201,7 +209,7 @@ export default function ManualWish() {
           ref={nameInput}
           label="What is it?"
           value={selectedName}
-          onChangeText={(value) => { setName(value); setUseCheckedPrice(false); }}
+          onChangeText={(value) => { setName(value); setUseCheckedPrice(false); setIncludeSellerPhoto(false); }}
           placeholder="Leica Q3, a week in Lisbon..."
           autoCapitalize="sentences"
           autoCorrect
@@ -219,6 +227,7 @@ export default function ManualWish() {
             if (selected) setName(selectedName);
             setUpfrontCents(value);
             setUseCheckedPrice(false);
+            setIncludeSellerPhoto(false);
           }}
           placeholder="$2,400" next={runningInput} />
         <MoneyField ref={runningInput} label="Running cost (USD, optional)" cents={recurringCents} onChangeCents={setRecurringCents} placeholder="$30" returnKeyType="done" />

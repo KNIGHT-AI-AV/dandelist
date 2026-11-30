@@ -36,6 +36,7 @@ const url = "https://merchant.example/camera";
 const preview: SellerLinkPreview = {
   url,
   confirmation: "local-confirmation",
+  photoCandidate: true,
   price: { name: "Field Camera 35 Black", checkedAt: "2026-11-29T19:00:00Z", source: { currency: "EUR", price: 249.95, rate: 1.2, rateDate: "2026-11-27" }, upfrontCents: 29994 },
 };
 let root: ReactTestRenderer;
@@ -71,7 +72,21 @@ describe("manual wish link", () => {
     expect(control("MoneyField", "Price upfront (USD, optional)").cents).toBe(29994);
     await press("PrimaryButton", "Save wish");
     expect(h.add).toHaveBeenCalledWith(expect.objectContaining({ name: "Field Camera 35 Black", sellerUrl: url, sellerConfirmation: "local-confirmation", upfrontCents: 29994, note: "For trips" }));
+    expect(h.add.mock.calls[0]?.[0]).not.toHaveProperty("includeSellerPhoto");
     expect(h.back).toHaveBeenCalledOnce();
+  });
+
+  it("includes a photo only after the person selects its link", async () => {
+    h.api.mockResolvedValueOnce(Response.json(preview));
+    await enterLink(url);
+    await press("QuietButton", "Check link");
+    await press("QuietButton", "Use this price");
+    expect(control("Chip", "Keep seller photo link").selected).toBe(false);
+    await press("Chip", "Keep seller photo link");
+    expect(control("Chip", "Keep seller photo link").selected).toBe(true);
+    await press("PrimaryButton", "Save wish");
+    expect(h.add).toHaveBeenCalledWith(expect.objectContaining({ includeSellerPhoto: true }));
+    expect(h.api).toHaveBeenCalledTimes(1);
   });
 
   it("keeps an unreadable link without a price and ignores old previews after changing the link", async () => {

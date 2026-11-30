@@ -73,6 +73,7 @@ export interface NewWish {
   note?: string;
   sellerUrl?: string;
   sellerConfirmation?: string;
+  includeSellerPhoto?: true;
   noPriceYet?: true;
 }
 
@@ -200,6 +201,7 @@ export function WishProvider({ children }: { children: ReactNode }) {
             ...(w.note ? { note: w.note } : {}),
             ...(w.sellerUrl ? { sellerUrl: w.sellerUrl } : {}),
             ...(w.sellerConfirmation ? { sellerConfirmation: w.sellerConfirmation } : {}),
+            ...(w.includeSellerPhoto ? { includeSellerPhoto: true } : {}),
             ...(w.noPriceYet ? { noPriceYet: true } : {}),
           }),
         }).catch(() => null);

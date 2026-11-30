@@ -8,6 +8,7 @@ import { CONTROL_TOP, HERO_SHADE, PARALLAX } from "../../components/detail/metri
 import { AmendWish } from "../../components/detail/amend";
 import { WishNote } from "../../components/detail/note";
 import { Recheck } from "../../components/detail/recheck";
+import { SellerSource } from "../../components/detail/seller-source";
 import { RetakePhoto } from "../../components/detail/retake";
 import { Swap } from "../../components/detail/swap";
 import { PhotoViewer, type ViewerFrom } from "../../components/detail/viewer";
@@ -23,8 +24,7 @@ import { selectMediaHero } from "../../lib/media-hero";
 import { FLICK, ease, native, spring, step, useReducedMotion } from "../../lib/motion";
 import { layout, radius, type, usePalette, useType } from "../../lib/theme";
 import { useWishes, type Wish } from "../../lib/wishes";
-import { KIND_LABEL, TIER_LABEL, agentLine, hostOf } from "../../lib/words";
-import { sellerAmount, sellerCheckDate } from "../../lib/seller-link";
+import { KIND_LABEL, TIER_LABEL, agentLine } from "../../lib/words";
 import { worthOf } from "../../lib/worth";
 import { cardRect } from "../../lib/zoom";
 import { useMoney } from "../../lib/currency";
@@ -182,8 +182,8 @@ export default function WishDetail() {
   const worth = worthOf(w);
   const a = worth ? undefined : w.details.agent;
   const pictured = w.details.agent;
-  const seller = worth || a?.runId ? undefined : w.details.sellerLink;
-  const sellerUrl = webOnly(seller?.url ?? a?.url);
+  const seller = worth ? undefined : w.details.sellerLink;
+  const agentUrl = webOnly(a?.url);
 
   async function onRemove() {
     // Two taps: the first only arms it.
@@ -327,22 +327,10 @@ export default function WishDetail() {
           <Animated.View style={[{ gap: layout.stack.base, ...(worth === "priceless" ? { display: "none" as const } : null) }, enter(3)]}>
             <View style={{ gap: layout.stack.tight }}>
               <Eyebrow>Source</Eyebrow>
-              <Text style={[type.title3, { color: p.ink }]}>{seller ? hostOf(seller.url) : a ? a.seller : agentLine(w)}</Text>
+              {!seller ? <Text style={[type.title3, { color: p.ink }]}>{a ? a.seller : agentLine(w)}</Text> : null}
             </View>
             {seller ? (
-              <View style={{ gap: layout.stack.tight }}>
-                {seller.price ? (
-                  <>
-                    <Text style={[type.footnote, { color: p.ink2 }]}>{seller.price.name} · {sellerAmount(seller.price)}</Text>
-                    <Text style={[type.footnote, { color: p.ink2 }]}>{sellerCheckDate(seller.price)}</Text>
-                    {seller.price.source.currency !== "USD" ? (
-                      <Text style={[type.footnote, { color: p.ink3 }]}>
-                        {`USD conversion used a rate of ${seller.price.source.rate} on ${seller.price.source.rateDate}.`}
-                      </Text>
-                    ) : null}
-                  </>
-                ) : <Text style={[type.footnote, { color: p.ink2 }]}>Price unverified</Text>}
-              </View>
+              <SellerSource key={w.id} wish={w} seller={seller} />
             ) : a ? (
               <View style={{ gap: layout.stack.tight }}>
                 <Swap id={agentLine(w)}>
@@ -356,8 +344,8 @@ export default function WishDetail() {
                 ) : null}
               </View>
             ) : null}
-            {sellerUrl ? (
-              <Pressable accessibilityRole="link" onPress={() => Linking.openURL(sellerUrl)} style={{ alignSelf: "flex-start", minHeight: layout.control.chip, justifyContent: "center" }}>
+            {!seller && agentUrl ? (
+              <Pressable accessibilityRole="link" onPress={() => Linking.openURL(agentUrl)} style={{ alignSelf: "flex-start", minHeight: layout.control.chip, justifyContent: "center" }}>
                 <Text style={[type.label, { color: p.accentText }]}>Open the source page</Text>
               </Pressable>
             ) : null}

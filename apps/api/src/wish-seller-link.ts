@@ -2,7 +2,8 @@ import type { SellerLink, SellerLinkPreview } from "@dandelist/catalogue";
 import { SignJWT, jwtVerify } from "jose";
 import { isIP } from "node:net";
 import { z } from "zod";
-import { fxRate, getPage, privateIp, type Fetcher } from "./agent/tools";
+import { checkPhoto } from "./agent/photos";
+import { fxRate, getPage, privateIp, publicFetch, type Fetcher } from "./agent/tools";
 
 const PREVIEW_ISSUER = "dandelist-seller-link";
 const PREVIEW_TTL_SECONDS = 15 * 60;
@@ -25,9 +26,30 @@ export const sellerUrl = z.string().trim().max(2048).transform((raw, ctx) => {
 
 type PreviewOwner = { userId: string; sessionId: string };
 type PreviewDeps = { jwtSecret: string; now(): Date; webFetch?: Fetcher };
+export type SellerRecheckBasis = {
+  id: string;
+  name: string;
+  upfrontCents: number;
+  updatedAt: string;
+  checkedAt: string;
+};
+type SellerConfirmation = {
+  input: string;
+  seller: SellerLink;
+  candidate?: string;
+  recheck?: SellerRecheckBasis;
+};
 const signingKey = (secret: string) => new TextEncoder().encode(secret);
 
-export async function previewSellerLink(url: string, owner: PreviewOwner, deps: PreviewDeps): Promise<SellerLinkPreview> {
+/** Only direct, same-origin raster assets declared by this single Product. */
+function photoCandidate(raw: string | undefined, source: string): string | undefined {
+  if (!raw || !URL.canParse(raw, source)) return;
+  const url = new URL(raw, source);
+  if (url.protocol === "https:" && url.origin === new URL(source).origin && sellerUrlAllowed(url) &&
+    !url.search && !url.hash && /\.(?:avif|jpe?g|png|webp)$/i.test(url.pathname)) return url.href;
+}
+
+export async function previewSellerLink(url: string, owner: PreviewOwner, deps: PreviewDeps, saved?: { link: SellerLink; basis: SellerRecheckBasis }): Promise<SellerLinkPreview> {
   const unchecked = { url };
   // A bounding URL schema and the existing reader guard the request. The fetched page is data only.
   if (new URL(url).hash) return unchecked;
@@ -35,6 +57,9 @@ export async function previewSellerLink(url: string, owner: PreviewOwner, deps: 
   const offer = page.sellerOffer;
   const final = sellerUrl.safeParse(page.url);
   if (!offer || !final.success) return unchecked;
+  const previous = saved?.link.price;
+  if (saved && previous && (final.data !== saved.link.url || offer.currency !== previous.source.currency ||
+      offer.name.toLowerCase() !== previous.name.toLowerCase() || (previous.sku && previous.sku !== offer.sku))) return unchecked;
   const checkedAt = deps.now().toISOString();
   const fx = offer.currency === "USD"
     ? { rate: 1, date: checkedAt.slice(0, 10) }
@@ -48,23 +73,27 @@ export async function previewSellerLink(url: string, owner: PreviewOwner, deps: 
     url: final.data,
     price: {
       name: offer.name,
+      ...(offer.sku ? { sku: offer.sku } : {}),
       checkedAt,
       source: { currency: offer.currency, price: offer.amount, rate: fx.rate, rateDate: fx.date },
       upfrontCents,
     },
   };
+  const candidate = photoCandidate(offer.image, seller.url);
+  if (saved?.link.photoUrl && (previous || saved.link.photoUrl === candidate)) seller.photoUrl = saved.link.photoUrl;
+  const evidence: SellerConfirmation = { input: url, seller, ...(candidate && !saved ? { candidate } : {}), ...(saved ? { recheck: saved.basis } : {}) };
   const now = Math.floor(Date.parse(checkedAt) / 1000);
-  const confirmation = await new SignJWT({ input: url, session: owner.sessionId, seller })
+  const confirmation = await new SignJWT({ ...evidence, session: owner.sessionId })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer(PREVIEW_ISSUER)
     .setSubject(owner.userId)
     .setIssuedAt(now)
     .setExpirationTime(now + PREVIEW_TTL_SECONDS)
     .sign(signingKey(deps.jwtSecret));
-  return { ...seller, confirmation };
+  return { ...seller, confirmation, ...(evidence.candidate ? { photoCandidate: true } : {}) };
 }
 
-export async function readSellerConfirmation(url: string, token: string, owner: PreviewOwner, deps: PreviewDeps): Promise<SellerLink | null> {
+export async function readSellerConfirmation(token: string, owner: PreviewOwner, deps: PreviewDeps): Promise<SellerConfirmation | null> {
   try {
     const { payload } = await jwtVerify(token, signingKey(deps.jwtSecret), {
       algorithms: ["HS256"],
@@ -72,9 +101,19 @@ export async function readSellerConfirmation(url: string, token: string, owner: 
       subject: owner.userId,
       currentDate: deps.now(),
     });
-    if (payload.input !== url || payload.session !== owner.sessionId) return null;
-    return payload.seller as SellerLink;
+    if (payload.session !== owner.sessionId) return null;
+    return payload as unknown as SellerConfirmation;
   } catch {
     return null;
   }
+}
+
+/** Probe only after the user chose the seller photo link. Never substitute a redirect or another host's asset. */
+export async function checkSellerPhoto(candidate: string, deps: PreviewDeps): Promise<boolean> {
+  const fetcher: Fetcher = (raw, init) => {
+    if (String(raw) !== candidate) return Promise.reject(new Error("Photo redirect"));
+    return (deps.webFetch ?? publicFetch)(raw, init);
+  };
+  const result = await checkPhoto(candidate, fetcher);
+  return result.ok && result.url === candidate;
 }

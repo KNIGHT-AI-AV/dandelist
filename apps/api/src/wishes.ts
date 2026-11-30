@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import type { SellerLink } from "@dandelist/catalogue";
 import { mediaSchema } from "./agent/media";
 import { requireAuth, type AuthVars } from "./auth";
 import type { Db } from "./db";
@@ -7,7 +8,7 @@ import { describeRoutes, type DescribeDeps } from "./describe";
 import { NOTE_MAX, cleanNote } from "./notes";
 import type { Fetcher } from "./agent/tools";
 import { RateLimiter } from "./ratelimit";
-import { previewSellerLink, readSellerConfirmation, sellerUrl } from "./wish-seller-link";
+import { checkSellerPhoto, previewSellerLink, readSellerConfirmation, sellerUrl } from "./wish-seller-link";
 
 /** A wish's source and image links are opened and shown by the app, so only http(s) addresses are stored. */
 export function webLinksOnly(details: Record<string, unknown>): boolean {
@@ -67,9 +68,12 @@ const createBody = z.object({
 
 const patchBody = createBody.partial().refine((b) => Object.keys(b).length > 0, "Nothing to change.");
 const linkPreviewBody = z.object({ url: sellerUrl });
+const confirmationToken = z.string().min(1).max(16_384);
+const linkConfirmBody = z.object({ confirmation: confirmationToken });
 const saveBody = createBody.extend({
   sellerUrl: sellerUrl.optional(),
-  sellerConfirmation: z.string().max(16_384).optional(),
+  sellerConfirmation: confirmationToken.optional(),
+  includeSellerPhoto: z.literal(true).optional(),
   noPriceYet: z.literal(true).optional(),
 });
 const idParam = z.string().uuid();
@@ -126,6 +130,8 @@ export function wishRoutes(deps: DescribeDeps & { webFetch?: Fetcher }) {
   const app = new Hono<{ Variables: AuthVars }>();
   const { db } = deps;
   const linkReads = new RateLimiter(10, 10 * 60_000);
+  const linkLimit = "Too many link checks. Try again in a few minutes.";
+  const checkAgain = "Check the link again to use its price.";
   app.use("*", requireAuth(deps));
   app.route("/", describeRoutes(deps));
 
@@ -134,8 +140,50 @@ export function wishRoutes(deps: DescribeDeps & { webFetch?: Fetcher }) {
   app.post("/seller-link", async (c) => {
     const parsed = linkPreviewBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "Enter a public seller link." }, 400);
-    if (!linkReads.take(c.get("userId"), deps.now().getTime())) return c.json({ error: "Too many link checks. Try again in a few minutes." }, 429);
+    if (!linkReads.take(c.get("userId"), deps.now().getTime())) return c.json({ error: linkLimit }, 429);
     return c.json(await previewSellerLink(parsed.data.url, c.var, deps));
+  });
+
+  app.post("/:id/seller-link", async (c) => {
+    const id = idParam.safeParse(c.req.param("id"));
+    if (!id.success) return c.json({ error: "That wish wasn't found." }, 404);
+    const { rows } = await db.query<Pick<Row, "name" | "upfront_cents" | "updated_at"> & { seller_link: SellerLink | null }>(
+      "select name, upfront_cents, updated_at, details->'sellerLink' as seller_link from wishes where id = $1 and user_id = $2",
+      [id.data, c.get("userId")],
+    );
+    const wish = rows[0];
+    if (!wish?.seller_link || !sellerUrl.safeParse(wish.seller_link.url).success) return c.json({ error: "That seller link wasn't found." }, 404);
+    if (!linkReads.take(c.get("userId"), deps.now().getTime())) return c.json({ error: linkLimit }, 429);
+    const link = wish.seller_link;
+    return c.json(await previewSellerLink(link.url, c.var, deps, {
+      link,
+      basis: {
+        id: id.data, name: wish.name, upfrontCents: Number(wish.upfront_cents),
+        updatedAt: new Date(wish.updated_at).toISOString(), checkedAt: link.price?.checkedAt ?? "",
+      },
+    }));
+  });
+
+  app.patch("/:id/seller-link", async (c) => {
+    const id = idParam.safeParse(c.req.param("id"));
+    if (!id.success) return c.json({ error: "That wish wasn't found." }, 404);
+    const parsed = linkConfirmBody.safeParse(await c.req.json().catch(() => null));
+    const evidence = parsed.success ? await readSellerConfirmation(parsed.data.confirmation, c.var, deps) : null;
+    const prior = evidence?.recheck;
+    if (!evidence || !prior || prior.id !== id.data || !evidence.seller.price) return c.json({ error: checkAgain }, 400);
+    const { rows } = await db.query<Row>(
+      `update wishes set upfront_cents = $1, details = (details - 'noPriceYet') || jsonb_build_object('sellerLink', $2::jsonb),
+         updated_at = $3
+       where id = $4 and user_id = $5 and name = $6 and upfront_cents = $7 and updated_at = $8
+         and details->'sellerLink'->>'url' = $9 and coalesce(details->'sellerLink'->'price'->>'checkedAt', '') = $10
+       returning ${COLUMNS}`,
+      [
+        evidence.seller.price.upfrontCents, JSON.stringify(evidence.seller), deps.now().toISOString(),
+        id.data, c.get("userId"), prior.name, prior.upfrontCents, prior.updatedAt, evidence.input, prior.checkedAt,
+      ],
+    );
+    if (!rows[0]) return c.json({ error: "This wish changed. Check the link again." }, 409);
+    return c.json({ wish: toWish(rows[0]) });
   });
 
   // Puts these wishes first, in this order; every other wish keeps its place after them, and an id that isn't theirs
@@ -168,10 +216,15 @@ export function wishRoutes(deps: DescribeDeps & { webFetch?: Fetcher }) {
     const count = await db.query<{ n: string | number }>("select count(*) as n from wishes where user_id = $1", [userId]);
     if (Number(count.rows[0]?.n ?? 0) >= MAX_WISHES_PER_USER) return c.json({ error: `You can keep up to ${MAX_WISHES_PER_USER} wishes.` }, 409);
     const w = parsed.data;
-    const checked = w.sellerUrl && w.sellerConfirmation
-      ? await readSellerConfirmation(w.sellerUrl, w.sellerConfirmation, c.var, deps)
-      : null;
-    if (w.sellerConfirmation && !checked?.price) return c.json({ error: "Check the link again to use its price." }, 400);
+    const evidence = w.sellerConfirmation ? await readSellerConfirmation(w.sellerConfirmation, c.var, deps) : null;
+    const checked = evidence && !evidence.recheck && evidence.input === w.sellerUrl ? evidence.seller : null;
+    if (w.sellerConfirmation && !checked?.price) return c.json({ error: checkAgain }, 400);
+    if (w.includeSellerPhoto) {
+      if (!checked || !evidence?.candidate) return c.json({ error: checkAgain }, 400);
+      if (!linkReads.take(userId, deps.now().getTime())) return c.json({ error: linkLimit }, 429);
+      if (!(await checkSellerPhoto(evidence.candidate, deps))) return c.json({ error: "The seller photo could not be checked. Save without it." }, 422);
+      checked.photoUrl = evidence.candidate;
+    }
     const { sellerLink: _link, noPriceYet: _noPrice, ...details } = w.details ?? {};
     const seller = checked ?? (w.sellerUrl ? { url: w.sellerUrl } : null);
     const upfront = checked?.price?.upfrontCents ?? w.upfrontCents;
@@ -208,7 +261,7 @@ export function wishRoutes(deps: DescribeDeps & { webFetch?: Fetcher }) {
     const changedProduct = p.name !== undefined;
     if (p.details !== undefined || changedPrice || changedProduct) {
       const seller = "details->'sellerLink'";
-      const link = changedPrice || changedProduct ? `(${seller}) - 'price'` : seller;
+      const link = changedProduct ? `(${seller}) - 'price' - 'photoUrl'` : changedPrice ? `(${seller}) - 'price'` : seller;
       const noPrice = changedPrice ? "null::jsonb" : "details->'noPriceYet'";
       const kept = `jsonb_strip_nulls(jsonb_build_object('sellerLink', ${link}, 'noPriceYet', ${noPrice}))`;
       let base = "details";

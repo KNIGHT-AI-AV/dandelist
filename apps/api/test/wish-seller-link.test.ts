@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import type { SellerLink, SellerLinkPreview } from "@dandelist/catalogue";
 import { readFileSync } from "node:fs";
+import { PNG } from "pngjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sellerOffer } from "../src/agent/tools";
 import { createApp } from "../src/app";
@@ -12,6 +13,7 @@ vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.21
 
 const fixture = readFileSync(new URL("./fixtures/seller-link-camera.html", import.meta.url), "utf8");
 const cameraUrl = "https://merchant.example/camera";
+const photoUrl = "https://merchant.example/photos/field-camera-35-black.jpg";
 const eur = fixture.replaceAll("USD", "EUR");
 const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
 
@@ -21,6 +23,8 @@ describe("seller price evidence", () => {
       name: "Field Camera 35 Black",
       amount: 249.95,
       currency: "USD",
+      sku: "FC35-B",
+      image: "/photos/field-camera-35-black.jpg",
     });
     expect(sellerOffer(eur)).toMatchObject({ currency: "EUR", amount: 249.95 });
   });
@@ -56,6 +60,8 @@ describe("manual wishlist seller link", () => {
   let pg: PGlite;
   let app: ReturnType<typeof createApp>;
   let lastCode: string;
+  let listing: string;
+  let photoRedirect: boolean;
   const webFetch = vi.fn<typeof fetch>(async (input) => {
     const url = new URL(String(input));
     if (url.hostname === "api.frankfurter.dev") {
@@ -68,11 +74,16 @@ describe("manual wishlist seller link", () => {
     if (url.pathname === "/unreadable") return new Response(null, { status: 429 });
     if (url.pathname === "/eur") return html(eur);
     if (url.pathname === "/gbp") return html(fixture.replaceAll("USD", "GBP"));
-    return html(fixture);
+    if (url.href === photoUrl) return photoRedirect
+      ? new Response(null, { status: 302, headers: { location: "https://images.example/new.png" } })
+      : new Response(new Uint8Array(PNG.sync.write(new PNG({ width: 640, height: 640 }))), { headers: { "Content-Type": "image/png" } });
+    return html(listing);
   });
 
   beforeEach(async () => {
     now = start;
+    listing = fixture;
+    photoRedirect = false;
     webFetch.mockClear();
     pg = new PGlite();
     db = { query: (sql, params) => pg.query(sql, params) as never, exec: (sql) => pg.exec(sql) };
@@ -186,5 +197,78 @@ describe("manual wishlist seller link", () => {
     const refreshed = await signAccess(secret, session.userId, session.sessionId, Math.floor(now.getTime() / 1000));
     expect((await save(confirmed, refreshed)).status).toBe(400);
     expect(await stored(refreshed)).toEqual([]);
+  });
+
+  it("checks a saved seller URL and atomically replaces only its confirmed price, without new AI or research", async () => {
+    const token = await signIn("owner@example.com");
+    const other = await signIn("other@example.com");
+    const initial = await result(await check(cameraUrl, token));
+    const created = await save({ ...wish, note: "For trips", sellerUrl: cameraUrl, sellerConfirmation: initial.confirmation }, token);
+    expect(created.status).toBe(201);
+    const [original] = await stored(token);
+    const path = "/wishes/" + original!.id + "/seller-link";
+    const newer = fixture.replaceAll("249.95", "239.95");
+    now = new Date(start.getTime() + 60_000);
+    for (const changed of [fixture.replace("FC35-B", "FC35-R"), eur, fixture.replace("<p>Price:", "<p>Deposit only.</p><p>Price:")]) {
+      listing = changed;
+      expect(await (await call("POST", path, undefined, token)).json()).toEqual({ url: cameraUrl });
+      expect(await stored(token)).toEqual([original]);
+    }
+    listing = newer;
+    expect((await call("POST", path, undefined, other)).status).toBe(404);
+    expect((await call("POST", path, undefined, await signIn("unconsented@example.com", false))).status).toBe(403);
+    const refreshed = await result(await call("POST", path, undefined, token));
+    expect(refreshed.price).toMatchObject({ checkedAt: now.toISOString(), upfrontCents: 23995, sku: "FC35-B" });
+    expect(await stored(token)).toEqual([original]);
+    expect((await save({ ...wish, sellerUrl: cameraUrl, sellerConfirmation: refreshed.confirmation }, token)).status).toBe(400);
+    expect((await call("PATCH", path, { confirmation: initial.confirmation }, token)).status).toBe(400);
+    expect((await call("PATCH", path, { confirmation: refreshed.confirmation }, other)).status).toBe(400);
+    expect((await call("PATCH", path, { confirmation: refreshed.confirmation }, token)).status).toBe(200);
+    expect((await stored(token))[0]).toMatchObject({
+      name: "Field Camera 35 Black", note: "For trips", upfrontCents: 23995, details: { sellerLink: { url: cameraUrl, price: refreshed.price } },
+    });
+    expect((await call("PATCH", path, { confirmation: refreshed.confirmation }, token)).status).toBe(409);
+    expect((await db.query("select * from spend_ledger")).rows).toEqual([]);
+    expect((await db.query("select * from entitlement_hunts")).rows).toEqual([]);
+  });
+
+  it("asks before replacing a manual amount and refuses a stale preview after an intervening edit", async () => {
+    const token = await signIn("owner@example.com");
+    expect((await save({ ...wish, sellerUrl: cameraUrl }, token)).status).toBe(201);
+    const [original] = await stored(token);
+    const base = "/wishes/" + original!.id;
+    const pricePath = base + "/seller-link";
+    const early = await result(await call("POST", pricePath, undefined, token));
+    expect(early.price?.upfrontCents).toBe(24995);
+    expect(await stored(token)).toEqual([original]);
+    await call("PATCH", base, { upfrontCents: 33000 }, token);
+    expect((await call("PATCH", pricePath, { confirmation: early.confirmation }, token)).status).toBe(409);
+    expect((await stored(token))[0]).toMatchObject({ name: wish.name, upfrontCents: 33000, details: { sellerLink: { url: cameraUrl } } });
+    const fresh = await result(await call("POST", pricePath, undefined, token));
+    expect((await call("PATCH", pricePath, { confirmation: fresh.confirmation }, token)).status).toBe(200);
+    expect((await stored(token))[0]).toMatchObject({ name: wish.name, upfrontCents: 24995, details: { sellerLink: { url: cameraUrl, price: fresh.price } } });
+  });
+
+  it("probes and stores a seller photo only after explicit selection, with no redirect substitution", async () => {
+    const token = await signIn("owner@example.com");
+    const preview = await result(await check(cameraUrl, token));
+    expect(preview.photoCandidate).toBe(true);
+    expect(preview.photoUrl).toBeUndefined();
+    const input = { ...wish, sellerUrl: cameraUrl, sellerConfirmation: preview.confirmation };
+    expect((await save(input, token)).status).toBe(201);
+    expect(webFetch.mock.calls.map(([url]) => String(url))).toEqual([cameraUrl]);
+    const selected = { ...input, includeSellerPhoto: true };
+    photoRedirect = true;
+    expect((await save(selected, token)).status).toBe(422);
+    expect(webFetch.mock.calls.map(([url]) => String(url))).toEqual([cameraUrl, photoUrl]);
+    photoRedirect = false;
+    const saved = await save(selected, token);
+    expect(saved.status).toBe(201);
+    expect(await stored(token)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ details: { sellerLink: { url: cameraUrl, price: preview.price, photoUrl } } }),
+      expect.objectContaining({ details: { sellerLink: { url: cameraUrl, price: preview.price } } }),
+    ]));
+    listing = fixture.replace("/photos/", "https://images.example/");
+    expect((await result(await check(cameraUrl, token))).photoCandidate).toBeUndefined();
   });
 });

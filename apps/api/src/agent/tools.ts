@@ -25,7 +25,7 @@ export interface PageResult {
   imageUrl?: string;
   /** Candidate product images the page offers, most trusted first (see pageImages). */
   images: string[];
-  sellerOffer?: { name: string; amount: number; currency: string };
+  sellerOffer?: { name: string; amount: number; currency: string; sku?: string; image?: string };
   error?: string;
 }
 
@@ -230,7 +230,13 @@ export function sellerOffer(html: string, prices = structuredPrices(html)): Page
   const otherPrice = /^(?:price\s*:?\s*)?(?:[A-Z]{3}\s*[$€£]?\s*[\d.,]+|[$€£]\s*[\d.,]+|[\d.,]+\s*[A-Z]{3})$/i;
   if (lines.some((line) => otherPrice.test(line) && !shownPrice.test(line))) return;
 
-  return { name, amount, currency };
+  const sku = typeof product.sku === "string" ? plain(product.sku) : "";
+  const [image, ...otherImages] = [product.image].flat();
+  return {
+    name, amount, currency,
+    ...(sku && sku.length <= 100 ? { sku } : {}),
+    ...(typeof image === "string" && image.length <= 2048 && !otherImages.length ? { image } : {}),
+  };
 }
 
 /**

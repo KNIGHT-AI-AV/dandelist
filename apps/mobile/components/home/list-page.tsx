@@ -326,7 +326,7 @@ export function ListPage() {
           {/* Money's amount is the person's own and the priceless has none, so there is no price to check again. */}
           {worthOf(quickWish) ? null : (
             <Rise delay={delayFor(3)}>
-              <SheetRow label="Check the price again" onPress={() => closeQuick(() => void recheckWish(auth.api, quickWish, reload))} />
+              {quickWish.details.sellerLink ? null : <SheetRow label="Check the price again" onPress={() => closeQuick(() => void recheckWish(auth.api, quickWish, reload))} />}
               <SheetRow label={`Tell ${dandy.name} what you meant`} onPress={() => closeQuick(() => openWish(quickWish, quick.at, true))} />
             </Rise>
           )}
