@@ -9,7 +9,6 @@ import { formatCents } from "../../lib/money";
 import { usePress } from "../../lib/motion";
 import { isSimilarPhoto, SIMILAR, SIMILAR_SPOKEN } from "../../lib/photo-credit";
 import { usePhotoLoad } from "../../lib/photo-load";
-import { NO_PRICE_YET } from "../../lib/seller-link";
 import { layout, radius, space, type, usePalette } from "../../lib/theme";
 import type { Wish } from "../../lib/wishes";
 import { TIER_LABEL } from "../../lib/words";

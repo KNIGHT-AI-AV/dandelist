@@ -122,6 +122,12 @@ describe("infinity in the totals", () => {
     expect(priceWords(watch, (c) => `$${c / 100}`)).toBe("$15000");
   });
 
+  it("reads a missing upfront price differently from an explicit zero", () => {
+    const format = (cents: number) => `$${cents / 100}`;
+    expect(priceWords(wish("Unknown", 0, { noPriceYet: true }, "nice"), format)).toBe("No price yet");
+    expect(priceWords(wish("Zero", 0, {}, "nice"), format)).toBe("$0");
+  });
+
   it("notes beside a total how many wishes it leaves out", () => {
     expect(countLine(list)).toBe("3 wishes · 1 priceless");
     expect(countLine([watch])).toBe("1 wish");

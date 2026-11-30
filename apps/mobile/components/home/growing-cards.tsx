@@ -196,7 +196,7 @@ function Card({ w, index, g, scrollY, listTop, focus, width, fresh, onOpen, onQu
                   <CardLine w={w} monthlyCents={monthly} />
                   <View style={{ alignItems: "flex-end" }}>
                     <Text style={[type.figure, { color: p.ink3, textTransform: "uppercase" }]}>{TIER_LABEL[w.tier]}</Text>
-                    <Money cents={w.item.upfrontCents} priceless={isPriceless(w)} size="card" />
+                    {w.details.noPriceYet ? null : <Money cents={w.item.upfrontCents} priceless={isPriceless(w)} size="card" />}
                   </View>
                 </View>
               </View>
