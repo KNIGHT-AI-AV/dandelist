@@ -10,5 +10,7 @@ it("V1 and V2 choose the most-wanted photographed wish in the person's own order
   expect(mostWantedPhoto([wish("must"),wish("nice","nice")])).toBe("nice");expect(mostWantedPhoto([])).toBeUndefined();
 });
 it("R3-3 the shared Photo primitive is byte-identical to bd39978",()=>{
-  expect(readFileSync(new URL("../../components/lux.tsx",import.meta.url)).equals(execFileSync("git",["show","bd39978:apps/mobile/components/lux.tsx"]))).toBe(true);
+  // Compare the Photo export itself: other primitives in lux.tsx may change (QuietButton gained `disabled` in 0eae17e).
+  const photo=(source:string)=>{const text=source.replace(/\r\n/g,"\n");const start=text.indexOf("export function Photo(");const end=text.indexOf("\nexport ",start+1);expect(start).toBeGreaterThan(-1);return text.slice(start,end<0?undefined:end);};
+  expect(photo(readFileSync(new URL("../../components/lux.tsx",import.meta.url),"utf8"))).toBe(photo(execFileSync("git",["show","bd39978:apps/mobile/components/lux.tsx"],{encoding:"utf8"})));
 });
