@@ -43,6 +43,11 @@ const HORIZONS = [
 
 const NAME_MISSING = "Give the wish a name.";
 
+function closeManualWish() {
+  if (router.canGoBack()) router.back();
+  else router.replace("/wishes");
+}
+
 export default function ManualWish() {
   const params=useLocalSearchParams<{name?:string}>();
   const membership=useMembershipUI(),handed=useRef(false);
@@ -149,7 +154,7 @@ export default function ManualWish() {
         ...(selected && includeSellerPhoto ? { includeSellerPhoto: true } : {}),
         ...(selectedCents === null ? { noPriceYet: true } : {}),
       });
-      router.back();
+      closeManualWish();
     } catch (e) {
       haptic.error();
       setError(e instanceof Error ? e.message : "Couldn't save the wish.");
@@ -237,7 +242,7 @@ export default function ManualWish() {
         {choiceRow("Look ahead", HORIZONS, horizon, setHorizon)}
         <Statement item={{ id: "preview", upfrontCents: upfront, recurring: recurring ? [{ amountCents: recurring, period }] : [] }} years={years} noPriceYet={selectedCents === null} />
         <FieldError message={error} />
-        <QuietButton label="Cancel" onPress={() => (router.canGoBack() ? router.back() : router.replace("/wishes"))} />
+        <QuietButton label="Cancel" onPress={closeManualWish} />
       </KeyboardScroll>
       <KeyboardDock onHeight={setDock}>
         <PrimaryButton label="Save wish" busy={busy} onPress={save} />

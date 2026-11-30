@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("react-native", () => ({ Text: "Text", View: "View", Pressable: "Pressable", Linking: { openURL: h.open }, useWindowDimensions: () => ({ width: 390 }) }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
-vi.mock("expo-router", () => ({ router: { back: h.back }, useLocalSearchParams: () => ({}) }));
+vi.mock("expo-router", () => ({ router: { back: h.back, canGoBack: () => true }, useLocalSearchParams: () => ({}) }));
 vi.mock("../components/inputs", () => ({
   Field: "Field", FieldError: "FieldError", KeyboardDock: "KeyboardDock", KeyboardScroll: "KeyboardScroll",
   MoneyField: "MoneyField", dockRoom: () => 20,
