@@ -105,7 +105,7 @@ export function AgentWork({ state, ready, waiting, onResult, onRestart }: { stat
           <Glass style={{ padding: layout.cardPad, gap: 12 }}>
             {waiting ? (
               <View style={{ gap: 8 }}>
-                <AgentRow row={{ id: "wish", state: "running", text: `Finding the real price of ${waiting.title}` }} />
+                <AgentRow row={{ id: "wish", state: "running", text: `Checking costs for ${waiting.title}` }} />
                 {waiting.line ? <Text style={[type.footnote, { fontFamily: fonts.titleItalic, color: p.ink2, marginLeft: MARK + MARK_GAP }]}>{waiting.line}</Text> : null}
               </View>
             ) : null}

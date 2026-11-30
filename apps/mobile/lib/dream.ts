@@ -324,7 +324,7 @@ export function greeting(persona: PersonaId | undefined, hour: number, name: str
   const [hello, ask] = GREETINGS[persona ?? "old-money"][dayPart(hour)];
   const n = name.trim();
   const who = !n || n.toLowerCase() === "dandy" ? "your Dandy" : n;
-  return { hello, ask, intro: `I'm ${who}. Tell me anything you want, and I'll find the real thing and what it costs.` };
+  return { hello, ask, intro: `I'm ${who}. What would you like to save for? We can work through the costs together.` };
 }
 
 /** Suggestions as the chips show them: strings, trimmed, short enough to read at a glance, no repeats. */

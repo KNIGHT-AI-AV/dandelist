@@ -26,6 +26,7 @@ export function publicStoreLinks(latest: Latest | null) {
   return result;
 }
 
+const textLink: CSSProperties = { display: "inline-flex", alignItems: "center", minWidth: 44, minHeight: 44, color: muted };
 const strongLink: CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
@@ -82,7 +83,7 @@ export function NativeFirstLanding() {
       <div style={{ maxWidth: 1184, marginInline: "auto", paddingInline: "clamp(20px, 5vw, 64px)", boxSizing: "border-box" }}>
         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: space[16], paddingBlock: space[24], borderBottom: "1px solid #40554b" }}>
           <span style={{ fontFamily: displayFont, fontSize: "2rem" }}>Dandelist</span>
-          <a href="/sign-in" style={{ color: cream, paddingBlock: space[12] }}>Log in</a>
+          <a href="/sign-in" style={{ ...textLink, color: cream }}>Log in</a>
         </header>
         <section aria-labelledby="dandelist-intro" style={{
           display: "grid",
@@ -117,9 +118,9 @@ export function NativeFirstLanding() {
           }} />
         </section>
         <footer aria-label="Legal" style={{ display: "flex", flexWrap: "wrap", gap: space[24], paddingBlock: space[24], borderTop: "1px solid #40554b" }}>
-          <a href="/privacy" style={{ color: muted }}>Privacy</a>
-          <a href="/terms" style={{ color: muted }}>Terms</a>
-          <a href="/delete-account" style={{ color: muted }}>Delete account</a>
+          <a href="/privacy" style={textLink}>Privacy</a>
+          <a href="/terms" style={textLink}>Terms</a>
+          <a href="/delete-account" style={textLink}>Delete account</a>
         </footer>
       </div>
     </main>

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Platform, Text, View, useWindowDimensions, type TextInput } from "react-native";
 import { haptic } from "../../lib/motion";
+import { readGuestWishDraft, writeGuestWishDraft } from "../../lib/guest-wish-draft";
 import { placeAgain, restTop, rests, type Frame } from "../../lib/rest-top";
 import { fonts, layout, type, usePalette, useType } from "../../lib/theme";
 import { KeyboardDock, KeyboardScroll, dockRoom } from "../inputs";
@@ -19,7 +20,7 @@ export function Ask({ ideas, initial, bottomInset, onSubmit }: { ideas: string[]
   const t = useType();
   const { width } = useWindowDimensions();
   const gutter = layout.gutter(width);
-  const [text, setText] = useState(initial);
+  const [text, setText] = useState(() => readGuestWishDraft(initial));
   const [error, setError] = useState<string | null>(null);
   const [dock, setDock] = useState<number>(layout.control.primary);
   const field = useRef<TextInput>(null);
@@ -27,6 +28,11 @@ export function Ask({ ideas, initial, bottomInset, onSubmit }: { ideas: string[]
   // while the screen is untouched and kept once someone types or taps an idea, so nothing moves under them.
   const [frame, setFrame] = useState<Frame | null>(null);
   const [block, setBlock] = useState(0);
+  const edit = (value: string) => {
+    setText(value);
+    setError(null);
+    writeGuestWishDraft(value);
+  };
   const submit = () => {
     const wish = text.trim();
     if (wish.length < 2) return setError("Tell us one thing, in a few words.");
@@ -36,7 +42,7 @@ export function Ask({ ideas, initial, bottomInset, onSubmit }: { ideas: string[]
   const untouched = text === initial && !error;
   const below = dockRoom(dock, bottomInset);
   const top = rests(Platform.OS === "web", width) && frame && block ? restTop(frame.height, below, block) : 0;
-  const wishField = <WishField ref={field} value={text} onChangeText={setText} onSubmit={submit} editable placeholder="A week at Amanzoe with my wife in May" />;
+  const wishField = <WishField ref={field} value={text} onChangeText={edit} onSubmit={submit} editable placeholder="A week at Amanzoe with my wife in May" />;
 
   return (
     <View style={{ flex: 1 }}>
@@ -70,7 +76,7 @@ export function Ask({ ideas, initial, bottomInset, onSubmit }: { ideas: string[]
             <Eyebrow color={p.ink3}>Or start from an idea</Eyebrow>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: layout.stack.tight }}>
               {ideas.map((idea) => (
-                <Chip key={idea} label={idea} selected={text === idea} onPress={() => { haptic.select(); setText(idea); setError(null); field.current?.focus(); }} />
+                <Chip key={idea} label={idea} selected={text === idea} onPress={() => { haptic.select(); edit(idea); field.current?.focus(); }} />
               ))}
             </View>
           </Rise>
