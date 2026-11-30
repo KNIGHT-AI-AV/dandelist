@@ -7,7 +7,9 @@ import { createApp, type AppDeps } from "../app";
 import { EntitlementService } from "../entitlements";
 import { normalizeEmail, REVIEW_REFRESH_PREFIX, verifyAccess } from "../tokens";
 import { AppleVerifier, Environment } from "./apple";
+import type { GooglePlayClient } from "./google";
 import { notificationRoutes } from "./notifications";
+import { DANDELIST_PLAY_PACKAGE } from "./play-client";
 import type { BillingRoutesOptions } from "./routes";
 
 export const APPLE_SANDBOX_NOTIFICATION_PATH = "/billing/apple/sandbox/notifications";
@@ -19,6 +21,7 @@ export function createReviewHandler(
   production: AppDeps,
   review: Pick<AppDeps, "db" | "jwtSecret" | "codePepper" | "inference" | "reviewLogin">,
   apple: AppleVerifier,
+  play?: GooglePlayClient,
 ) {
   const login = review.reviewLogin;
   if (!login || production.db === review.db || production.jwtSecret === review.jwtSecret ||
@@ -28,9 +31,17 @@ export function createReviewHandler(
   const email = normalizeEmail(login.email);
   const alive = production.alive ?? new Alive({ origin: production.oauth?.apiUrl });
   const primary = createApp({ ...production, alive });
+  const google: GooglePlayClient | undefined = play && {
+    async getSubscription(packageName, purchaseToken) {
+      const subscription = await play.getSubscription(packageName, purchaseToken);
+      const marker = subscription.testPurchase;
+      if (!marker || typeof marker !== "object" || Array.isArray(marker)) throw new Error("Play purchase is not a test purchase");
+      return subscription;
+    },
+  };
   const options: BillingRoutesOptions = {
-    enabled: true, apple: true, google: false, allowTrial: false,
-    service: new EntitlementService(review.db, { enabled: true, apple, appleReviewEmail: email }),
+    enabled: true, apple: true, google: !!google, allowTrial: false,
+    service: new EntitlementService(review.db, { enabled: true, apple, appleReviewEmail: email, google, packageName: DANDELIST_PLAY_PACKAGE }),
   };
   const secondary = createApp({
     ...review,
@@ -45,6 +56,9 @@ export function createReviewHandler(
   const app = new Hono();
   const smallBody = bodyLimit({ maxSize: 4_096 });
   const serveReview = (request: Request) => withoutAnalytics(() => secondary.fetch(request));
+
+  // This is the cacheable public deployment contract. Native QA discovers stores on authenticated endpoints.
+  app.get("/config/features", c => primary.fetch(c.req.raw));
 
   // Give Apple its dedicated URL without exposing ordinary billing or notice jobs in this realm.
   app.use(APPLE_SANDBOX_NOTIFICATION_PATH, bodyLimit({ maxSize: 510_000 }));

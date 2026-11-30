@@ -1,10 +1,12 @@
 import { googlePhaseIsTrial, type GooglePlayClient, type GoogleSubscription } from "./google";
 
+export const DANDELIST_PLAY_PACKAGE = "com.knightaiav.dandelist";
+
 /** A read-only Play API client. Credential refresh is supplied by the deployment's existing identity provider. */
 export class PlaySubscriptionClient implements GooglePlayClient {
   constructor(private accessToken: () => Promise<string>, private request: typeof fetch = fetch) {}
   async getSubscription(packageName: string, purchaseToken: string): Promise<GoogleSubscription> {
-    if (packageName !== "com.knightaiav.dandelist" || !purchaseToken || purchaseToken.length > 16_000) throw new Error("Invalid Play purchase request");
+    if (packageName !== DANDELIST_PLAY_PACKAGE || !purchaseToken || purchaseToken.length > 16_000) throw new Error("Invalid Play purchase request");
     const bearer = await this.accessToken();
     if (!bearer || /[\r\n]/.test(bearer)) throw new Error("Play identity unavailable");
     const response = await this.request(`https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${packageName}/purchases/subscriptionsv2/tokens/${encodeURIComponent(purchaseToken)}`, {

@@ -13,6 +13,22 @@ const allocationSchema = z.object({
   totalUsd: z.number().finite().positive(),
   monthlyUsd: z.number().finite().positive().optional(),
 }).strict();
+const playIdentity = z.object({ client_email: z.string().email().regex(/\.gserviceaccount\.com$/i) });
+const playReviewAccount = playIdentity.extend({ private_key: z.string().startsWith("-----BEGIN PRIVATE KEY-----") });
+
+function readReviewPlayAccount(env: Env, source: Record<string, string | undefined>) {
+  if (source.BILLING_REVIEW_GOOGLE_ENABLED !== "1") return undefined;
+  try {
+    const review = playReviewAccount.parse(JSON.parse(source.BILLING_REVIEW_GOOGLE_SERVICE_ACCOUNT_JSON ?? ""));
+    if (env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON) {
+      const live = playIdentity.parse(JSON.parse(env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON));
+      if (live.client_email.toLowerCase() === review.client_email.toLowerCase()) throw new Error();
+    }
+    return review;
+  } catch {
+    throw new Error("Play review requires a dedicated service account separate from production billing");
+  }
+}
 
 /** Share the existing verified provider and parent ceiling while keeping a smaller reviewer ledger. */
 export function readReviewBillingEnv(env: Env, source: Record<string, string | undefined>, now: number) {
@@ -57,6 +73,7 @@ export function readReviewBillingEnv(env: Env, source: Record<string, string | u
     jwtSecret: settings.BILLING_REVIEW_JWT_SECRET,
     codePepper: settings.BILLING_REVIEW_CODE_PEPPER,
     reviewLogin: { email: env.JUDGE_EMAIL, code: env.JUDGE_CODE },
+    playAccount: readReviewPlayAccount(env, source),
     inference: { apiKey: env.ANTHROPIC_API_KEY, keyOrganizationVerified: true, policy },
     primaryLimits,
   };

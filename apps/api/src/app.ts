@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
+import { getPath } from "hono/utils/url";
 import { agentRoutes, type AgentDeps } from "./agent/routes";
 import { MAX_CLIP_BYTES } from "./agent/transcribe";
 import { Alive } from "./alive";
@@ -45,7 +46,11 @@ export interface AppDeps extends AgentDeps {
 }
 
 export function createApp(deps: AppDeps) {
-  const app = new Hono<{ Variables: AuthVars }>();
+  const app = new Hono<{ Variables: AuthVars }>({ getPath: request => {
+    const path = getPath(request);
+    // The signed native client reads the billing status with a trailing slash.
+    return request.method === "GET" && path === "/me/billing/" ? "/me/billing" : path;
+  } });
   // Work that outlives its request keeps the instance awake through one request to itself (alive.ts).
   const alive = deps.alive ?? new Alive({ origin: deps.oauth?.apiUrl });
   deps = { ...deps, alive };

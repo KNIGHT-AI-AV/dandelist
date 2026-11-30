@@ -4,7 +4,8 @@ import { openDb, migrate } from "../src/db";
 import { AI_CONSENT_VERSION } from "../src/consent";
 import { AppleVerifier, Environment } from "../src/billing/apple";
 import { APPLE_SANDBOX_NOTIFICATION_PATH, createReviewHandler } from "../src/billing/review";
-import { EntitlementService, PRODUCTS } from "../src/entitlements";
+import type { GoogleSubscription } from "../src/billing/google";
+import { EntitlementService, googleAccountId, PRODUCTS } from "../src/entitlements";
 import { signAccess } from "../src/tokens";
 import { fixturePolicy } from "./fixture-app";
 import { testCertificates } from "./store-certificates";
@@ -20,6 +21,8 @@ const mail = vi.fn(async (_to: string, _code: string) => undefined);
 let productionDb: Awaited<ReturnType<typeof openDb>>;
 let reviewDb: Awaited<ReturnType<typeof openDb>>;
 let app: ReturnType<typeof createReviewHandler>;
+let productionDeps: Parameters<typeof createReviewHandler>[0];
+let reviewDeps: Parameters<typeof createReviewHandler>[1];
 
 beforeAll(async () => {
   productionDb = await openDb("pglite:");
@@ -29,15 +32,17 @@ beforeAll(async () => {
   await migrate(reviewDb);
   const policy = fixturePolicy(now(), { dailyUsd: 0.2, totalUsd: 1 });
   policy.limits.callUsd = 0.05;
-  app = createReviewHandler({
+  productionDeps = {
     db: productionDb, now, jwtSecret: "synthetic-production-secret-length-32", codePepper: "synthetic-production-pepper",
     mailer: { sendCode: mail }, webOrigins: [], entitlementsEnabled: true,
     billing: { enabled: true, apple: true, google: false, service: new EntitlementService(productionDb, { enabled: true, apple: productionApple }) },
-  }, {
+  };
+  reviewDeps = {
     db: reviewDb, jwtSecret: reviewKey,
     codePepper: "synthetic-review-pepper", reviewLogin: reviewer,
     inference: { apiKey: "synthetic-no-provider", keyOrganizationVerified: true, policy },
-  }, sandboxApple);
+  };
+  app = createReviewHandler(productionDeps, reviewDeps, sandboxApple);
 }, 60_000);
 
 afterAll(async () => { await productionDb?.end(); await reviewDb?.end(); });
@@ -81,11 +86,13 @@ it("isolates login, consent, purchase and Apple lifecycle for the exact same ret
 
   const signed = transaction(review.user.id);
   expect((await request("/me/billing/apple", { signedTransaction: signed }, review.accessToken)).status).toBe(403);
+  expect((await request("/me/billing/", undefined, review.accessToken)).status).toBe(403);
   expect((await request("/me/membership", undefined, review.accessToken)).status).toBe(403);
   expect((await request("/me/consent", { version: AI_CONSENT_VERSION }, review.accessToken)).status).toBe(200);
   expect(await (await request("/me/membership", undefined, review.accessToken)).json()).toMatchObject({
     tier: "free", source: null, available: true, surfaces: expect.arrayContaining(["S8"]),
   });
+  expect(await (await request("/me/billing/", undefined, review.accessToken)).json()).toMatchObject({ stores: { ios: true, android: false } });
   expect((await request("/me/billing/trial", { platform: "web" }, review.accessToken)).status).toBe(404);
   expect((await request("/me/billing/apple", { signedTransaction: transaction(randomUUID()) }, review.accessToken)).status).toBe(422);
 
@@ -128,4 +135,63 @@ it("isolates login, consent, purchase and Apple lifecycle for the exact same ret
   expect((await request("/auth/refresh", { refreshToken: review.refreshToken })).status).toBe(401);
   expect(await (await request("/me", undefined, renewed.accessToken)).json()).toMatchObject({ user: review.user });
   expect((await request("/auth/refresh", { refreshToken: buyer.refreshToken })).status).toBe(200);
+});
+
+it("discovers, verifies and restores Play test purchases only for the authenticated review realm", async () => {
+  const getSubscription = vi.fn(async (_packageName: string, _token: string): Promise<GoogleSubscription> => {
+    throw new Error("Unexpected Play fixture read");
+  });
+  app = createReviewHandler({ ...productionDeps, entitlementsEnabled: false, billing: undefined }, reviewDeps, sandboxApple, { getSubscription });
+  const purchaseToken = "synthetic-play-purchase";
+  expect((await request("/me/billing/google", { purchaseToken })).status).toBe(404);
+
+  const ordinary = "play-ordinary@fixture.invalid";
+  await request("/auth/email/start", { email: ordinary });
+  const buyer = await (await request("/auth/email/verify", { email: ordinary, code: mail.mock.lastCall?.[1] })).json() as Session;
+  expect((await request("/me/consent", { version: AI_CONSENT_VERSION }, buyer.accessToken)).status).toBe(200);
+  expect((await request("/me/membership", undefined, buyer.accessToken)).status).toBe(404);
+  expect((await request("/me/billing/", undefined, buyer.accessToken)).status).toBe(404);
+  expect((await request("/me/billing/google", { purchaseToken }, buyer.accessToken)).status).toBe(404);
+
+  const review = await (await request("/auth/email/verify", reviewer)).json() as Session;
+  const publicFeatures = await (await request("/config/features")).json();
+  expect(publicFeatures).not.toHaveProperty("membership");
+  expect(await (await request("/config/features", undefined, review.accessToken)).json()).toEqual(publicFeatures);
+  // With the exact same API calls as the existing retail client, consent and membership are still prerequisites.
+  expect((await request("/me/consent", { version: AI_CONSENT_VERSION }, review.accessToken)).status).toBe(200);
+  expect(await (await request("/me/membership", undefined, review.accessToken)).json()).toMatchObject({ tier: "free", available: true });
+  const storeStatus = await request("/me/billing/", undefined, review.accessToken);
+  expect(storeStatus.status).toBe(200);
+  expect(storeStatus.headers.get("Cache-Control")).toBe("no-store");
+  expect(await storeStatus.json()).toMatchObject({ stores: { ios: true, android: true } });
+  expect((await request("/me/billing/trial", { platform: "android" }, review.accessToken)).status).toBe(404);
+  expect((await request("/me/billing/google", { purchaseToken, testPurchase: {} }, review.accessToken)).status).toBe(400);
+  expect(getSubscription).not.toHaveBeenCalled();
+
+  const expiryTime = new Date(Date.now() + 3_600_000).toISOString();
+  const subscription: GoogleSubscription = {
+    subscriptionState: "SUBSCRIPTION_STATE_ACTIVE", latestOrderId: "GPA.synthetic-play-order",
+    externalAccountIdentifiers: { obfuscatedExternalAccountId: googleAccountId(review.user.id) },
+    lineItems: [{ productId: PRODUCTS.monthly, expiryTime, offerPhase: { basePrice: {} } }],
+  };
+  const verify = (token = review.accessToken) => request("/me/billing/google", { purchaseToken }, token);
+  getSubscription.mockResolvedValueOnce(subscription).mockResolvedValueOnce({ ...subscription, testPurchase: null });
+  expect((await verify()).status).toBe(422);
+  expect((await verify()).status).toBe(422);
+  getSubscription.mockResolvedValueOnce({ ...subscription, testPurchase: {}, externalAccountIdentifiers: { obfuscatedExternalAccountId: googleAccountId(buyer.user.id) } });
+  expect((await verify()).status).toBe(422);
+  getSubscription.mockResolvedValueOnce({ ...subscription, testPurchase: {}, lineItems: [{ ...subscription.lineItems[0]!, productId: "other.product" }] });
+  expect((await verify()).status).toBe(422);
+  expect((await reviewDb.query("select * from entitlement_purchases where platform='android'")).rows).toHaveLength(0);
+
+  getSubscription.mockResolvedValue({ ...subscription, testPurchase: {} });
+  const verified = await verify();
+  expect(verified.status).toBe(200);
+  expect(await verified.json()).toMatchObject({ verified: true, userId: review.user.id, access: { state: "active", expiresAt: expiryTime, hasPremiumEntitlement: true } });
+  expect(getSubscription).toHaveBeenLastCalledWith(bundleId, purchaseToken);
+  const refreshed = await (await request("/auth/refresh", { refreshToken: review.refreshToken })).json() as Session;
+  expect((await verify(refreshed.accessToken)).status).toBe(200);
+  expect(await (await request("/me/membership", undefined, refreshed.accessToken)).json()).toMatchObject({ tier: "member", billing: { platform: "android", plan: "monthly", expiresAt: expiryTime } });
+  expect((await reviewDb.query("select * from entitlement_purchases where platform='android'")).rows).toHaveLength(1);
+  expect((await productionDb.query("select * from entitlement_purchases")).rows).toHaveLength(0);
 });

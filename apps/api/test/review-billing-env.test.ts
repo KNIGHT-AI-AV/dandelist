@@ -59,3 +59,18 @@ it("requires a smaller monthly allocation when the verified production policy us
   const withMonth = { ...source, BILLING_REVIEW_INFERENCE_LIMITS: JSON.stringify({ dailyUsd: 0.2, totalUsd: 1, monthlyUsd: 0.8 }) };
   expect(readReviewBillingEnv(funded, withMonth, now.getTime())?.inference.policy.limits.monthlyUsd).toBe(0.8);
 });
+
+it("requires an explicit Play review opt-in and a separate service account", () => {
+  const account = {
+    client_email: "review@synthetic-project.iam.gserviceaccount.com",
+    private_key: "-----BEGIN PRIVATE KEY-----\nsynthetic-fixture\n-----END PRIVATE KEY-----",
+  };
+  const secret = JSON.stringify(account);
+  const binding = { BILLING_REVIEW_GOOGLE_SERVICE_ACCOUNT_JSON: secret };
+  const enabled = { ...source, ...binding, BILLING_REVIEW_GOOGLE_ENABLED: "1" };
+  expect(readReviewBillingEnv(live, { ...source, ...binding }, now.getTime())?.playAccount).toBeUndefined();
+  expect(readReviewBillingEnv(live, { ...enabled, BILLING_REVIEW_ENABLED: "0" }, now.getTime())).toBeUndefined();
+  expect(readReviewBillingEnv(live, enabled, now.getTime())?.playAccount).toEqual(account);
+  expect(() => readReviewBillingEnv(live, { ...enabled, BILLING_REVIEW_GOOGLE_SERVICE_ACCOUNT_JSON: "malformed" }, now.getTime())).toThrow(/dedicated service account/);
+  expect(() => readReviewBillingEnv({ ...live, BILLING_GOOGLE_SERVICE_ACCOUNT_JSON: secret }, enabled, now.getTime())).toThrow(/separate from production/);
+});
