@@ -74,6 +74,36 @@ describe("wishes", () => {
     expect(((await (await call("GET", "/wishes", ada)).json()) as { wishes: { name: string }[] }).wishes[0]!.name).toBe("Gym membership");
   });
 
+  it("edits only a current manually priced wish and preserves its note, detail and running costs", async () => {
+    const ada = await signIn("ada@example.com");
+    const bo = await signIn("bo@example.com");
+    const details = { manualEntry: true, custom: "keep me" };
+    const create = async (body: object) => {
+      const res = await call("POST", "/wishes", ada, { ...gym, note: "For weekday visits.", details, ...body });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { wish: { id: string; upfrontCents: number } }).wish;
+    };
+    const wish = await create({});
+    const edit = { manualEdit: { name: gym.name, upfrontCents: gym.upfrontCents }, name: "Climbing gym", upfrontCents: 0 };
+    expect((await call("PATCH", `/wishes/${wish.id}`, bo, edit)).status).toBe(409);
+    expect((await call("PATCH", `/wishes/${wish.id}`, ada, { ...edit, recurring: [] })).status).toBe(400);
+    const result = await call("PATCH", `/wishes/${wish.id}`, ada, edit);
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ wish: { name: "Climbing gym", upfrontCents: 0, note: "For weekday visits.", recurring: gym.recurring, details } });
+    expect((await call("PATCH", `/wishes/${wish.id}`, ada, { ...edit, name: "Stale title" })).status).toBe(409);
+
+    for (const ineligible of [
+      { details: { ...details, sellerLink: { url: "https://seller.example/membership" } } },
+      { details: { ...details, agent: { runId: "researched" } } },
+      { details: { ...details, noPriceYet: true }, upfrontCents: 0 },
+      { details: {} },
+    ]) {
+      const other = await create(ineligible);
+      const guarded = { ...edit, manualEdit: { name: gym.name, upfrontCents: other.upfrontCents }, upfrontCents: 7500 };
+      expect((await call("PATCH", `/wishes/${other.id}`, ada, guarded)).status).toBe(409);
+    }
+  });
+
   it("rejects bad input", async () => {
     const t = await signIn("ada@example.com");
     expect((await call("POST", "/wishes", t, { ...gym, upfrontCents: 12.5 })).status).toBe(400);
