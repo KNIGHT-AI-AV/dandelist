@@ -12,8 +12,14 @@ export class AppleVerifier {
   }
   async transaction(jws:string):Promise<JWSTransactionDecodedPayload>{this.header(jws);return this.verifier.verifyAndDecodeTransaction(jws);}
   async renewal(jws:string):Promise<JWSRenewalInfoDecodedPayload>{this.header(jws);return this.verifier.verifyAndDecodeRenewalInfo(jws);}
-  async notification(jws:string):Promise<{notification:ResponseBodyV2DecodedPayload;transaction:JWSTransactionDecodedPayload;renewal?:JWSRenewalInfoDecodedPayload}>{
+  async notification(jws:string):Promise<{notification:ResponseBodyV2DecodedPayload;transaction?:JWSTransactionDecodedPayload;renewal?:JWSRenewalInfoDecodedPayload}>{
     this.header(jws);const notification=await this.verifier.verifyAndDecodeNotification(jws);
+    if(notification.notificationType==="TEST"){
+      // The verifier has authenticated Apple's outer JWS for the configured app and environment.
+      const data=notification.data;
+      if(notification.version!=="2.0"||!data||data.signedTransactionInfo!==undefined||data.signedRenewalInfo!==undefined)throw new Error("Invalid Apple test notification");
+      return {notification};
+    }
     if(!notification.data?.signedTransactionInfo)throw new Error("Notification has no transaction");
     const transaction=await this.transaction(notification.data.signedTransactionInfo);
     const renewal=notification.data.signedRenewalInfo?await this.renewal(notification.data.signedRenewalInfo):undefined;

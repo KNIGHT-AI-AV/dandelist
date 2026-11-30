@@ -76,6 +76,10 @@ export class EntitlementService {
     this.enabled();if(!this.opts.apple)throw new Error("Apple verifier unavailable");
     const {notification:n,transaction:tx,renewal}=await this.opts.apple.notification(signedPayload);
     if(!n.notificationUUID||!n.signedDate)throw new Error("Missing Apple notification identity");
+    if(!tx){
+      if(n.notificationType==="TEST")return false;
+      throw new Error("Missing Apple notification transaction");
+    }
     const p=this.applePurchase(tx);
     const linked=(await this.db.query<{user_id:string}>("select user_id from entitlement_purchases where platform='ios' and external_key=$1",[p.key])).rows[0];
     let userId=linked?.user_id;
@@ -119,7 +123,14 @@ export class EntitlementService {
   }
   async processGoogleRTDN(authorization:string,event:GoogleRTDN){
     this.enabled();if(!this.opts.googlePush)throw new Error("Pub/Sub verifier unavailable");await this.opts.googlePush.verify(authorization);
-    if(event.packageName!==this.opts.packageName||!/^\d+$/.test(event.eventTimeMillis)||!event.subscriptionNotification?.purchaseToken)throw new Error("Invalid RTDN");
+    if(!this.opts.packageName||event?.packageName!==this.opts.packageName||!/^\d+$/.test(event.eventTimeMillis))throw new Error("Invalid RTDN");
+    if("testNotification" in event){
+      // Only the authenticated Dandelist push delivery may acknowledge this mutually exclusive test message.
+      const purchaseFields=["subscriptionNotification","oneTimeProductNotification","voidedPurchaseNotification","pendingRefundReviewNotification"];
+      if(event.version!=="1.0"||event.testNotification?.version!=="1.0"||purchaseFields.some(field=>Object.hasOwn(event,field)))throw new Error("Invalid Play test notification");
+      return false;
+    }
+    if(!event.subscriptionNotification?.purchaseToken)throw new Error("Invalid RTDN");
     const token=event.subscriptionNotification.purchaseToken,key=hash(token);
     const linked=(await this.db.query<{user_id:string}>("select user_id from entitlement_purchases where platform='android' and external_key=$1",[key])).rows[0];
     if(!linked)throw new Error("Unlinked Play purchase");

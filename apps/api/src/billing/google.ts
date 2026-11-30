@@ -26,4 +26,7 @@ export function googlePhaseIsTrial(line:GoogleSubscription["lineItems"][number])
 export interface GooglePlayClient { getSubscription(packageName:string,purchaseToken:string):Promise<GoogleSubscription> }
 /** Must verify Pub/Sub OIDC issuer, audience and authorized service-account identity before returning. No permissive default. */
 export interface GooglePushAuthenticator { verify(authorization:string):Promise<void> }
-export interface GoogleRTDN { packageName:string;eventTimeMillis:string;subscriptionNotification:{purchaseToken:string;notificationType:number} }
+export type GoogleRTDN = { packageName:string;eventTimeMillis:string } & (
+  { subscriptionNotification:{purchaseToken:string;notificationType:number} } |
+  { version:string;testNotification:{version:string} }
+);
