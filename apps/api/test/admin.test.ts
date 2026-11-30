@@ -30,7 +30,7 @@ type Deps = Parameters<typeof createApp>[0];
 const OWNER = "owner@example.com";
 const PEPPER = "test-pepper-16-chars";
 const store = memoryMediaStore("https://api.test/media");
-const make = (admins?: ReadonlySet<string>) =>
+const make = (admins?: ReadonlySet<string>, cohortExcludedEmails: string[] = [OWNER]) =>
   createApp({
     db,
     mailer: { sendCode: async (to: string, code: string) => void mail.push({ to, code }) },
@@ -42,6 +42,7 @@ const make = (admins?: ReadonlySet<string>) =>
     media: { store, cutoutsPerDay: 0, imagesPerDay: 0 },
     oauth: { apiUrl: "https://api.test", production: false },
     admins,
+    cohortExcludedEmails,
   } as Deps);
 
 beforeEach(async () => {
@@ -68,7 +69,7 @@ describe("the admin view", () => {
   it("is the plain 404 of a missing path to everyone but the owner: signed out, a bad token, or any other account", async () => {
     const other = await signIn("ada@example.com");
     const missing = await app.request("/no-such-path");
-    for (const path of ["/admin/usage", "/admin/accounts", "/admin/issues", "/admin/inference-readiness"]) {
+    for (const path of ["/admin/usage", "/admin/accounts", "/admin/issues", "/admin/inference-readiness", "/admin/cohorts"]) {
       for (const res of [await call(path, null), await call(path, "not-a-token"), await call(path, other.token)]) {
         expect(res.status).toBe(404);
         expect(await res.text()).toBe(await missing.clone().text());
@@ -93,6 +94,129 @@ describe("the admin view", () => {
     const res = await call("/admin/usage", owner.token);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-robots-tag")).toBe("noindex");
+  });
+
+  it("reports mature UTC cohorts and tier-tagged costs without identities, content or internal test accounts", async () => {
+    now = new Date("2027-01-04T00:01:00Z");
+    const owner = await signIn(OWNER);
+    app = make(new Set([adminDigest(OWNER, PEPPER)]), [OWNER, "test-cohort@example.com", "judge-cohort@example.com"]);
+    await db.exec("set timezone = 'Pacific/Honolulu'");
+    const day = 86_400_000;
+    const insert = async (email: string, signup: string, accepts: boolean, team = false) => {
+      const { rows } = await db.query<{ id: string }>(`
+        insert into users(email, created_at, ai_consent_version, ai_consent_at, team)
+        values ($1, $2, $3, $4, $5) returning id
+      `, [email, signup, accepts ? 2 : null, accepts ? signup : null, team]);
+      return rows[0]!.id;
+    };
+    const addWish = async (id: string, signup: string, early: number, late: number, price?: unknown) => {
+      const at = (offset: number) => new Date(Date.parse(signup) + day * offset).toISOString();
+      await db.query(`
+        insert into wishes(user_id,name,kind,created_at,updated_at,note_updated_at,details)
+        values ($1,'Private fixture wish','buy',$2,$3,$4,$5)
+      `, [id, at(0), at(late || early), early && late ? at(early) : null, JSON.stringify({ agent: price })]);
+    };
+    const spendFor = (id: string, tier: string | null, cost: number, kind = "test") =>
+      db.query(`
+        insert into spend_ledger(user_id, model, kind, cost_usd, created_at, tier)
+        values ($1, 'claude-test', $2, $3, '2026-12-10T12:00:00Z', $4)
+      `, [id, kind, cost, tier]);
+
+    const sunday = "2026-11-29T23:50:00Z";
+    for (let i = 0; i < 20; i++) {
+      const id = await insert(`regular-${i}@example.com`, sunday, true);
+      // Full four-way partition. Day 35 for Sunday signups ends immediately before the Monday cutoff.
+      const early = i < 5 ? 7 : i < 10 ? 14 : 15;
+      const late = i < 5 ? 35 : i < 10 ? 36 : i < 15 ? 22 : 0;
+      await addWish(id, sunday, early, late, {
+        status: i < 5 ? "verified" : i < 10 ? "estimate" : "verified",
+        checkedAt: i < 5 ? "2026-11-29T23:50:00Z" : i < 10 ? "2026-11-29" : "2026-11-31T23:50:00Z",
+        url: "https://example.com/private",
+      });
+      if (i === 0) await addWish(id, sunday, 7, 35);
+      if (i < 5) {
+        await spendFor(id, "free", .02, i === 0 ? "test:unconfirmed" : "test");
+        await spendFor(id, null, 10);
+        await spendFor(id, "member", 10);
+        await db.query("insert into agent_runs(user_id, cache_key, draft, created_at) values ($1,'private','{}',$2)", [id, sunday]);
+      }
+    }
+    const monday = "2026-11-16T00:00:00Z";
+    for (let i = 0; i < 16; i++) {
+      const id = await insert(`partition-${i}@example.com`, monday, false);
+      await addWish(id, monday, i < 6 ? 7 : 0, i === 0 || (i > 5 && i < 11) ? 35 : 0);
+    }
+    for (let i = 0; i < 5; i++) await insert(`no-wish-${i}@example.com`, sunday, true);
+    for (let i = 0; i < 5; i++) {
+      const id = await insert(`immature-${i}@example.com`, "2026-12-01T00:00:00Z", false);
+      await addWish(id, "2026-12-01T00:00:00Z", 7, 22);
+    }
+    for (const email of ["test-cohort@example.com", "judge-cohort@example.com", "team@example.com", "staff-ledger@example.com", "staff-source@example.com"]) {
+      const id = await insert(email, sunday, true, email.startsWith("team"));
+      await addWish(id, sunday, 7, 35, { status: "verified", checkedAt: "2026-11-29" });
+      await spendFor(id, "free", 10);
+      if (email.startsWith("staff-ledger")) await spendFor(id, "staff", 10);
+      if (email.startsWith("staff-source")) await db.query("insert into entitlement_staff_sources values ($1,'judge')", [id]);
+    }
+    await db.query("update users set created_at=$1, ai_consent_at=$1 where id=$2", [sunday, owner.id]);
+    await addWish(owner.id, sunday, 7, 35, { status: "verified", checkedAt: "2026-11-29" });
+    await spendFor(owner.id, "free", 10);
+
+    await db.exec("begin read only");
+    const response = await call("/admin/cohorts?from=1970-01-01&exclude=regular-0", owner.token);
+    await db.exec("rollback");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+    const output = await response.text();
+    expect(output).not.toMatch(/@example|Private fixture wish|https:|staff-source/);
+    const report = JSON.parse(output);
+    const share = (numerator: number, denominator: number) => ({ status: "available", numerator, denominator, ratio: numerator / denominator });
+    const hidden = { status: "unavailable_or_suppressed" };
+    expect(report.throughExclusiveUtc).toBe("2027-01-04T00:00:00.000Z");
+    expect(report.accounts.count).toBe(46);
+    expect(report.currentAiNotice.acceptance).toEqual(share(25, 46));
+    expect(report.currentAiNotice.historicalAcceptance.status).toBe("unavailable");
+    expect(report.survivingWishAmongAccepted).toEqual(share(20, 25));
+    expect(report.runsPerActivatedAccount).toMatchObject({ activatedAccounts: 20, recordedRuns: 5, average: .25 });
+    expect(report.returnToSavedWish.status).toBe("unavailable");
+    expect(report.recordedEditsBySignupWeek.slice(0, 2)).toEqual([
+      { signupWeekStartUtc: "2026-11-23", days7to14: share(10, 20), days22to35: share(10, 20) },
+      { signupWeekStartUtc: "2026-11-16", days7to14: hidden, days22to35: hidden },
+    ]);
+    expect(report.savedAgentPrices.verified).toEqual(share(5, 10));
+    expect(report.aiCostPerActiveFreeAccount.status).toBe("unavailable");
+    expect(report.recordedAiCostPerFreeAiAccount.recorded).toEqual({ status: "available", activeAccounts: 5, averageUsd: .02 });
+  });
+
+  it("does not disclose complement counts or whether a small cohort contains any accounts", async () => {
+    now = new Date("2027-01-04T00:01:00Z");
+    const owner = await signIn(OWNER);
+    const empty = await (await call("/admin/cohorts", owner.token)).json();
+    await db.query("insert into users(email,created_at) values ('below-cell@example.test','2026-11-25T11:00:00Z')");
+    expect(await (await call("/admin/cohorts", owner.token)).json()).toEqual(empty);
+    await db.query(`
+      insert into users(email,created_at,ai_consent_version,ai_consent_at)
+      select 'subtraction-' || value || '@example.test','2026-11-25T11:00:00Z',2,'2026-11-25T11:00:00Z'
+      from generate_series(1, 5) value
+    `);
+    const report = await (await call("/admin/cohorts", owner.token)).json() as Json;
+    expect(report.accounts).toEqual({ status: "available", count: 6 });
+    expect(report.currentAiNotice.acceptance).toEqual({ status: "unavailable_or_suppressed" });
+    expect(report.survivingWishAmongAccepted).toEqual({ status: "unavailable_or_suppressed" });
+  });
+
+  it("withholds the report when an existing admin identity is missing from the trusted roster", async () => {
+    const owner = await signIn(OWNER);
+    const secondOwner = "second-owner@example.com";
+    const admins = new Set([adminDigest(OWNER, PEPPER), adminDigest(secondOwner, PEPPER)]);
+    app = make(admins);
+    const unavailable = await call("/admin/cohorts?exclude=second-owner%40example.com", owner.token);
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.headers.get("cache-control")).toBe("no-store");
+    expect(await unavailable.json()).toEqual({ status: "unavailable", reason: "The runtime exclusion roster is incomplete." });
+    app = make(admins, [OWNER, secondOwner]);
+    expect((await call("/admin/cohorts", owner.token)).status).toBe(200);
   });
 
   it("reads a real empty readiness baseline without granting permission to infer", async () => {

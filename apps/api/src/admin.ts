@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { Hono, type Context } from "hono";
+import { readCohorts } from "./admin-cohorts";
 import { requireAuth, type AuthVars } from "./auth";
 import type { Db } from "./db";
 import { GUEST_DAILY_USD } from "./guest";
@@ -28,6 +29,12 @@ export const ADMIN_DIGESTS: ReadonlySet<string> = new Set([
  */
 export const adminDigest = (email: string, pepper: string) => createHmac("sha256", pepper).update(`admin:${email.trim().toLowerCase()}`).digest("hex");
 
+/** Verify the private exclusion roster covers all owners before reporting the rest of the population. */
+export function cohortRosterComplete(emails: readonly string[], pepper: string, admins: ReadonlySet<string>) {
+  const digests = new Set(emails.map(email => adminDigest(email, pepper)));
+  return [...admins].every(digest => digests.has(digest));
+}
+
 /** How many days the usage view covers at most, and the issues it lists of each kind. */
 export const ADMIN_MAX_DAYS = 60;
 export const ADMIN_ISSUES = 50;
@@ -43,6 +50,7 @@ export interface AdminDeps {
   inference?: {policy?:unknown};
   /** The digest (adminDigest) of each address that may read /admin; ADMIN_DIGESTS unless a test passes its own. */
   admins?: ReadonlySet<string>;
+  cohortExcludedEmails?: readonly string[];
   entitlementsEnabled?: boolean;
 }
 
@@ -74,6 +82,14 @@ export function adminRoutes(deps: AdminDeps) {
     cancellations: (await deps.db.query("select subscription_id from billing_pending_cancellations order by subscription_id")).rows,
     emails: (await deps.db.query("select kind,outcome,count(*)::int as count from billing_email_events where outcome<>'sent' group by kind,outcome order by kind,outcome")).rows,
   }));
+
+  app.get("/cohorts", async c => {
+    const emails = deps.cohortExcludedEmails ?? [];
+    if (!cohortRosterComplete(emails, deps.codePepper, admins)) {
+      return c.json({ status: "unavailable", reason: "The runtime exclusion roster is incomplete." }, 503);
+    }
+    return c.json(await readCohorts(deps.db, deps.now(), emails));
+  });
 
   // A single read snapshot for the pilot's preflight. The pool includes every Claude model,
   // including legacy usage and unconfirmed maximum charges; these are not fresh/reset budgets.

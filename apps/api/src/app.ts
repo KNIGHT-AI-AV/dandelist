@@ -39,6 +39,7 @@ export interface AppDeps extends AgentDeps {
   webOrigins: string[];
   /** The digest of each address that may read /admin (admin.ts adminDigest); its ADMIN_DIGESTS when missing. */
   admins?: ReadonlySet<string>;
+  cohortExcludedEmails?: readonly string[];
   billing?: BillingRoutesOptions;
   billingJobs?: BillingJobs;
 }
@@ -134,7 +135,9 @@ export function createApp(deps: AppDeps) {
   // What someone saw when they asked for help, kept private for the team (help.ts).
   app.route("/help", helpRoutes(deps));
   // The owner's read-only view of use, accounts and issues; a 404 to anyone else (admin.ts).
-  app.route("/admin", adminRoutes(deps));
+  const cohortExcludedEmails = [...(deps.cohortExcludedEmails ?? []), deps.judge?.email, deps.reviewLogin?.email]
+    .flatMap(email => email ? [email.trim().toLowerCase()] : []);
+  app.route("/admin", adminRoutes({ ...deps, cohortExcludedEmails }));
 
   app.use("/me", requireAuth(deps));
   app.get("/me", async (c) => {
