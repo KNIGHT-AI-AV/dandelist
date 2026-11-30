@@ -383,23 +383,36 @@ describe("today's pick", () => {
     expect((await today(token)).body.pick.title).toBe("Riva Aquariva Super");
   });
 
-  it("does not spend again on a failed automatic pick after saving a wish without research", async () => {
+  it.each([false, true])("does not retry a failed automatic pick after saving a wish (settlement fails: %s)", async settlementFails => {
     const blocked = vi.fn<typeof fetch>().mockRejectedValue(new Error("Network disabled in this test"));
     const upstream = vi.fn<typeof fetch>(async (input) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       expect(url.origin + url.pathname).toBe("https://api.anthropic.com/v1/messages");
       return Response.json({ type: "error", error: { type: "rate_limit_error", message: "Synthetic refusal" } }, { status: 429 });
     });
+    let rejectedSettlement = false;
+    const query = db.query.bind(db);
+    const settlement = vi.spyOn(db, "query").mockImplementation(<T>(sql: string, params?: unknown[]) => {
+      if (settlementFails && !rejectedSettlement && sql.startsWith("select spend_settle(") && params?.[2] === "pick:unconfirmed") {
+        rejectedSettlement = true;
+        return Promise.reject(new Error("Synthetic settlement write failure"));
+      }
+      return query<T>(sql, params);
+    });
     vi.stubGlobal("fetch", blocked);
     try {
-      const policy = fixturePolicy(clock, { dailyUsd: 0.8, totalUsd: 10 });
       app = createApp({
         db, mailer: { sendCode: async (to, code) => void mail.push({ to, code }) },
         jwtSecret: "test-secret-that-is-at-least-32-chars-long", codePepper: "test-pepper-16-chars",
         now: () => clock, webOrigins: [], archive: null, webFetch: blocked,
         alive: new Alive({ origin: "", fetch: blocked }),
-        inference: { apiKey: "synthetic-only", keyOrganizationVerified: true,
-          policy: { ...policy, limits: { ...policy.limits, callUsd: 0.05 } }, fetch: upstream },
+        inference: {
+          apiKey: "synthetic-only", keyOrganizationVerified: true, fetch: upstream,
+          get policy() {
+            const policy = fixturePolicy(clock, { dailyUsd: 0.8, totalUsd: 10 });
+            return { ...policy, limits: { ...policy.limits, callUsd: 0.05 } };
+          },
+        },
       });
       const ada = await signIn();
       const otherDevice = await signIn();
@@ -430,16 +443,21 @@ describe("today's pick", () => {
 
       const ledger = await db.query<{ entries: number; usd: number }>(`select count(*)::int as entries, coalesce(sum(cost_usd),0)::float as usd
         from spend_ledger where user_id = $1 and kind = 'pick:unconfirmed'`, [ada.id]);
-      expect(ledger.rows[0]).toMatchObject({ entries: 1 });
-      expect(ledger.rows[0]!.usd).toBeGreaterThan(0);
+      expect(rejectedSettlement).toBe(settlementFails);
+      expect(ledger.rows[0]!.entries).toBe(settlementFails ? 0 : 1);
+      expect(ledger.rows[0]!.usd > 0).toBe(!settlementFails);
       expect(upstream).toHaveBeenCalledTimes(initialRequests + 1);
       expect((await db.query("select status, attempts from daily_picks where user_id = $1", [ada.id])).rows)
         .toEqual([{ status: "none", attempts: 1 }]);
       const list = await call("GET", "/wishes", otherDevice.token);
       expect(await list.json()).toMatchObject({ wishes: [{ id: wish.id, name, note: "For weekend walks",
         details: { manualEntry: true, noPriceYet: true } }] });
+      await later(ada, new Date("2026-10-30T12:00:00Z"));
+      expect(await today(ada.token, "2026-10-30")).toEqual({ status: 200, body: { pick: null } });
+      expect(upstream).toHaveBeenCalledTimes(initialRequests + 2);
       expect(blocked).not.toHaveBeenCalled();
     } finally {
+      settlement.mockRestore();
       vi.unstubAllGlobals();
     }
   });

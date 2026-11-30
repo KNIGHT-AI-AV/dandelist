@@ -404,7 +404,7 @@ export function pickRoutes(deps: AgentDeps) {
     }
 
     const stop = new AbortController();
-    let mayHaveSpent = false;
+    let transportAttempted = false;
     try {
       const [life, notes, past] = await Promise.all([
         readLife(db, userId),
@@ -414,7 +414,7 @@ export function pickRoutes(deps: AgentDeps) {
       const meta = inferenceFor(deps, userId, "pick", {
         personUsd: USER_DAILY_USD,
         signal: stop.signal,
-        onCost: async () => { mayHaveSpent = true; },
+        onTransportAttempt: () => { transportAttempted = true; },
       });
       const made = await within(
         (async () => {
@@ -424,7 +424,6 @@ export function pickRoutes(deps: AgentDeps) {
         PICK_MS,
       );
       if (!made) {
-        mayHaveSpent = true;
         stop.abort();
         throw new Error("the pick took too long");
       }
@@ -435,12 +434,12 @@ export function pickRoutes(deps: AgentDeps) {
       );
       return c.json(answer(rows[0]!));
     } catch (e) {
-      if(e instanceof MembershipError){await close("failed");return e.getResponse();}
       const rejectedPick = e instanceof PickRejected;
+      // Once transport starts, it may use budget even if the spend write fails.
+      await close(transportAttempted && !rejectedPick ? "none" : "failed");
+      if (e instanceof MembershipError) return e.getResponse();
       if (rejectedPick) console.info(`daily pick try rejected: ${e.message}`);
       else if (!(e instanceof SpendLimitError)) console.warn("daily pick failed", e instanceof MetaApiError ? `${e.status} ${e.body.slice(0, 200)}` : e instanceof Error ? e.message : e);
-      // A failed generation can have used budget. Keep retries for rejected results or preparation without spend.
-      await close(mayHaveSpent && !rejectedPick ? "none" : "failed");
       return c.json({ pick: null });
     } finally {
       stop.abort(); // anything still running stops spending

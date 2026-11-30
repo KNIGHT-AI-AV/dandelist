@@ -108,7 +108,13 @@ function reportFailure(kind: string, error: unknown, attempted: boolean, cancell
   } catch { /* Diagnostic failure must never change settlement or the original error. */ }
 }
 /** All application inference uses this one Haiku path; Meta keys and provider-sticky cursors are never used. */
-export function inferenceFor(deps: InferenceDeps, userId: string, kind: string, opts: { personUsd?: number; signal?: AbortSignal; onCost?: (usd: number) => Promise<void>; sessionId?: string } = {}): { responses: Responder } {
+export function inferenceFor(deps: InferenceDeps, userId: string, kind: string, opts: {
+  personUsd?: number;
+  signal?: AbortSignal;
+  onCost?: (usd: number) => Promise<void>;
+  onTransportAttempt?: () => void;
+  sessionId?: string;
+} = {}): { responses: Responder } {
   const p = policyFor(deps), setup = deps.inference!, scope = `run:${randomUUID()}`;
   const quote = setup.transport?.quote ?? haikuMaximumCharge;
   const dispatch = createNoMetaDispatcher(p, async d => {
@@ -117,7 +123,11 @@ export function inferenceFor(deps: InferenceDeps, userId: string, kind: string, 
     // Local adapter/preparation failures are not provider charges. Keep this per dispatch,
     // not per client: sibling vision calls may be running concurrently. Opaque test transports
     // cannot prove a pre-HTTP boundary, so their errors remain conservatively unconfirmed.
-    let attempted = !!setup.transport;
+    let attempted = false;
+    const markTransportAttempt = () => {
+      attempted = true;
+      opts.onTransportAttempt?.();
+    };
     const directFetch: typeof fetch = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       if (url.origin !== "https://api.anthropic.com" || url.pathname !== "/v1/messages") throw new InferenceUnavailableError();
@@ -130,13 +140,18 @@ export function inferenceFor(deps: InferenceDeps, userId: string, kind: string, 
         policyFor(deps);
         init?.signal?.throwIfAborted();
       }
-      attempted = true;
+      markTransportAttempt();
       return (setup.fetch ?? fetch)(input, { ...init, redirect: "error" });
     };
-    const send: Responder = setup.transport?.respond ?? (body => new ClaudeClient({ apiKey: setup.apiKey!, model: HAIKU_MODEL, fast: false,
+    const transport = setup.transport;
+    const send: Responder = transport ? body => {
+      opts.signal?.throwIfAborted();
+      markTransportAttempt();
+      return transport.respond(body);
+    } : body => new ClaudeClient({ apiKey: setup.apiKey!, model: HAIKU_MODEL, fast: false,
       maxTokens: p.limits.outputTokens, maxRetries: 0, maxResumes: 0, maxSearchUses: 1,
       fetch: reservedFetch(stoppable(directFetch, opts.signal ?? new AbortController().signal)),
-    }).responses(body));
+    }).responses(body);
     let result;
     try { result = await send(d.body); }
     catch (error) {
