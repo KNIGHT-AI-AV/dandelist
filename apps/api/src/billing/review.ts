@@ -34,17 +34,11 @@ export function createReviewHandler(
   }
   const alive = production.alive ?? new Alive({ origin: production.oauth?.apiUrl });
   const primary = createApp({ ...production, alive });
-  const google: GooglePlayClient | undefined = play && {
-    async getSubscription(packageName, purchaseToken) {
-      const subscription = await play.getSubscription(packageName, purchaseToken);
-      const marker = subscription.testPurchase;
-      if (!marker || typeof marker !== "object" || Array.isArray(marker)) throw new Error("Play purchase is not a test purchase");
-      return subscription;
-    },
-  };
   const options: BillingRoutesOptions = {
-    enabled: true, apple: true, google: !!google, allowTrial: false,
-    service: new EntitlementService(review.db, { enabled: true, apple, appleReviewEmail: email, google, packageName: DANDELIST_PLAY_PACKAGE }),
+    enabled: true, apple: true, google: !!play, allowTrial: false,
+    service: new EntitlementService(review.db, {
+      enabled: true, apple, appleReviewEmail: email, google: play, googleTestOnly: true, packageName: DANDELIST_PLAY_PACKAGE,
+    }),
   };
   const secondary = createApp({
     ...review,

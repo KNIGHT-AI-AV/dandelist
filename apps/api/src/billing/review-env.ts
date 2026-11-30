@@ -47,7 +47,8 @@ export function readReviewBillingEnv(env: Env, source: Record<string, string | u
   }
   const liveDb = new URL(env.DATABASE_URL);
   const testDb = new URL(settings.BILLING_REVIEW_DATABASE_URL);
-  if (testDb.protocol !== "postgresql:" || testDb.host !== liveDb.host || testDb.pathname !== "/dandelist_sandbox" ||
+  const postgresProtocol = testDb.protocol === "postgres:" || testDb.protocol === "postgresql:";
+  if (!postgresProtocol || testDb.host !== liveDb.host || testDb.pathname !== "/dandelist_sandbox" ||
       testDb.username !== "dandelist_sandbox_app" || !testDb.password || testDb.search || testDb.hash ||
       !/\.rds\.amazonaws\.com$/i.test(testDb.hostname) ||
       liveDb.pathname === testDb.pathname || liveDb.username === testDb.username ||

@@ -15,7 +15,7 @@ export interface MembershipAllowance {tier:MembershipTier;state:EntitlementState
 export type EntitlementState="none"|"trialing"|"active"|"grace"|"expired"|"revoked";
 export interface Entitlement {user_id:string;state:EntitlementState;platform:"web"|"android"|"ios"|null;product:string|null;original_transaction_id:string|null;expires_at:string|Date|null;trial_started_at:string|Date|null;trial_ends_at:string|Date|null;cancel_at_period_end:boolean}
 interface Purchase {platform:"ios"|"android";key:string;original:string;product:string;state:EntitlementState;expires:Date;eventAt:Date;cancel?:boolean;trialStart?:Date;trialEnd?:Date}
-export interface EntitlementOptions {enabled?:boolean;apple?:AppleVerifier;appleReviewEmail?:string;google?:GooglePlayClient;googlePush?:GooglePushAuthenticator;packageName?:string;judge?:{email:string}}
+export interface EntitlementOptions {enabled?:boolean;apple?:AppleVerifier;appleReviewEmail?:string;google?:GooglePlayClient;googlePush?:GooglePushAuthenticator;googleTestOnly?:true;packageName?:string;judge?:{email:string}}
 const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
 export const googleAccountId=(userId:string)=>hash(userId);
 const allowedProducts=new Set<string>(Object.values(PRODUCTS));
@@ -76,6 +76,10 @@ export class EntitlementService {
     this.enabled();if(!this.opts.apple)throw new Error("Apple verifier unavailable");
     const {notification:n,transaction:tx,renewal}=await this.opts.apple.notification(signedPayload);
     if(!n.notificationUUID||!n.signedDate)throw new Error("Missing Apple notification identity");
+    if(!tx){
+      if(n.notificationType==="TEST")return false;
+      throw new Error("Missing Apple notification transaction");
+    }
     const p=this.applePurchase(tx);
     const linked=(await this.db.query<{user_id:string}>("select user_id from entitlement_purchases where platform='ios' and external_key=$1",[p.key])).rows[0];
     let userId=linked?.user_id;
@@ -102,6 +106,13 @@ export class EntitlementService {
   private async googlePurchase(userId:string,token:string,eventAt:Date):Promise<Purchase>{
     if(!this.opts.google||!this.opts.packageName)throw new Error("Play client unavailable");
     const g=await this.opts.google.getSubscription(this.opts.packageName,token);
+    // Google includes this marker only on test purchases. The isolated review router explicitly opts in to those.
+    if(this.opts.googleTestOnly){
+      const marker=g.testPurchase;
+      if(!marker||typeof marker!=="object"||Array.isArray(marker))throw new Error("Play purchase is not a test purchase");
+    }else if(Object.hasOwn(g,"testPurchase")){
+      throw new Error("Play purchase is not a production purchase");
+    }
     if(g.externalAccountIdentifiers?.obfuscatedExternalAccountId!==googleAccountId(userId))throw new Error("Play account binding mismatch");
     if(g.linkedPurchaseToken){const old=(await this.db.query<{user_id:string}>("select user_id from entitlement_purchases where platform='android' and external_key=$1",[hash(g.linkedPurchaseToken)])).rows[0];if(old&&old.user_id!==userId)throw new Error("Linked Play purchase belongs to another account");}
     if(g.lineItems.length!==1||!g.latestOrderId)throw new Error("Unsupported Play subscription shape");
@@ -119,7 +130,14 @@ export class EntitlementService {
   }
   async processGoogleRTDN(authorization:string,event:GoogleRTDN){
     this.enabled();if(!this.opts.googlePush)throw new Error("Pub/Sub verifier unavailable");await this.opts.googlePush.verify(authorization);
-    if(event.packageName!==this.opts.packageName||!/^\d+$/.test(event.eventTimeMillis)||!event.subscriptionNotification?.purchaseToken)throw new Error("Invalid RTDN");
+    if(!this.opts.packageName||event?.packageName!==this.opts.packageName||!/^\d+$/.test(event.eventTimeMillis))throw new Error("Invalid RTDN");
+    if("testNotification" in event){
+      // Only the authenticated Dandelist push delivery may acknowledge this mutually exclusive test message.
+      const purchaseFields=["subscriptionNotification","oneTimeProductNotification","voidedPurchaseNotification","pendingRefundReviewNotification"];
+      if(event.version!=="1.0"||event.testNotification?.version!=="1.0"||purchaseFields.some(field=>Object.hasOwn(event,field)))throw new Error("Invalid Play test notification");
+      return false;
+    }
+    if(!event.subscriptionNotification?.purchaseToken)throw new Error("Invalid RTDN");
     const token=event.subscriptionNotification.purchaseToken,key=hash(token);
     const linked=(await this.db.query<{user_id:string}>("select user_id from entitlement_purchases where platform='android' and external_key=$1",[key])).rows[0];
     if(!linked)throw new Error("Unlinked Play purchase");

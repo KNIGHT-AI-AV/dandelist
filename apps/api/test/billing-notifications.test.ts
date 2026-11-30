@@ -41,7 +41,61 @@ function notification(patch: Record<string, unknown> = {}) {
   return certs.jws({ notificationType: "SUBSCRIBED", notificationUUID: "fixture_notification", version: "2.0", signedDate: instant,
     data: { bundleId: "com.knightaiav.dandelist", environment: "Sandbox", signedTransactionInfo: transaction }, ...patch });
 }
-const envelope = () => ({ message: { messageId: "fixture-message", data: Buffer.from(JSON.stringify({ packageName: "com.knightaiav.dandelist", eventTimeMillis: String(instant), subscriptionNotification: { purchaseToken: "fixture_purchase", notificationType: 2 } })).toString("base64") } });
+const envelope = (eventTime = instant) => ({ message: { messageId: "fixture-message", data: Buffer.from(JSON.stringify({ packageName: "com.knightaiav.dandelist", eventTimeMillis: String(eventTime), subscriptionNotification: { purchaseToken: "fixture_purchase", notificationType: 2 } })).toString("base64") } });
+const appleTestData = { bundleId: "com.knightaiav.dandelist", appAppleId: 123456789, environment: "Sandbox" };
+const appleTest = (data = appleTestData) => notification({ notificationType: "TEST", data });
+const googleTest = (patch: Record<string, unknown> = {}) => ({ message: {
+  messageId: "fixture-test-message", data: Buffer.from(JSON.stringify({
+    version: "1.0", packageName: "com.knightaiav.dandelist", eventTimeMillis: String(instant),
+    testNotification: { version: "1.0" }, ...patch,
+  })).toString("base64"),
+}, subscription: "projects/fixture/subscriptions/dandelist-rtdn" });
+async function expectNoEntitlementEvent() {
+  expect((await db.query("select * from entitlement_events")).rows).toHaveLength(0);
+  expect((await db.query("select * from entitlement_purchases")).rows).toHaveLength(0);
+}
+it("acknowledges Apple's signed app-bound test notification without an entitlement write", async () => {
+  const response = await post("/billing/apple/notifications", { signedPayload: appleTest() });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ received: true });
+  await expectNoEntitlementEvent();
+});
+it("rejects Apple test notifications with the wrong app, environment or signature and keeps real events transaction-bound", async () => {
+  const signed = appleTest().split(".");
+  signed[2] = Buffer.alloc(64).toString("base64url");
+  for (const signedPayload of [
+    appleTest({ ...appleTestData, bundleId: "com.other.app" }),
+    appleTest({ ...appleTestData, environment: "Production" }),
+    signed.join("."),
+    notification({ notificationType: "TEST" }),
+    notification({ data: appleTestData }),
+  ]) {
+    expect((await post("/billing/apple/notifications", { signedPayload })).status).toBe(400);
+  }
+  await expectNoEntitlementEvent();
+});
+it("acknowledges the authorized Google Play test push without a Play API call or entitlement write", async () => {
+  const response = await post("/billing/google/rtdn", googleTest(), "Bearer " + await makeToken());
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ received: true });
+  expect(getSubscription).not.toHaveBeenCalled();
+  await expectNoEntitlementEvent();
+});
+it("rejects Google test pushes with a different package, bad test data, or mixed notification types", async () => {
+  const authorization = "Bearer " + await makeToken();
+  for (const patch of [
+    { packageName: "com.other.app" },
+    { testNotification: null },
+    { testNotification: { version: "0.0" } },
+    { subscriptionNotification: { purchaseToken: "fixture_token", notificationType: 2 } },
+    { voidedPurchaseNotification: {} },
+  ]) {
+    expect((await post("/billing/google/rtdn", googleTest(patch), authorization)).status).toBe(401);
+  }
+  expect((await post("/billing/google/rtdn", googleTest())).status).toBe(401);
+  expect(getSubscription).not.toHaveBeenCalled();
+  await expectNoEntitlementEvent();
+});
 it("mounted Apple V2 endpoint verifies both JWS layers offline without user auth", async () => {
   const body = { signedPayload: notification() };
   expect((await post("/billing/apple/notifications", body)).status).toBe(200);
@@ -63,6 +117,20 @@ it("mounted Google endpoint accepts verified OIDC and decodes the Pub/Sub envelo
   expect((await post("/billing/google/rtdn", envelope(), "Bearer " + await makeToken())).status).toBe(200);
   expect(getSubscription).toHaveBeenCalledTimes(1); expect((await service.read(user)).state).toBe("active");
 });
+it("rejects a test-marked lookup on public RTDN and accepts the real renewal without losing its event", async () => {
+  const originalExpiry = google.lineItems[0]!.expiryTime;
+  await service.linkGooglePurchase(user, "fixture_purchase");
+  const futureExpiry = new Date(instant + 60 * 86400000).toISOString();
+  google.lineItems[0]!.expiryTime = futureExpiry;
+  google.testPurchase = {};
+  const auth = "Bearer " + await makeToken();
+  const event = envelope(Date.now() + 1000);
+  expect((await post("/billing/google/rtdn", event, auth)).status).toBe(401);
+  expect(new Date((await service.read(user)).expires_at!).toISOString()).toBe(originalExpiry);
+  delete google.testPurchase;
+  expect((await post("/billing/google/rtdn", event, auth)).status).toBe(200);
+  expect(new Date((await service.read(user)).expires_at!).toISOString()).toBe(futureExpiry);
+});
 it("Google endpoint rejects a missing token before any Play call", async () => {
   expect((await post("/billing/google/rtdn", envelope())).status).toBe(401); expect(getSubscription).not.toHaveBeenCalled();
 });
@@ -72,7 +140,9 @@ it.each(["audience", "identity", "email-unverified", "issuer", "expired", "signa
   const token = await new SignJWT({ email: kind === "identity" ? "other@fixture.invalid" : email, email_verified: kind !== "email-unverified" })
     .setProtectedHeader({ alg: "RS256", kid: "fixture-key" }).setIssuer(kind === "issuer" ? "https://evil.fixture.invalid" : "https://accounts.google.com")
     .setAudience(kind === "audience" ? "https://other.fixture.invalid" : audience).setSubject("synthetic").setIssuedAt().setExpirationTime(kind === "expired" ? "0s" : "1h").sign(signer);
-  expect((await post("/billing/google/rtdn", envelope(), "Bearer " + token)).status).toBe(401); expect(getSubscription).not.toHaveBeenCalled();
+  expect((await post("/billing/google/rtdn", envelope(), "Bearer " + token)).status).toBe(401);
+  expect((await post("/billing/google/rtdn", googleTest(), "Bearer " + token)).status).toBe(401);
+  expect(getSubscription).not.toHaveBeenCalled();
 });
 it.each([false, true])("store endpoints absent when unconfigured or membership off: %s", async enabled => {
   rebuild(enabled, false);
