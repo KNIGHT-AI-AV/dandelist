@@ -16,6 +16,8 @@ const schema = z.object({
   CODE_PEPPER: z.string().min(16, "CODE_PEPPER must be at least 16 characters"),
   RESEND_API_KEY: z.string().optional(),
   MAIL_FROM: z.string().default("Dandelist <signin@knightaiav.com>"),
+  // Where replies to app emails go (owner, 2026-11-30: branded app emails with the right Reply-To).
+  MAIL_REPLY_TO: z.string().email().default("build@knightaiav.com"),
   JUDGE_EMAIL: z.string().email().optional(),
   JUDGE_CODE: z.string().regex(/^\d{6}$/).optional(),
   // Legacy settings are accepted but ignored by the server; they never enable a transport.

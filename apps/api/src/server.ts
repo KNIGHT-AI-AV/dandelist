@@ -33,7 +33,7 @@ for (const [name, id, secret] of [
 
 const deps: Parameters<typeof createApp>[0] = {
   db,
-  mailer: env.RESEND_API_KEY ? resendMailer(env.RESEND_API_KEY, env.MAIL_FROM) : consoleMailer(),
+  mailer: env.RESEND_API_KEY ? resendMailer(env.RESEND_API_KEY, env.MAIL_FROM, fetch, env.MAIL_REPLY_TO) : consoleMailer(),
   jwtSecret: env.JWT_SECRET,
   codePepper: env.CODE_PEPPER,
   judge: env.JUDGE_EMAIL && env.JUDGE_CODE ? { email: env.JUDGE_EMAIL, code: env.JUDGE_CODE } : undefined,

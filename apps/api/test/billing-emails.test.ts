@@ -89,7 +89,9 @@ it("Resend membership messages use the existing mailer and provider dedupe heade
   await resendMailer("synthetic-never-sent", "fixture@fixture.invalid", fetcher).sendMembership!("email@fixture.invalid", { subject: "synthetic", text: "synthetic", key: "synthetic-key" });
   const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
   expect(url).toBe("https://api.resend.com/emails"); expect(init.headers).toMatchObject({ "Idempotency-Key": "synthetic-key" });
-  expect(JSON.parse(String(init.body))).toEqual({ from: "fixture@fixture.invalid", to: ["email@fixture.invalid"], subject: "synthetic", text: "synthetic" });
+  const sentBody = JSON.parse(String(init.body));
+  expect(sentBody).toMatchObject({ from: "fixture@fixture.invalid", to: ["email@fixture.invalid"], subject: "synthetic" });
+  expect(sentBody.text).toContain("synthetic"); expect(sentBody.html).toContain("Dandelist"); expect(sentBody.reply_to).toBeUndefined();
 });
 it("internal sweep and price notice require a separate protected bearer and are idempotent", async () => {
   await trial(48); const secret = "fixture-internal-token-over-32-characters";

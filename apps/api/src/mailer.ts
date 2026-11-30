@@ -3,17 +3,20 @@ export interface Mailer {
   sendMembership?(to: string, mail: { subject: string; text: string; key: string }): Promise<void>;
 }
 
-// Email copy is outward-facing: run it through aitextclean.com before the first production send.
-const subject = "Your Dandelist sign-in code";
-const body = (code: string) => `Your code is ${code}. It expires in 10 minutes.`;
+import { noticeEmail, signInEmail } from "./email-template";
 
-export function resendMailer(apiKey: string, from: string, fetchImpl: typeof fetch = fetch): Mailer {
+// Email copy is outward-facing: it goes through aitextclean.com before it ships (email-template.ts).
+const subject = "Your Dandelist sign-in code";
+
+/** Branded HTML plus a matching plain-text part, with replies going to a monitored inbox. */
+export function resendMailer(apiKey: string, from: string, fetchImpl: typeof fetch = fetch, replyTo?: string): Mailer {
+  const reply = replyTo ? { reply_to: replyTo } : {};
   return {
     async sendMembership(to, mail) {
       const res = await fetchImpl("https://api.resend.com/emails", {
         method: "POST", signal: AbortSignal.timeout(15_000),
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "Idempotency-Key": mail.key },
-        body: JSON.stringify({ from, to: [to], subject: mail.subject, text: mail.text }),
+        body: JSON.stringify({ from, to: [to], subject: mail.subject, ...noticeEmail(mail.subject, mail.text), ...reply }),
       });
       if (!res.ok) throw new Error(`membership_email_http_${res.status}`);
     },
@@ -21,7 +24,7 @@ export function resendMailer(apiKey: string, from: string, fetchImpl: typeof fet
       const res = await fetchImpl("https://api.resend.com/emails", {
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from, to: [to], subject, text: body(code) }),
+        body: JSON.stringify({ from, to: [to], subject, ...signInEmail(code), ...reply }),
       });
       if (!res.ok) throw new Error(`Resend refused the email: ${res.status} ${await res.text()}`);
     },
