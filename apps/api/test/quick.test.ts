@@ -37,14 +37,14 @@ const html = (head: string, body: string) => `<html><head>${head}</head><body>${
 const ld = (data: unknown) => `<script type="application/ld+json">${JSON.stringify(data)}</script>`;
 const PAGES: Record<string, string> = {
   [ROLEX]: html(
-    `<title>Submariner Date - Oystersteel | Rolex</title><meta property="og:site_name" content="Rolex"><meta property="og:image" content="/static/rolex-share.jpg">${ld({ "@type": "Product", name: "Rolex Submariner Date", image: ["/img/m126610ln-0001.jpg"], offers: { "@type": "Offer", price: "10250", priceCurrency: "USD" } })}`,
-    "<h1>Submariner Date</h1><p>Oystersteel, black dial, Oyster bracelet. $10,250</p>",
+    `<title>Submariner Date - Oystersteel | Rolex</title><meta property="og:site_name" content="Rolex"><meta property="og:image" content="/static/rolex-share.jpg">${ld({ "@type": "Product", name: "Rolex Submariner Date", image: ["/img/m126610ln-0001.jpg"], offers: { "@type": "Offer", price: "10250", priceCurrency: "USD", availability: "InStock" } })}`,
+    "<h1>Rolex Submariner Date</h1><p>Oystersteel, black dial, Oyster bracelet.</p><p>USD 10,250</p>",
   ),
   [DAYTONA]: html(`<title>Rolex Daytona | Watch Shop</title>${ld({ "@type": "Product", name: "Rolex Cosmograph Daytona", image: "/daytona.jpg", offers: { price: 15100, priceCurrency: "USD" } })}`, "<p>Daytona $15,100</p>"),
   [JEWELLER]: html(`<title>Rolex Submariner Date | Fine Jeweller</title><meta property="og:image" content="/static/logo.png">`, "<p>Rolex Submariner Date, new. Our price: $10,500.</p>"),
   [CHRONO]: html(
-    `<title>Rolex Submariner Date 126610LN | Chrono</title><meta property="og:site_name" content="Chrono">${ld({ "@type": "Product", name: "Rolex Submariner Date 126610LN", image: "https://img.chrono.example/sub-126610ln.jpg", offers: { price: 9500, priceCurrency: "EUR" } })}`,
-    "<p>Rolex Submariner Date in Oystersteel. 9.500 €</p>",
+    `<title>Rolex Submariner Date 126610LN | Chrono</title><meta property="og:site_name" content="Chrono">${ld({ "@type": "Product", name: "Rolex Submariner Date 126610LN", image: "https://img.chrono.example/sub-126610ln.jpg", offers: { "@type": "Offer", price: 9500, priceCurrency: "EUR", availability: "InStock" } })}`,
+    "<h1>Rolex Submariner Date 126610LN</h1><p>Rolex Submariner Date in Oystersteel.</p><p>EUR 9,500</p>",
   ),
   [VAGUE]: html(`<title>Rolex Submariner Date review | Watch Blog</title>`, "<p>The Submariner Date is a classic. Prices vary.</p>"),
   [LISBON]: html(`<title>A week in Lisbon | Trips</title><meta property="og:image" content="/img/share-default.jpg">`, "<p>Seven nights in Lisbon for two, flights included, from $2,190.</p>"),
@@ -371,7 +371,7 @@ describe("reading the fast find's answer and the pages", () => {
 });
 
 describe("the whole hunt", () => {
-  const FINAL_OPTIONS = [{ label: "Submariner Date at Chrono", seller: "Chrono", url: CHRONO, currency: "EUR", price: 9500, recurring: [], evidence: "9.500 €", confidence: "high", parts: [] }];
+  const FINAL_OPTIONS = [{ label: "Submariner Date", seller: "Chrono", url: CHRONO, currency: "EUR", price: 9500, recurring: [], evidence: "9.500 €", confidence: "high", parts: [] }];
   /**
    * A fake model for every call of a hunt; `slow` holds the research's final answer back until released, `reading`
    * holds the draft back and `asking` the questions.
@@ -567,7 +567,7 @@ describe("the research's deadline", () => {
     const out = await research(meta, { draft: DRAFT, answers: [], onStep: () => undefined, now: () => clock, fetcher: fakeWeb, deadline: Date.now() + WRAP_UP_MS + 400 });
     const answer = calls.find((c) => c.text?.format?.name === "price_options")!;
     // The page the round read went to the answer, not an "out of time" stub.
-    expect(JSON.stringify(answer.input)).toContain("$10,250");
+    expect(JSON.stringify(answer.input)).toContain("USD 10,250");
     expect(JSON.stringify(answer.input)).not.toContain("Out of time");
     expect(out.options[0]).toMatchObject({ url: ROLEX, status: "verified", upfrontCents: 1_025_000 });
   });
@@ -775,7 +775,7 @@ describe("a price keeps what it pays for through every fallback (Codex R14, 09:0
     const body = "Alder X Camera. Gold members USD 1,800. Was USD 3,000. Purchase price USD 2,400.";
     for (const specs of [[MEMBER, spec(2400)], [spec(2400), MEMBER], [WAS, spec(2400)], [spec(2400), WAS], [WAS, MEMBER, spec(2400)]]) {
       const card = await find([`${SHOP} | 0 | USD`], atShop, camera, { [SHOP]: product({ "@type": "Offer", priceSpecification: specs }, body) });
-      expect(card).toMatchObject({ upfrontCents: 240_000, status: "verified" });
+      expect(card).toMatchObject({ upfrontCents: 240_000, status: "estimate" });
     }
     // A member price the model reads off the page is still only the members' price.
     const membersOnly = { [SHOP]: product({ "@type": "Offer", priceSpecification: MEMBER }, "Alder X Camera. Gold members USD 1,800.") };
@@ -783,7 +783,7 @@ describe("a price keeps what it pays for through every fallback (Codex R14, 09:0
   });
 
   it("keeps an ordinary offer, a list price alone, and a cash price beside a monthly membership", async () => {
-    expect(await find([`${SHOP} | 0 | USD`], atShop, camera, { [SHOP]: product({ "@type": "Offer", price: 2400, priceCurrency: "USD" }, "Purchase price USD 2,400.") })).toMatchObject({ upfrontCents: 240_000, status: "verified" });
+    expect(await find([`${SHOP} | 0 | USD`], atShop, camera, { [SHOP]: product({ "@type": "Offer", price: 2400, priceCurrency: "USD", availability: "InStock" }, "USD 2,400") })).toMatchObject({ upfrontCents: 240_000, status: "verified" });
     expect(await find([`${SHOP} | 0 | USD`], atShop, camera, { [SHOP]: product({ "@type": "Offer", price: 2400, priceCurrency: "USD", priceSpecification: MEMBER }, "Purchase price USD 2,400. Gold members USD 1,800.") })).toMatchObject({ upfrontCents: 240_000 });
     expect(await find([`${SHOP} | 0 | USD`], atShop, camera, { [SHOP]: product({ "@type": "Offer", priceSpecification: LIST }, "List price USD 2,600.") })).toMatchObject({ upfrontCents: 260_000 });
     const BIKE = "https://www.maker.example/bike";
@@ -791,7 +791,7 @@ describe("a price keeps what it pays for through every fallback (Codex R14, 09:0
       `<title>Peloton Bike+</title>${ld({ "@type": "Product", name: "Peloton Bike+", offers: [{ "@type": "Offer", name: "Bike", price: 2495, priceCurrency: "USD" }, { "@type": "Offer", name: "Membership", priceSpecification: spec(44, { unitText: "month" }) }] })}`,
       "<p>Bike+ $2,495.00. Membership $44/mo.</p>",
     );
-    expect(await find([`${BIKE} | $2,495 | USD`], [{ url: BIKE, title: "Peloton Bike+" }], { ...camera, title: "Peloton Bike+" }, { [BIKE]: cash })).toMatchObject({ upfrontCents: 249_500, status: "verified" });
+    expect(await find([`${BIKE} | $2,495 | USD`], [{ url: BIKE, title: "Peloton Bike+" }], { ...camera, title: "Peloton Bike+" }, { [BIKE]: cash })).toMatchObject({ upfrontCents: 249_500, status: "estimate" });
   });
 
   it("never lets a search result's monthly figure come back as the price when the model leaves the unit out", async () => {

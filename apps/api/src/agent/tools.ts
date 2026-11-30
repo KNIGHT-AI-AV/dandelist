@@ -187,6 +187,7 @@ export function structuredPrices(html: string): MarkupPrice[] {
 
 const currencies = new Set(Intl.supportedValuesOf("currency"));
 const PRICE_CONTEXT = /\b(?:deposit|installments?|instalments?|down payment|reservation fee|starting (?:at|from)|(?:prices?|priced) from|from\s+[$€£]\s*\d[\d.,]*|as low as|per\s+(?:person|guest|month|week|night|day|unit|seat)|monthly payment|\d+ (?:interest.free )?payments|members? (?:only|price)|trade.in|bundles?|(?:choose|select) (?:a |your )?(?:size|color|colour|variant))\b|\/\s*(?:mo|month|night|person|seat)\b/i;
+const UNAVAILABLE = /\b(?:out of stock|sold out|discontinued|currently unavailable|no longer available|pre[- ]?order|back[- ]?order(?:ed)?|waitlist)\b/i;
 const schemaTerm = (value: unknown, name: string) =>
   value === name || value === "https://schema.org/" + name || value === "http://schema.org/" + name;
 const schemaType = (o: Record<string, unknown>, name: string) =>
@@ -232,8 +233,8 @@ function matchingPriceMicrodata(content: string, currency: string, amount: numbe
   return price && inStock;
 }
 
-/** Narrower than research: a single Product/Offer, an explicit currency, and a matching printed price. */
-export function sellerOffer(html: string, prices = structuredPrices(html), pageUrl?: URL): PageResult["sellerOffer"] {
+/** A single Product/Offer, an explicit currency, and a matching printed price. */
+export function sellerOffer(html: string, prices = structuredPrices(html), pageUrl?: URL, requireInStock = false): PageResult["sellerOffer"] {
   let product: Record<string, unknown> | undefined;
   for (const node of structuredObjects(html)) {
     if (schemaType(node, "ProductGroup")) return;
@@ -245,6 +246,7 @@ export function sellerOffer(html: string, prices = structuredPrices(html), pageU
   const [offer, ...alternatives] = [product.offers].flat() as (Record<string, unknown> | null | undefined)[];
   if (!offer || alternatives.length || !schemaType(offer, "Offer") || schemaType(offer, "AggregateOffer") || priceBasis(offer) !== "price") return;
   if (offer.availability !== undefined && !schemaTerm(offer.availability, "InStock") && !schemaTerm(offer.availability, "LimitedAvailability")) return;
+  if (requireInStock && offer.availability === undefined) return;
   if (["includesObject", "eligibleQuantity", "priceValidUntil", "validFrom", "validThrough", "priceSpecification"].some((key) => key in offer)) return;
   const rawPrice = typeof offer.price === "number" || typeof offer.price === "string" ? String(offer.price) : "";
   const currency = typeof offer.priceCurrency === "string" ? offer.priceCurrency : "";
@@ -276,7 +278,7 @@ export function sellerOffer(html: string, prices = structuredPrices(html), pageU
   const statements = lines.map((line) => shownPrice.exec(line)).filter((line) => line !== null);
   const otherPrice = /^(?:price\s*:?\s*)?(?:[A-Z]{3}\s*[$€£]?\s*[\d.,]+|[$€£]\s*[\d.,]+|[\d.,]+\s*[A-Z]{3})$/i;
   const standalone = statements.length && statements.every((m) => forms.has((m[1] ?? m[2])!)) &&
-    !lines.some((line) => otherPrice.test(line) && !shownPrice.test(line));
+    !lines.some((line) => otherPrice.test(line) && !shownPrice.test(line)) && (!requireInStock || !UNAVAILABLE.test(text));
   if (!standalone) {
     // The fallback ties a rendered price to the exact listing and visible SKU, so unrelated page prices carry no weight.
     if (!pageUrl || !sameListing(offer.url, pageUrl) || !schemaTerm(offer.availability, "InStock") ||
@@ -292,6 +294,24 @@ export function sellerOffer(html: string, prices = structuredPrices(html), pageU
     ...(sku && sku.length <= 100 ? { sku } : {}),
     ...(typeof image === "string" && image.length <= 2048 && !otherImages.length ? { image } : {}),
   };
+}
+
+const PRODUCT_CONNECTORS = new Set(["a", "an", "the", "in", "with", "for", "and"]);
+const ACCESSORY_TERMS = new Set([
+  "accessory", "accessories", "adapter", "band", "battery", "cable", "cap", "case", "cases", "charger",
+  "cover", "filter", "hood", "lens", "mount", "protector", "shell", "skin", "stand", "strap", "straps",
+]);
+const productTerms = (name: string) => (name.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "")
+  .match(/[\p{L}\p{N}]+\+*/gu) ?? []).filter((word) => !PRODUCT_CONNECTORS.has(word));
+
+/** Match the price and item together. Text elsewhere on the page can refer to another model or currency. */
+export function matchesSellerOffer(offer: PageResult["sellerOffer"], amount: number, currency: string, wish: string, ...labels: string[]): boolean {
+  if (!offer || offer.amount !== amount || offer.currency !== currency.toUpperCase()) return false;
+  const listed = new Set(productTerms(offer.name));
+  const requested = productTerms(wish);
+  // A seller may name a device to describe what an accessory fits.
+  if ([...listed].some((term) => ACCESSORY_TERMS.has(term) && !requested.includes(term))) return false;
+  return [requested, ...labels.map(productTerms)].every((terms) => terms.length > 0 && terms.every((term) => listed.has(term)));
 }
 
 /**
@@ -418,7 +438,7 @@ export function pageImages(html: string, base: URL | string, max = 12): string[]
   return out.slice(0, max);
 }
 
-export async function getPage(raw: string, fetcher: Fetcher = publicFetch, sellerUrlAllowed?: (url: URL) => boolean): Promise<PageResult> {
+export async function getPage(raw: string, fetcher: Fetcher = publicFetch, sellerUrlAllowed?: (url: URL) => boolean, requireInStock = false): Promise<PageResult> {
   const empty = { ok: false, url: raw, status: 0, title: "", text: "", structuredPrices: [], images: [] };
   let url: URL;
   try {
@@ -440,7 +460,8 @@ export async function getPage(raw: string, fetcher: Fetcher = publicFetch, selle
     const title = htmlToText(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "").slice(0, 200);
     const image = meta(html, "og:image");
     const prices = structuredPrices(html);
-    const seller = sellerUrlAllowed?.(url) && res.ok && !truncated && /(?:text\/html|application\/xhtml\+xml)/i.test(type) ? sellerOffer(html, prices, url) : undefined;
+    const seller = (requireInStock || sellerUrlAllowed?.(url)) && res.ok && !truncated && /(?:text\/html|application\/xhtml\+xml)/i.test(type)
+      ? sellerOffer(html, prices, url, requireInStock) : undefined;
     return {
       ok: res.ok,
       url: url.toString(),

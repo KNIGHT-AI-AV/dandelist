@@ -42,7 +42,7 @@ const SCENARIOS = {
   camera: {
     draft: { title: "Leica Q3", kind: "buy", summary: "A Leica Q3 camera.", specifics: [{ name: "model", value: "Q3" }], region: "US", currency: "USD", unknowns: [] },
     turns: [[call("s1", "shopping_search", { query: "Leica Q3" }), call("m1", "find_3d_model", { query: "Leica Q3" })], [call("g1", "get_page", { url: LEICA })]],
-    options: [option("Leica Q3 from Leica", "Leica Camera", LEICA, 6995), option("Leica Q3 at Adorama", "Adorama", ADORAMA_LINK, 6221), option("Leica Q3 at B&H", "B&H", BH, 6500)],
+    options: [option("Leica Q3", "Leica Camera", LEICA, 6995), option("Leica Q3 at Adorama", "Adorama", ADORAMA_LINK, 6221), option("Leica Q3 at B&H", "B&H", BH, 6500)],
     media: { kind: "product", subject: "Leica Q3", noun: "camera" },
   },
   trip: {
@@ -98,8 +98,8 @@ const fakeMeta = (async (url: string, init: RequestInit) => {
 }) as unknown as typeof fetch;
 
 const LEICA_HTML = `<html><head><title>Leica Q3 | Leica Camera</title>
-<script type="application/ld+json">{"@type":"Product","name":"Leica Q3","image":["/img/q3-top.webp","/img/q3-front.jpg"],"offers":{"price":"6995.00","priceCurrency":"USD"}}</script>
-</head><body>Leica Q3 $6,995.00</body></html>`;
+<script type="application/ld+json">{"@type":"Product","name":"Leica Q3","image":["/img/q3-top.webp","/img/q3-front.jpg"],"offers":{"@type":"Offer","price":"6995.00","priceCurrency":"USD","availability":"InStock"}}</script>
+</head><body><h1>Leica Q3</h1><p>USD 6,995.00</p></body></html>`;
 const html = (title: string, body: string) => new Response(`<html><head><title>${title}</title></head><body>${body}</body></html>`, { headers: { "content-type": "text/html" } });
 
 const fakeWeb = (async (url: string | URL) => {
@@ -108,7 +108,8 @@ const fakeWeb = (async (url: string | URL) => {
   if (u === FLIGHT) return html("Flights to Lisbon | TAP Air Portugal", "New York to Lisbon, 2 adults, round trip: $1,240.00 total");
   if (u === HOTEL) return html("Rooms | Hotel Avenida Palace", "Deluxe double from $180 per night");
   if (u === FOOD_BLOG) return html("Where to stay in Lisbon | A food blog", "We loved Lisbon Lofts: about $95 a night.");
-  if (u === HERMAN_MILLER) return html("Eames Lounge Chair | Herman Miller Store", "Eames Lounge Chair and Ottoman $7,795.00");
+  if (u === HERMAN_MILLER) return html("Eames Lounge Chair | Herman Miller Store", `<h1>Eames Lounge Chair</h1><p>USD 7,795.00</p>
+    <script type="application/ld+json">{"@type":"Product","name":"Eames Lounge Chair","offers":{"@type":"Offer","price":7795,"priceCurrency":"USD","availability":"InStock"}}</script>`);
   if (u === KITCHEN_BLOG) return html("The chair in our kitchen | The Kitchn", "We splurged: the Eames lounge chair is $7,795 at Herman Miller.");
   if (u.endsWith("/img/q3-front.jpg")) return imageResponse(FRONT_JPG, "image/jpeg");
   if (u.endsWith("/img/q3-top.webp")) return imageResponse(webpHeader("VP8X", 3000, 2000, true), "image/webp");

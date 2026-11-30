@@ -150,7 +150,9 @@ const fakeMeta = (async (_url: string, init: RequestInit) => {
 const fakeWeb = (async (url: string | URL) => {
   const u = String(url);
   if (u.startsWith(SHOP)) {
-    return new Response(`<html><head><title>Peloton Bike+</title><meta property="og:image" content="/img/bike.jpg"></head><body>Bike+ $2,495.00. Membership $44/mo.</body></html>`, {
+    return new Response(`<html><head><title>Peloton Bike+ Basics</title><meta property="og:image" content="/img/bike.jpg">
+      <script type="application/ld+json">{"@type":"Product","name":"Peloton Bike+ Basics","offers":{"@type":"Offer","price":2495,"priceCurrency":"USD","availability":"InStock"}}</script></head>
+      <body><h1>Peloton Bike+ Basics</h1><p>USD 2,495.00</p><p>Membership $44 a month.</p></body></html>`, {
       status: 200,
       headers: { "content-type": "text/html" },
     });

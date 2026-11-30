@@ -2,12 +2,12 @@ import { equivalentMonthly } from "@dandelist/cost";
 import { toMediaImage as archiveImage, words as subjectWords, type Archive } from "../archive/archive";
 import { SEARCH_INCLUDE, searchResults } from "../dream/context";
 import { NOT_A_SOURCE, listingData } from "../dream/pages";
-import { HORIZON_YEARS, cleanUrl, hostOf, nameOf, plausible, type Draft, type Meta, type PriceOption, type PricePart, type Step } from "./agent";
+import { HORIZON_YEARS, cleanUrl, hostOf, nameOf, plausible, productWishName, type Draft, type Meta, type PriceOption, type PricePart, type Step } from "./agent";
 import { clip, withLine } from "./lines";
 import { commonsImage, commonsPhotos, probeImage, type MediaImage, type MediaKind } from "./media";
 import { within } from "./time";
 import { partyOf, perPersonApplies, personPrice } from "./person-price";
-import { fxRate, htmlToText, pageShowsPrice, priceMentions, readCapped, safeGet, structuredPrices, type Fetcher, type MarkupPrice } from "./tools";
+import { fxRate, htmlToText, matchesSellerOffer, pageShowsPrice, priceMentions, readCapped, safeGet, sellerOffer, structuredPrices, type Fetcher, type MarkupPrice, type PageResult } from "./tools";
 
 /**
  * The fast first card (owner, 2026-10-29: "the first card needs to give you is the one that you actually just made").
@@ -74,6 +74,7 @@ export interface ProductPage {
   shareImage?: string;
   /** The page is about one thing for sale: product or offer data, or a product share card. */
   product: boolean;
+  sellerOffer?: PageResult["sellerOffer"];
 }
 
 function metaContent(html: string, prop: string): string | undefined {
@@ -107,7 +108,7 @@ export const bareName = (s: string) =>
     .trim()
     .slice(0, 140);
 
-export async function readProduct(raw: string, fetcher: Fetcher, timeoutMs = PAGE_MS): Promise<ProductPage> {
+export async function readProduct(raw: string, fetcher: Fetcher, timeoutMs = PAGE_MS, requireInStock = false): Promise<ProductPage> {
   const empty: ProductPage = { ok: false, url: raw, status: 0, name: "", title: "", siteName: "", text: "", prices: [], productImages: [], product: false };
   try {
     const { res, url } = await safeGet(raw, fetcher, { Accept: "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9" }, timeoutMs);
@@ -116,7 +117,8 @@ export async function readProduct(raw: string, fetcher: Fetcher, timeoutMs = PAG
       await res.body?.cancel().catch(() => undefined);
       return { ...empty, url: base, status: res.status };
     }
-    const html = new TextDecoder().decode((await readCapped(res, MAX_BYTES)).bytes);
+    const { bytes, truncated } = await readCapped(res, MAX_BYTES);
+    const html = new TextDecoder().decode(bytes);
     const { data, images } = listingData(html);
     const title = htmlToText(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "").slice(0, 200);
     const ogTitle = metaContent(html, "og:title");
@@ -124,6 +126,7 @@ export async function readProduct(raw: string, fetcher: Fetcher, timeoutMs = PAG
     const productImages = [...new Set(images.map((i) => absolute(i, base)).filter((i): i is string => !!i))].slice(0, 8);
     const share = absolute(metaContent(html, "og:image:secure_url") ?? metaContent(html, "og:image") ?? metaContent(html, "twitter:image"), base);
     const ogType = metaContent(html, "og:type") ?? "";
+    const offer = requireInStock && !truncated ? sellerOffer(html, prices, url, true) : undefined;
     return {
       ok: true,
       url: base,
@@ -138,6 +141,7 @@ export async function readProduct(raw: string, fetcher: Fetcher, timeoutMs = PAG
       productImages,
       ...(share ? { shareImage: share } : {}),
       product: !!(data.price || productImages.length || /product/i.test(ogType) || metaContent(html, "product:price:amount")),
+      ...(offer ? { sellerOffer: offer } : {}),
     };
   } catch {
     return empty;
@@ -565,7 +569,7 @@ export async function quickFind(meta: Meta, input: QuickInput, ctx: QuickContext
 
   const pages = await Promise.all(
     cands.map(async (c) => {
-      const page = await readProduct(c.url, ctx.fetcher, Math.min(PAGE_MS, Math.max(1_000, left() - 2_500)));
+      const page = await readProduct(c.url, ctx.fetcher, Math.min(PAGE_MS, Math.max(1_000, left() - 2_500)), draft?.kind === "buy");
       await step({ type: "open", url: page.url, ...(page.name ? { title: page.name } : {}), ok: page.ok, at: at() });
       return { c, page };
     }),
@@ -662,7 +666,8 @@ export async function quickFind(meta: Meta, input: QuickInput, ctx: QuickContext
   if (!fx) return null;
   const url = cleanUrl(chosen.page?.url ?? chosen.c.url);
   const host = hostOf(url);
-  const checked = chosen.price.how !== "result" && !!chosen.page?.product;
+  const checked = chosen.price.how !== "result" && !!chosen.page?.product && !!draft &&
+    (draft.kind !== "buy" || matchesSellerOffer(chosen.page.sellerOffer, chosen.price.amount, currency, productWishName(draft)));
   const unitCents = Math.round(chosen.price.amount * fx.rate * 100);
   const upfrontCents = unitCents * (people ?? 1);
   // The card's name is the page's own name for it, when that name says what was wished for; a business or area name

@@ -9,7 +9,7 @@ import { MEDIA_KINDS, mediaSchema, type Media, type ModelCandidate } from "./med
 import { matchOffer, type ShoppingOffer } from "./shopping";
 import { partyOf, perPersonApplies, personPrice } from "./person-price";
 import { within } from "./time";
-import { fxRate, getPage, pageNamesItem, pageShowsPrice, publicFetch, sellerOwnsHost, type Fetcher, type PageResult } from "./tools";
+import { fxRate, getPage, matchesSellerOffer, pageNamesItem, pageShowsPrice, publicFetch, sellerOwnsHost, type Fetcher, type PageResult } from "./tools";
 
 /**
  * The wish agent on Meta's Muse Spark. It reads a wish (interpret) and picks the most likely answer to anything that
@@ -116,6 +116,12 @@ export const draftSchema = z.object({
   typical: z.number().min(0).max(1e13).optional(),
 });
 export type Draft = z.infer<typeof draftSchema>;
+
+/** The relevant identity can be split between the displayed name and the interpreted details. */
+export function productWishName(draft: Draft): string {
+  const identity = /^(?:(?:product|camera|item)\s+)?(?:brand|make|model(?: number)?|sku|trim|variant|version|edition|colou?r|finish|size|storage(?: capacity)?|capacity)$/i;
+  return [draft.title, ...draft.specifics.filter(({ name }) => identity.test(name.trim())).map(({ value }) => value)].join(" ");
+}
 
 /** The name shops and photos are matched on: the bare name when the reading gave one, else the title. */
 export const nameOf = (d: Pick<Draft, "title" | "name">): string => d.name?.trim() || d.title;
@@ -911,9 +917,10 @@ export async function research(meta: Meta, ctx: ResearchContext): Promise<Resear
     for (const query of r.searchQueries) await onStep({ type: "search", query, at: at() });
     if (!r.searchQueries.length && r.usage.searches) await onStep({ type: "search", query: `${r.usage.searches} web ${r.usage.searches === 1 ? "search" : "searches"}`, at: at(), line: "Searching the web" });
   };
+  const product = ctx.draft.kind === "buy" ? productWishName(ctx.draft) : null;
   /** One page read inside the time left; a page still loading at the deadline counts as not opened. */
   const readPage = async (url: string): Promise<PageResult> =>
-    (await within(getPage(url, fetcher), Math.min(9_000, left() - 1_000))) ?? { ok: false, url, status: 0, title: "", text: "", structuredPrices: [], images: [], error: "The page took too long" };
+    (await within(getPage(url, fetcher, undefined, product !== null), Math.min(9_000, left() - 1_000))) ?? { ok: false, url, status: 0, title: "", text: "", structuredPrices: [], images: [], error: "The page took too long" };
 
   /**
    * A follow-up call. Meta sometimes can't yet see a response it made a moment ago ("referenced response not found
@@ -1059,7 +1066,7 @@ export async function research(meta: Meta, ctx: ResearchContext): Promise<Resear
    * Opens the page a price was read on. The price counts as checked only when the page shows it AND the page's host
    * belongs to the seller; the same price on anyone else's page is an estimate, marked as seen there.
    */
-  const checkPrice = async (url: string, seller: string, amount: number, label: string) => {
+  const checkPrice = async (url: string, seller: string, amount: number, currency: string, label: string) => {
     // A Google Shopping link is a listing, not the seller's page: there is nothing there to check.
     const shoppingLink = /(^|\.)google\.[a-z.]+$/.test(hostOf(url));
     let page = pages.get(url);
@@ -1067,7 +1074,10 @@ export async function research(meta: Meta, ctx: ResearchContext): Promise<Resear
     // The page has to show the amount and name the item; a number on a generic page proves nothing.
     const shown = !!page?.ok && pageShowsPrice(page, amount) && pageNamesItem(page, label);
     const owned = !!page && sellerOwnsHost(seller, page.url);
-    return { page, verified: shown && owned, elsewhere: shown && !owned ? hostOf(page!.url) : "" };
+    const verified = owned && !!page?.ok && (product === null
+      ? shown
+      : matchesSellerOffer(page.sellerOffer, amount, currency, product, label));
+    return { page, verified, elsewhere: shown && !owned ? hostOf(page!.url) : "" };
   };
 
   // How many people the wish is for, when it says: a per-person quote is priced for them (owner, 2026-10-30).
@@ -1091,7 +1101,7 @@ export async function research(meta: Meta, ctx: ResearchContext): Promise<Resear
         const currency = currencyOf(p.currency);
         const fx = await rateFor(currency);
         if (!fx) continue;
-        const check = await checkPrice(p.url, p.seller, p.unit_price, p.label);
+        const check = await checkPrice(p.url, p.seller, p.unit_price, p.currency, p.label);
         await onStep({ type: "check", url: check.page?.url ?? p.url, verified: check.verified, at: at() });
         const unitCents = Math.round(p.unit_price * fx.rate * 100);
         parts.push({
@@ -1127,7 +1137,7 @@ export async function research(meta: Meta, ctx: ResearchContext): Promise<Resear
       const currency = currencyOf(o.currency);
       const fx = await rateFor(currency);
       if (!fx) return null;
-      const check = await checkPrice(o.url, o.seller, o.price > 0 ? o.price : o.recurring[0]!.amount, o.label);
+      const check = await checkPrice(o.url, o.seller, o.price > 0 ? o.price : o.recurring[0]!.amount, o.currency, o.label);
       page = check.page;
       // A quoted person unit is not a scalar whole-request amount. Parts carry explicit quantities instead.
       // Hold it before price emission as well as aggregation; the UI can display provisional price events.
