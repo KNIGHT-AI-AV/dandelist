@@ -1,7 +1,7 @@
 {
   "cli": {
     "version": ">= 24.0.0",
-    "appVersionSource": "remote"
+    "appVersionSource": "local"
   },
   "build": {
     "billing-internal": {
@@ -36,6 +36,7 @@
     },
     "retail-qa-ios": {
       "extends": "production",
+      "autoIncrement": false,
       "env": {
         "DANDELIST_RETAIL_QA": "1",
         "EXPO_PUBLIC_NATIVE_MEMBERSHIP": "1",
