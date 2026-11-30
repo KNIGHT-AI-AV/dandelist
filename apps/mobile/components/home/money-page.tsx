@@ -5,9 +5,9 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { comfortableIncome, needOf, wishEntry } from "../../lib/comfort";
 import { useMoney } from "../../lib/currency";
-import { biggest, keepLines, tierTotals } from "../../lib/money-summary";
+import { biggest, keepLines, pricedUpfront, tierTotals } from "../../lib/money-summary";
 import { fonts, layout, radius, space, type, usePalette, useType } from "../../lib/theme";
-import { useWishes } from "../../lib/wishes";
+import { NO_PRICE_YET, useWishes } from "../../lib/wishes";
 import { TIER_LABEL, TIER_RANK } from "../../lib/words";
 import { counted, pricelessAside } from "../../lib/worth";
 import { Eyebrow, Glass, Hairline, Money, QuietButton } from "../lux";
@@ -64,10 +64,13 @@ export function MoneyPage() {
   const gutter = layout.gutter(width);
   const { wishes } = useWishes();
   // A priceless wish is on the list but in no sum (lib/worth.ts).
-  const items = counted(wishes).map((w) => w.item);
-  const total = upfrontCashCents(items);
+  const countedWishes = counted(wishes);
+  const priced = pricedUpfront(wishes);
+  const missing = countedWishes.length - priced.length;
+  const total = upfrontCashCents(priced.map((w) => w.item));
   const aside = pricelessAside(wishes);
-  const keep = recurringBreakdown(items);
+  const keep = recurringBreakdown(countedWishes.map((w) => w.item));
+  const hasCost = missing === 0 || priced.length > 0 || keep.perYear > 0;
   // Each wish needs the income its kind of purchase takes comfortably, its running costs included (lib/comfort.ts).
   const need = useMemo(() => needOf(wishes.map(wishEntry)), [wishes]);
   const comfortable = comfortableIncome(need);
@@ -96,8 +99,9 @@ export function MoneyPage() {
     <ScrollView style={{ scrollbarWidth: "none" } as object} contentContainerStyle={{ paddingTop: top + layout.stack.base, paddingBottom: insets.bottom + space[40], paddingHorizontal: gutter, gap: layout.stack.section, width: "100%", maxWidth: layout.list + 2 * gutter, alignSelf: "center" }}>
       <View style={{ alignItems: "center", gap: 8, paddingTop: layout.stack.base }}>
         <Eyebrow>Money</Eyebrow>
-        <Money cents={total} size="hero" style={{ alignSelf: "center" }} />
-        <Text style={[type.callout, { color: p.ink2, textAlign: "center" }]}>{`Everything on your list, ${wishes.length} ${wishes.length === 1 ? "wish" : "wishes"}`}</Text>
+        {missing === 0 || priced.length > 0 ? <Money cents={total} size="hero" style={{ alignSelf: "center" }} /> : null}
+        <Text style={[type.callout, { color: p.ink2, textAlign: "center" }]}>{missing > 0 ? "Upfront" : `Everything on your list, ${wishes.length} ${wishes.length === 1 ? "wish" : "wishes"}`}</Text>
+        {missing > 0 ? <Text style={[type.footnote, { color: p.ink3 }]}>{`${NO_PRICE_YET} · ${missing} ${missing === 1 ? "wish" : "wishes"}`}</Text> : null}
         {aside ? <Text style={[type.footnote, { color: p.ink3, textAlign: "center" }]}>{aside}</Text> : null}
       </View>
 
@@ -132,9 +136,9 @@ export function MoneyPage() {
         )}
       </Section>
 
-      <Section title="What it would take">
+      {hasCost ? <Section title="What it would take">
         <Text style={[type.callout, { color: p.ink2 }]}>
-          {"You could comfortably have everything here on "}
+          {missing > 0 ? "Comfortable on " : "You could comfortably have everything here on "}
           <Text style={{ color: p.accentText }}>{money.format(comfortable)}</Text>
           {" a year. Slide to see how other incomes feel."}
         </Text>
@@ -147,7 +151,7 @@ export function MoneyPage() {
             setIncome(c);
           }}
         />
-      </Section>
+      </Section> : null}
 
       <Section title="By how much you want it">
         {tiers.map((tr) => (
@@ -163,7 +167,7 @@ export function MoneyPage() {
         ))}
       </Section>
 
-      <Section title="The biggest">
+      {top5.length > 0 ? <Section title="The biggest">
         {top5.map(({ wish, share }) => (
           <Pressable key={wish.id} accessibilityRole="button" accessibilityLabel={`${wish.name}, ${money.format(wish.item.upfrontCents)}, ${Math.round(share * 100)} percent of the list`} onPress={() => router.push(`/wishes/${wish.id}`)} style={{ gap: 8 }}>
             <View style={{ flexDirection: "row", alignItems: "baseline", gap: space[8] }}>
@@ -176,7 +180,7 @@ export function MoneyPage() {
             <Share of={share} />
           </Pressable>
         ))}
-      </Section>
+      </Section> : null}
     </ScrollView>
   );
 }

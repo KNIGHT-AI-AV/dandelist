@@ -31,6 +31,15 @@ describe("the money page", () => {
     expect(biggest(list)[0]!.share).toBeCloseTo(0.84, 9);
   });
 
+  it("keeps unknown upfront prices out of dollar totals and ranks without dropping known running costs", () => {
+    const unknown: Wish = { ...wish("d", "Unpriced wish", "must", 1234, [{ amountCents: 200, period: "month" }]), details: { noPriceYet: true } };
+    const free = wish("e", "Free wish", "must", 0);
+    const mixed = [list[0]!, unknown, free];
+    expect(tierTotals(mixed)[0]).toMatchObject({ count: 3, cents: 15_000_000, share: 1 });
+    expect(biggest(mixed).map((row) => row.wish.id)).toEqual(["a", "e"]);
+    expect(keepLines(mixed)).toContainEqual({ text: "Unpriced wish", perYear: 2400 });
+  });
+
   it("lists running costs a year at a time, dearest first", () => {
     expect(keepLines(list)).toEqual([
       { text: "Villa in Mallorca", perYear: 2_600_000 },

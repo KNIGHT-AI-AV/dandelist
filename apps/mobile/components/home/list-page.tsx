@@ -28,7 +28,7 @@ import { ListSkeleton } from "../list/skeleton";
 import { TodayCards } from "../list/today-cards";
 import { TierControl } from "../list/tier-control";
 import { WishFace } from "../list/wish-card";
-import { Backdrop, Chip, Eyebrow, Glass, Hairline, Money, PrimaryButton, Shade } from "../lux";
+import { Backdrop, Chip, Eyebrow, Glass, Hairline, Money, PrimaryButton, QuietButton, Shade } from "../lux";
 import { useHome } from "./bridge";
 import { geometry, revealAt, tailRoom } from "./card-metrics";
 import { useTopRoom } from "./chrome";
@@ -233,6 +233,10 @@ export function ListPage() {
     clearShown();
   }, [shown, clearShown, cards, status, g, listTop, focus, reduced]);
 
+  const manualEntry = auth.status === "signedIn" && status === "ready" ? (
+    <QuietButton label="Enter it yourself" onPress={() => router.push("/wishes/manual")} style={{ alignSelf: "flex-start" }} />
+  ) : null;
+
   return (
     <View style={{ flex: 1 }}>
       <Animated.ScrollView
@@ -262,6 +266,7 @@ export function ListPage() {
           <Rise delay={delayFor(1)}>
             <DandyArea onOpen={() => pager.go("chat")} />
           </Rise>
+          {visible.length > 0 ? manualEntry : null}
           {/* Today's pick, and the ask about notifications, at the head of the list. */}
           <TodayCards />
           <TrialBanner/>
@@ -292,6 +297,7 @@ export function ListPage() {
                 <Eyebrow color={p.ink}>Your first wish</Eyebrow>
                 <Text style={[t.title1, { color: p.ink }]}>What do you want?</Text>
                 <Text style={[type.callout, { color: p.ink2 }]}>Type a wish below to explore what it might cost.</Text>
+                {visible.length === 0 ? manualEntry : null}
               </View>
             </Presence>
             <Presence show={late && loading} appear={0} collapse={false} rise={false}>

@@ -27,6 +27,8 @@ export interface Wish {
 }
 
 export interface WishDetails {
+  manualEntry?: true;
+  noPriceYet?: true;
   agent?: {
     runId: string;
     seller: string;
@@ -57,6 +59,13 @@ export interface WishDetails {
   comfort?: { category: Category; financing: Financing; share: number; why: string; tier: WishTier; at: string };
 }
 
+export const NO_PRICE_YET = "No price yet";
+
+export function canEditManualWish(wish: Wish): boolean {
+  const { manualEntry, agent, worth, noPriceYet } = wish.details;
+  return manualEntry === true && !("sellerLink" in wish.details) && !agent?.runId && !worth && !noPriceYet;
+}
+
 export interface NewWish {
   name: string;
   kind: WishKind;
@@ -67,6 +76,7 @@ export interface NewWish {
   /** Itemised running costs; when given, these replace recurringCents. */
   recurring?: { amountCents: number; period: Period; label?: string }[];
   details?: WishDetails;
+  note?: string;
 }
 
 interface WishStore {
@@ -78,6 +88,7 @@ interface WishStore {
   remove(id: string): Promise<void>;
   /** Moves a wish to another tier. Shows at once; goes back if the server says no. */
   setTier(id: string, tier: WishTier): Promise<void>;
+  editManual(wish: Wish, name: string, upfrontCents: number): Promise<void>;
   /** Puts these wishes first, in this order, the rest after them as they were. Shows at once; goes back if the server says no. */
   reorder(ids: string[]): Promise<void>;
   /**
@@ -190,6 +201,7 @@ export function WishProvider({ children }: { children: ReactNode }) {
             upfrontCents: w.upfrontCents,
             recurring: w.recurring ?? (w.recurringCents > 0 ? [{ amountCents: w.recurringCents, period: w.period }] : []),
             ...(w.details ? { details: w.details } : {}),
+            ...(w.note ? { note: w.note } : {}),
           }),
         }).catch(() => null);
         if (!res?.ok) throw await failure(res, "Couldn't save the wish.");
@@ -251,6 +263,24 @@ export function WishProvider({ children }: { children: ReactNode }) {
         if (!res?.ok) throw await failure(res, "Couldn't save your note.");
         const saved = fromServer(((await res.json()) as { wish: ServerWish }).wish).note;
         setWishes((ws) => ws.map((x) => (x.id === id ? { ...x, note: saved } : x)));
+      },
+      async editManual(wish, name, upfrontCents) {
+        const nextName = name.trim();
+        const changedName = nextName !== wish.name;
+        const changedPrice = upfrontCents !== wish.item.upfrontCents;
+        if (!changedName && !changedPrice) return;
+        const res = await api(`/wishes/${wish.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            manualEdit: { name: wish.name, upfrontCents: wish.item.upfrontCents },
+            ...(changedName ? { name: nextName } : {}),
+            ...(changedPrice ? { upfrontCents } : {}),
+          }),
+        }).catch(() => null);
+        if (!res?.ok) throw await failure(res, "Couldn't save the wish.");
+        const saved = fromServer(((await res.json()) as { wish: ServerWish }).wish);
+        setWishes((ws) => ws.map((x) => x.id === wish.id ? { ...x, name: saved.name, item: { ...x.item, upfrontCents: saved.item.upfrontCents } } : x));
       },
     }),
     [wishes, status, error, reload, api, setWishes, scope],

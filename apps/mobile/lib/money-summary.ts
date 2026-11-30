@@ -11,6 +11,8 @@ import { counted } from "./worth";
 const PER_YEAR: Record<Period, number> = { week: 52, month: 12, year: 1 };
 const TIERS: WishTier[] = ["must", "nice", "dream"];
 
+export const pricedUpfront = (wishes: readonly Wish[]): Wish[] => counted(wishes).filter((wish) => !wish.details.noPriceYet);
+
 export interface TierTotal {
   tier: WishTier;
   count: number;
@@ -20,10 +22,10 @@ export interface TierTotal {
 }
 
 export function tierTotals(wishes: readonly Wish[]): TierTotal[] {
-  const all = upfrontCashCents(counted(wishes).map((w) => w.item)) || 1;
+  const all = upfrontCashCents(pricedUpfront(wishes).map((w) => w.item)) || 1;
   return TIERS.map((tier) => {
     const mine = wishes.filter((w) => w.tier === tier);
-    const cents = upfrontCashCents(counted(mine).map((w) => w.item));
+    const cents = upfrontCashCents(pricedUpfront(mine).map((w) => w.item));
     return { tier, count: mine.length, cents, share: cents / all };
   });
 }
@@ -35,8 +37,9 @@ export interface Biggest {
 
 /** The `n` dearest wishes and their share of the total; a priceless one is beyond ranking. */
 export function biggest(wishes: readonly Wish[], n = 5): Biggest[] {
-  const all = upfrontCashCents(counted(wishes).map((w) => w.item)) || 1;
-  return counted(wishes)
+  const priced = pricedUpfront(wishes);
+  const all = upfrontCashCents(priced.map((w) => w.item)) || 1;
+  return priced
     .sort((a, b) => b.item.upfrontCents - a.item.upfrontCents)
     .slice(0, n)
     .map((wish) => ({ wish, share: wish.item.upfrontCents / all }));

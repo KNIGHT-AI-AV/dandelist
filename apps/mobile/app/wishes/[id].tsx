@@ -22,7 +22,7 @@ import { realPhotos, showsGallery, trimBottom } from "../../lib/gallery";
 import { selectMediaHero } from "../../lib/media-hero";
 import { FLICK, ease, native, spring, step, useReducedMotion } from "../../lib/motion";
 import { layout, radius, type, usePalette, useType } from "../../lib/theme";
-import { useWishes, type Wish } from "../../lib/wishes";
+import { canEditManualWish, useWishes, type Wish } from "../../lib/wishes";
 import { KIND_LABEL, TIER_LABEL, agentLine } from "../../lib/words";
 import { worthOf } from "../../lib/worth";
 import { cardRect } from "../../lib/zoom";
@@ -302,8 +302,11 @@ export default function WishDetail() {
           {/* Price: the statement, then the agent's take. */}
           <Animated.View style={[{ gap: layout.stack.base }, enter(1)]}>
             <Swap id={priceKey}>
-              <Statement item={w.item} priceless={worth === "priceless"} monthlyHint={w.item.recurring.map((rr) => rr.label).filter(Boolean).join(", ")} timeline />
+              <Statement item={w.item} priceless={worth === "priceless"} monthlyHint={w.item.recurring.map((rr) => rr.label).filter(Boolean).join(", ")} timeline noPriceYet={w.details.noPriceYet} />
             </Swap>
+            {canEditManualWish(w) ? (
+              <QuietButton label="Edit wish" onPress={() => router.push({ pathname: "/wishes/manual", params: { edit: w.id } })} style={{ alignSelf: "flex-start" }} />
+            ) : null}
             {a?.explanation ? <Take>{a.explanation}</Take> : worth === "priceless" && w.details.line ? <Take>{w.details.line}</Take> : null}
           </Animated.View>
 
