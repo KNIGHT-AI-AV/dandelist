@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { currentSignIn } from "../auth";
 import type { Plan } from "../membership/checkout";
 import type { Membership, MembershipSnapshot } from "../membership/state";
@@ -13,6 +13,11 @@ export type StorePlatform = "ios" | "android";
 export const isStorePlatform = (platform: unknown): platform is StorePlatform => platform === "ios" || platform === "android";
 export const retailEnabled = () => isStorePlatform(Platform.OS) && process.env.EXPO_PUBLIC_NATIVE_MEMBERSHIP === "1" && process.env.EXPO_PUBLIC_BILLING_SANDBOX !== "1" && copy.status === "CLEANED";
 const productIds = { monthly: STORE_PRODUCTS.monthly, yearly: STORE_PRODUCTS.annual } as const;
+const RECOVERY_COOLDOWN_MS = 30_000;
+const RECOVERY_ATTEMPTS = 2;
+const needsRecovery = ({ status, value }: MembershipSnapshot, platform: StorePlatform) =>
+  status === "valid" && value?.state === "expired" && value.tier === "free" &&
+  value.billing?.recoveryPlatforms?.includes(platform) === true;
 
 export interface RetailPlan { plan: Plan; price: string; appleTrial: boolean; offerToken?: string }
 async function catalogue(controller: StoreController, platform: StorePlatform, allowTrial: boolean, refresh: boolean): Promise<RetailPlan[]> {
@@ -46,6 +51,7 @@ interface RetailSession {
   used: boolean;
   status: RetailStatus;
   verified?: { access: boolean };
+  recovery: { foreground: boolean; cycle: number; attempts: number; checked: boolean; lastAt: number; timer?: ReturnType<typeof setTimeout> };
 }
 type RetailStatus = StoreState["status"] | "ready" | "unavailable" | "loading";
 interface RetailSnapshot { session: RetailSession; plans: RetailPlan[]; busy: boolean; status: RetailStatus }
@@ -66,6 +72,7 @@ export function useNativeMembership(options: RetailOptions): NativeMembership | 
   const { owner, session, salesOpen } = options;
   const platform = Platform.OS;
   const enabled = retailEnabled() && !!owner && isStorePlatform(platform) && options.membership.read().status !== "off";
+  const shouldRecover = isStorePlatform(platform) && needsRecovery(options.membership.read(), platform);
   const latest = useRef(options); latest.current = options;
   const connection = useRef<RetailSession | null>(null);
   const closing = useRef<Promise<void>>(Promise.resolve());
@@ -78,10 +85,25 @@ export function useNativeMembership(options: RetailOptions): NativeMembership | 
   };
   useEffect(() => {
     if (!enabled || !owner || !isStorePlatform(platform)) return;
-    const s: RetailSession = { owner, session, platform, working: false, used: false, status: "ready" };
+    const s: RetailSession = { owner, session, platform, working: false, used: false, status: "ready",
+      recovery: { foreground: AppState.currentState !== "background", cycle: 0, attempts: 0, checked: false, lastAt: -Infinity } };
     connection.current = s;
     setSnapshot({ session: s, plans: [], busy: false, status: "ready" });
+    const foreground = AppState.addEventListener("change", state => {
+      if (state === "background" && s.recovery.foreground) {
+        s.recovery.foreground = false;
+        s.recovery.cycle++;
+        clearRecoveryTimer(s);
+      } else if (state === "active" && !s.recovery.foreground) {
+        s.recovery.foreground = true;
+        s.recovery.attempts = 0;
+        s.recovery.checked = false;
+        recover(s);
+      }
+    });
     return () => {
+      foreground.remove();
+      clearRecoveryTimer(s);
       connection.current = null;
       closing.current = closing.current.then(() => s.controller?.close()).catch(() => undefined);
     };
@@ -115,6 +137,45 @@ export function useNativeMembership(options: RetailOptions): NativeMembership | 
     });
     return s.controller;
   };
+  const clearRecoveryTimer = (s: RetailSession) => {
+    clearTimeout(s.recovery.timer);
+    s.recovery.timer = undefined;
+  };
+  const recover = (s: RetailSession) => {
+    const state = s.recovery;
+    if (!current(s) || !state.foreground || s.working || state.checked ||
+      ["pending", "verifying"].includes(s.status) || state.attempts >= RECOVERY_ATTEMPTS ||
+      !needsRecovery(latest.current.membership.read(), s.platform)) return;
+    const wait = state.lastAt + RECOVERY_COOLDOWN_MS - Date.now();
+    if (wait > 0) {
+      state.timer ??= setTimeout(() => { state.timer = undefined; recover(s); }, wait);
+      return;
+    }
+    const cycle = state.cycle;
+    const mayContinue = () => current(s) && state.foreground && state.cycle === cycle;
+    state.attempts++;
+    state.lastAt = Date.now();
+    s.working = true;
+    publish(s, { busy: true });
+    void (async () => {
+      try {
+        const controller = await getController(s);
+        if (!mayContinue()) return;
+        const verified = await controller.recover(mayContinue);
+        if (!mayContinue()) return;
+        // Authoritative membership still comes from the account API. An active receipt followed by
+        // a failed refresh must never unblock checkout for a potentially paying member.
+        const fresh = verified ? await refresh(s) : null;
+        if (mayContinue()) state.checked = !verified || (!!fresh && fresh.tier !== "free");
+      } catch { /* The member keeps the ordinary account view, and gets at most one delayed retry. */ }
+      finally {
+        if (current(s) && s.verified) await refreshVerified(s);
+        s.working = false;
+        publish(s, { busy: false });
+        recover(s);
+      }
+    })();
+  };
   const run = async (operation: (s: RetailSession) => Promise<void>, error: RetailStatus = "unavailable") => {
     const s = connection.current;
     if (!s || !current(s) || s.working || !latest.current.canAct()) return;
@@ -145,6 +206,10 @@ export function useNativeMembership(options: RetailOptions): NativeMembership | 
   useEffect(() => {
     if (enabled && salesOpen) void load();
   }, [enabled, salesOpen, owner, session, platform]);
+  useEffect(() => {
+    const s = connection.current;
+    if (enabled && shouldRecover && s) recover(s);
+  }, [enabled, shouldRecover, owner, session, platform, snapshot?.busy, snapshot?.status]);
 
   if (!enabled || !isStorePlatform(platform)) return undefined;
   const s = connection.current;
@@ -152,7 +217,7 @@ export function useNativeMembership(options: RetailOptions): NativeMembership | 
   const canDispatch = (s: RetailSession, trial: boolean) => {
     const read = latest.current.membership.read();
     return current(s) && latest.current.salesOpen && latest.current.canAct() && read.status === "valid" &&
-      !!read.value && canSell(read.value) && (!trial || read.value.trialEligible);
+      !!read.value && canSell(read.value) && (!needsRecovery(read, s.platform) || s.recovery.checked) && (!trial || read.value.trialEligible);
   };
   return {
     platform, plans: view?.plans ?? [], busy: view?.busy ?? false, status: view?.status ?? "ready", load,

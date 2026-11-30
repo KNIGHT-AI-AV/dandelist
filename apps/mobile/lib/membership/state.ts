@@ -13,7 +13,7 @@ export interface Membership {
   allowances:Record<Kind,{used:number;left:number|null;cap:number|null;resetAt:string}>;
   surfaces:SurfaceId[];
   available?:boolean;
-  billing?:{platform:"web"|"ios"|"android"|null;plan:"monthly"|"yearly"|null;expiresAt:string|null;trialEndsAt:string|null;cancelAtPeriodEnd:boolean};
+  billing?:{platform:"web"|"ios"|"android"|null;plan:"monthly"|"yearly"|null;expiresAt:string|null;trialEndsAt:string|null;cancelAtPeriodEnd:boolean;recoveryPlatforms?:("ios"|"android")[]};
 }
 export type MembershipStatus="off"|"unknown"|"pending"|"valid"|"error";
 export interface MembershipSnapshot { value:Membership|null; checkedAt:number; status:MembershipStatus; revalidating:boolean }
@@ -37,6 +37,8 @@ function parse(value:unknown):Membership|null {
   if(v.available!==undefined && typeof v.available!=="boolean")return null;
   if(v.billing && (![null,"web","ios","android"].includes(v.billing.platform) || ![null,"monthly","yearly"].includes(v.billing.plan) ||
     ![v.billing.expiresAt,v.billing.trialEndsAt].every(d=>d===null||(typeof d==="string"&&Number.isFinite(Date.parse(d)))) || typeof v.billing.cancelAtPeriodEnd!=="boolean"))return null;
+  const recovery=v.billing?.recoveryPlatforms;
+  if(recovery!==undefined && (!Array.isArray(recovery)||recovery.length>2||!recovery.every(p=>p==="ios"||p==="android")))return null;
   if((v.tier==="trial"&&v.state!=="trialing") || (v.tier==="member"&&!["active","grace"].includes(v.state)) || (v.tier==="free"&&!["none","expired","revoked"].includes(v.state)))return null;
   return v;
 }

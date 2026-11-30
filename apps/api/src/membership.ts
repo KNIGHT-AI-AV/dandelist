@@ -63,8 +63,15 @@ export function membershipRoutes(deps:MembershipDeps){
     const allowance=await membershipService(deps).allowance(c.get("userId"));
     const snapshot=await scheduleSnapshot(deps.db,c.get("userId"),allowance);
     const available=deps.available?.()===true, e=snapshot.entitlement;
+    // An expired entitlement can still have a renewed subscription on the customer's store.
+    // Only previously verified native member history can invite the device to check.
+    const recoveryPlatforms=allowance.tier==="free"&&allowance.state==="expired"
+      ? (["ios","android"] as const).filter(platform=>snapshot.purchases.some(p=>p.platform===platform&&p.state!=="revoked"&&
+        (p.upsell_paid||p.state==="active"||p.state==="grace")))
+      : [];
     return c.json({...allowance,available,billing:{platform:e.platform,plan:e.product===PRODUCTS.monthly?"monthly":e.product===PRODUCTS.annual?"yearly":null,
-      expiresAt:e.expires_at?new Date(e.expires_at).toISOString():null,trialEndsAt:e.trial_ends_at?new Date(e.trial_ends_at).toISOString():null,cancelAtPeriodEnd:e.cancel_at_period_end},
+      expiresAt:e.expires_at?new Date(e.expires_at).toISOString():null,trialEndsAt:e.trial_ends_at?new Date(e.trial_ends_at).toISOString():null,
+      cancelAtPeriodEnd:e.cancel_at_period_end,...(recoveryPlatforms.length?{recoveryPlatforms}:{})},
       surfaces:eligibleSurfaces(snapshot,deps.now().getTime(),available)});
   });
   const eventBody=z.union([

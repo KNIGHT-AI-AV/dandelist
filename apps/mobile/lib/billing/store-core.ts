@@ -38,6 +38,7 @@ export interface StoreBridge {
   eligibleForTrial(productId: string): Promise<boolean>;
   buy(productId: string, userId: string, accountHash: string, offerToken?: string): Promise<void>;
   restore(): Promise<StorePurchase[]>;
+  currentPurchases(): Promise<StorePurchase[]>;
   finish(purchase: StorePurchase): Promise<void>;
   close(): Promise<void>;
 }
@@ -60,11 +61,13 @@ export class StoreController {
   private bridge?: StoreBridge;
   private preparation?: Promise<void>;
   private shutdown?: Promise<void>;
-  private catalogue: StoreProduct[] = [];
+  private catalogue?: StoreProduct[];
+  private catalogueRead?: Promise<StoreProduct[]>;
   private closed = false;
   private buying: string | null = null;
-  private pending = new Map<string, Promise<void>>();
+  private pending = new Map<string, Promise<BillingAccess>>();
   private completed = new Set<string>();
+  private recovery?: Promise<boolean>;
   constructor(private options: StoreControllerOptions) {}
   private guard() {
     if (!this.options.enabled || this.closed || !uuid.test(this.options.userId) || !this.options.isCurrent()) {
@@ -91,21 +94,20 @@ export class StoreController {
       this.publish({ status: cancelled ? "cancelled" : "retry" });
     });
     this.guard();
-    this.catalogue = (await bridge.products()).filter(p => products.has(p.id));
-    this.guard();
   }
   async list(refresh = false): Promise<StoreProduct[]> {
     await this.prepare();
-    if (refresh) {
-      const found = await this.bridge!.products();
-      this.guard();
-      this.catalogue = found.filter(p => products.has(p.id));
+    if (refresh || !this.catalogue) {
+      this.catalogueRead ??= this.bridge!.products().then(found => {
+        this.guard();
+        return this.catalogue = found.filter(p => products.has(p.id));
+      }).finally(() => { this.catalogueRead = undefined; });
+      await this.catalogueRead;
     }
-    return this.catalogue.map(p => ({ ...p, offers: p.offers.map(o => ({ ...o })) }));
+    return this.catalogue!.map(p => ({ ...p, offers: p.offers.map(o => ({ ...o })) }));
   }
   async eligibleForTrial(productId: string): Promise<boolean> {
-    await this.prepare();
-    if (this.options.platform !== "ios" || !this.catalogue.some(p => p.id === productId && p.trialDays === 14)) return false;
+    if (this.options.platform !== "ios" || !(await this.list()).some(p => p.id === productId && p.trialDays === 14)) return false;
     const eligible = await this.bridge!.eligibleForTrial(productId);
     this.guard();
     return eligible;
@@ -113,11 +115,10 @@ export class StoreController {
   async buy(productId: string, mode: "trial" | "subscribe", offerToken?: string, canDispatch = () => true): Promise<void> {
     this.guard();
     // Set before any await so two rapid taps cannot dispatch two store sheets.
-    if (this.buying) throw new Error("A store request is already in progress");
+    if (this.buying || this.recovery) throw new Error("A store request is already in progress");
     this.buying = productId;
     try {
-      await this.prepare();
-      const product = this.catalogue.find(p => p.id === productId);
+      const product = (await this.list()).find(p => p.id === productId);
       if (!product) throw new Error("Product unavailable");
       if (mode === "trial") {
         if (!await this.eligibleForTrial(productId)) {
@@ -140,7 +141,7 @@ export class StoreController {
       }
     } catch (error) { this.buying = null; throw error; }
   }
-  private async process(purchase: StorePurchase, restoring = false): Promise<void> {
+  private async process(purchase: StorePurchase, mode: "event" | "restore" | "recovery" = "event"): Promise<BillingAccess | undefined> {
     this.guard();
     if (purchase.platform !== this.options.platform || !products.has(purchase.productId)) throw new Error("Unexpected store purchase");
     if (purchase.state === "pending") {
@@ -150,39 +151,72 @@ export class StoreController {
     }
     if (purchase.state !== "purchased" || !purchase.id || !purchase.token) throw new Error("Store purchase is incomplete");
     const key = `${purchase.platform}:${purchase.id}`;
-    if (this.completed.has(key) && !restoring) return;
+    if (this.completed.has(key) && mode === "event") return;
     const running = this.pending.get(key);
     if (running) return running;
-    const promise = this.verifyAndFinish(purchase, key).finally(() => this.pending.delete(key));
+    const promise = this.verifyAndFinish(purchase, key, mode === "recovery").finally(() => this.pending.delete(key));
     this.pending.set(key, promise);
     return promise;
   }
-  private async verifyAndFinish(purchase: StorePurchase, key: string) {
-    this.publish({ status: "verifying" });
+  private async verifyAndFinish(purchase: StorePurchase, key: string, silent: boolean) {
+    if (!silent) this.publish({ status: "verifying" });
     const result = await this.options.verify({ platform: purchase.platform, productId: purchase.productId, token: purchase.token });
     this.guard();
     if (result.verified !== true || result.userId !== this.options.userId) throw new Error("Purchase was not verified for this account");
     // The service has persisted its decision before the store transaction is acknowledged.
-    if (!this.completed.has(key)) await this.bridge!.finish(purchase);
+    if (!this.completed.has(key)) {
+      try { await this.bridge!.finish(purchase); }
+      catch (error) {
+        if (!silent) throw error;
+        this.guard();
+        return result.access;
+      }
+    }
     this.guard();
     this.completed.add(key);
     if (this.buying === purchase.productId) this.buying = null;
-    this.publish({ status: "complete", access: result.access });
+    if (!silent) this.publish({ status: "complete", access: result.access });
+    return result.access;
   }
   async restore(): Promise<void> {
     await this.prepare();
     const purchases = await this.bridge!.restore();
     this.guard();
     // Each purchase must independently pass account-bound server verification.
-    const results = await Promise.allSettled(purchases.map(purchase => this.process(purchase, true)));
+    const results = await Promise.allSettled(purchases.map(purchase => this.process(purchase, "restore")));
     if (results.some(r => r.status === "rejected")) { this.publish({ status: "retry" }); throw new Error("Some store purchases could not be verified"); }
     if (!purchases.length && !this.buying) this.publish({ status: "idle" });
     else if (this.buying) this.publish({ status: "pending" });
   }
+  /** A current-entitlements query never opens checkout or forces an Apple account sync. */
+  recover(mayContinue: () => boolean): Promise<boolean> {
+    this.recovery ??= this.readCurrentPurchases(mayContinue).finally(() => { this.recovery = undefined; });
+    return this.recovery;
+  }
+  private async readCurrentPurchases(mayContinue: () => boolean): Promise<boolean> {
+    await this.prepare();
+    if (!mayContinue() || this.buying || this.pending.size) throw new Error("Store verification is busy");
+    const purchases = await this.bridge!.currentPurchases();
+    this.guard();
+    const eligible = purchases.filter(p => p.platform === this.options.platform && products.has(p.productId));
+    if (eligible.some(p => p.state !== "purchased" || !p.id || !p.token)) throw new Error("Incomplete current store purchase");
+    const distinct = new Map(eligible.map(p => [p.id, p]));
+    // There are two subscription SKUs. Deduplicate SDK results and bound verifier calls even for a malformed response.
+    if (distinct.size > products.size) throw new Error("Unexpected current store purchases");
+    let failure = false;
+    for (const purchase of distinct.values()) {
+      if (!mayContinue()) throw new Error("Store recovery is no longer current");
+      try {
+        if ((await this.process(purchase, "recovery"))?.hasPremiumEntitlement) return true;
+      } catch { failure = true; }
+    }
+    if (failure || !mayContinue()) throw new Error("Store recovery could not be verified");
+    return false;
+  }
   close() {
     if (this.shutdown) return this.shutdown;
     this.closed = true;
-    this.catalogue = [];
+    this.catalogue = undefined;
     this.completed.clear();
     this.shutdown = (async () => {
       await this.preparation?.catch(() => undefined);

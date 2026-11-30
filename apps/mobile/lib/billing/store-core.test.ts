@@ -17,6 +17,7 @@ function fixture(patch: Partial<StoreControllerOptions> = {}) {
     eligibleForTrial: vi.fn(async () => true),
     buy: vi.fn(async () => { order.push("buy"); }),
     restore: vi.fn(async () => [purchase()]),
+    currentPurchases: vi.fn(async () => [purchase()]),
     finish: vi.fn(async () => { order.push("finish"); }),
     close: vi.fn(async () => {}),
   };
@@ -97,6 +98,34 @@ describe("account-bound store lifecycle", () => {
     await f.controller.restore();
     expect(f.verify).toHaveBeenCalledTimes(2); expect(f.bridge.finish).toHaveBeenCalledTimes(1);
     expect(f.events.at(-1)).toEqual({ status: "complete", access: paidThrough });
+  });
+  it.each(["ios", "android"] as const)("reads current %s purchases silently, ignoring unrelated receipts and deduplicating a scan", async platform => {
+    const f = fixture({ platform });
+    vi.mocked(f.bridge.currentPurchases).mockResolvedValue([purchase({ platform, productId: "another.product" }), purchase({ platform }), purchase({ platform })]);
+    expect(await Promise.all([f.controller.recover(() => true), f.controller.recover(() => true)])).toEqual([true, true]);
+    expect(f.bridge.currentPurchases).toHaveBeenCalledTimes(1);
+    expect(f.verify).toHaveBeenCalledTimes(1);
+    expect(f.bridge.restore).not.toHaveBeenCalled();
+    expect(f.bridge.products).not.toHaveBeenCalled();
+    expect(f.bridge.buy).not.toHaveBeenCalled();
+    expect(f.events).toEqual([]);
+  });
+  it("keeps checkout closed during recovery and treats an incomplete own subscription as unresolved", async () => {
+    const f = fixture();
+    vi.mocked(f.bridge.currentPurchases).mockResolvedValueOnce([purchase({ state: "pending", token: null })]);
+    const recovery = f.controller.recover(() => true);
+    await expect(f.controller.buy(STORE_PRODUCTS.monthly, "subscribe")).rejects.toThrow("in progress");
+    await expect(recovery).rejects.toThrow("Incomplete current");
+    expect(f.verify).not.toHaveBeenCalled();
+    expect(f.bridge.buy).not.toHaveBeenCalled();
+  });
+  it("re-verifies the same Play receipt on a later recovery without acknowledging twice", async () => {
+    const f = fixture({ platform: "android" });
+    vi.mocked(f.bridge.currentPurchases).mockResolvedValue([purchase({ platform: "android" })]);
+    await f.controller.recover(() => true);
+    await f.controller.recover(() => true);
+    expect(f.verify).toHaveBeenCalledTimes(2);
+    expect(f.bridge.finish).toHaveBeenCalledTimes(1);
   });
 });
 

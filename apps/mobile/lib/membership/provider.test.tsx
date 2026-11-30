@@ -8,12 +8,16 @@ import { STORE_PRODUCTS } from "../billing/store-core";
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 const h=vi.hoisted(()=>({owner:"a" as string|null,session:1,consent:"accepted",route:"/wishes/new",platform:"web",status:200,api:vi.fn(),link:vi.fn(),replace:vi.fn(),help:false,eventWait:null as Promise<Response>|null,billing:"trial",value:null as Membership|null,tasks:[] as object[],appState:null as ((s:string)=>void)|null,probe:null as SurfaceId|null,notBefore:0,identity:"",consume:false,eventStatus:204}));
 const sdk=vi.hoisted(()=>({initConnection:vi.fn(),endConnection:vi.fn(),fetchProducts:vi.fn(),isEligibleForIntroOfferIOS:vi.fn(),requestPurchase:vi.fn(),finishTransaction:vi.fn(),getAvailablePurchases:vi.fn(),syncIOS:vi.fn(),showManageSubscriptionsIOS:vi.fn(),purchase:null as ((value:unknown)=>void)|null,error:null as ((value:unknown)=>void)|null}));
+const appStateListeners=vi.hoisted(()=>new Set<(s:string)=>void>());
 vi.mock("expo-crypto",()=>({CryptoDigestAlgorithm:{SHA256:"SHA-256"},digestStringAsync:async()=>"a".repeat(64)}));
 vi.mock("expo-iap",()=>({...sdk,ErrorCode:{UserCancelled:"user-cancelled"},
   purchaseUpdatedListener:(fn:typeof sdk.purchase)=>{sdk.purchase=fn;return {remove:()=>{sdk.purchase=null;}};},
   purchaseErrorListener:(fn:typeof sdk.error)=>{sdk.error=fn;return {remove:()=>{sdk.error=null;}};},
 }));
-vi.mock("react-native",()=>({Platform:{get OS(){return h.platform;}},Linking:{openURL:(url:string)=>h.link(url)},AppState:{addEventListener:(_n:string,fn:(s:string)=>void)=>{h.appState=fn;return {remove(){}};}}}));
+vi.mock("react-native",()=>({Platform:{get OS(){return h.platform;}},Linking:{openURL:(url:string)=>h.link(url)},AppState:{addEventListener:(_n:string,fn:(s:string)=>void)=>{
+  appStateListeners.add(fn);h.appState=s=>appStateListeners.forEach(listener=>listener(s));
+  return {remove:()=>appStateListeners.delete(fn)};
+}}}));
 vi.mock("expo-router",()=>({usePathname:()=>h.route,useFocusEffect:(fn:()=>void)=>useEffect(fn,[fn]),router:{replace:(url:unknown)=>h.replace(url)}}));
 vi.mock("../auth",()=>({currentSignIn:()=>h.session,bindToSignIn:(api:unknown)=>api,useAuth:()=>({status:h.owner?"signedIn":"signedOut",user:h.owner?{id:h.owner}:null,api:h.api})}));
 vi.mock("../account-consent",()=>({useAccountConsent:()=>({state:h.consent})}));
@@ -368,4 +372,83 @@ it.each(["route","session"])("R3-4 a waiting open cannot follow a changed %s",as
   await act(async()=>{void ui.refresh();});await act(async()=>{opened=ui.open("S6",undefined,"pick");});
   if(change==="route")h.route="/wishes";else h.session++;
   await mount();await act(async()=>{resolve(Response.json(h.value));});expect(await opened).toBe(false);expect(sheets()).toHaveLength(0);
+});
+
+const expiredNative=(platform:"ios"|"android"):Membership=>({
+  ...base(),state:"expired",trialEligible:false,surfaces:[],
+  billing:{...base().billing!,platform,plan:"yearly",expiresAt:"2026-11-27T00:00:00Z",recoveryPlatforms:[platform]},
+});
+
+it.each(["ios","android"] as const)("silently recovers a missed %s renewal on cold start and rereads paid access",async platform=>{
+  retailFixture(platform);
+  h.value=expiredNative(platform);
+  sdk.getAvailablePurchases.mockResolvedValue([receipt({storeId:platform==="ios"?"apple":"play"})]);
+  await mount();
+  await act(async()=>vi.waitFor(()=>expect(ui.value).toMatchObject({tier:"member",billing:{expiresAt:retailExpiry}})));
+  expect(sdk.getAvailablePurchases).toHaveBeenCalledTimes(1);
+  expect(sdk.fetchProducts).not.toHaveBeenCalled();
+  expect(sdk.syncIOS).not.toHaveBeenCalled();
+  expect(sdk.requestPurchase).not.toHaveBeenCalled();
+  expect(sheets()).toHaveLength(0);
+});
+
+it("bounds offline failures to one delayed retry, then recovers on a later foreground",async()=>{
+  vi.useFakeTimers();
+  retailFixture("android");
+  h.value=expiredNative("android");
+  sdk.getAvailablePurchases.mockRejectedValueOnce(Error("offline")).mockRejectedValueOnce(Error("offline"));
+  await mount();
+  await act(async()=>vi.waitFor(()=>expect(sdk.getAvailablePurchases).toHaveBeenCalledTimes(1)));
+  await act(async()=>{await vi.advanceTimersByTimeAsync(120_000);});
+  expect(sdk.getAvailablePurchases).toHaveBeenCalledTimes(2);
+  expect(ui.value?.tier).toBe("free");
+  expect(sdk.requestPurchase).not.toHaveBeenCalled();
+  sdk.getAvailablePurchases.mockResolvedValue([receipt({storeId:"play"})]);
+  await act(async()=>h.appState?.("background"));
+  await act(async()=>h.appState?.("active"));
+  await act(async()=>vi.waitFor(()=>expect(ui.value?.tier).toBe("member")));
+  expect(sdk.getAvailablePurchases).toHaveBeenCalledTimes(3);
+});
+
+it("drops an old account's delayed device results before forwarding any receipt",async()=>{
+  retailFixture("ios");
+  h.value=expiredNative("ios");
+  let finishScan!:(items:unknown[])=>void;
+  sdk.getAvailablePurchases.mockImplementationOnce(()=>new Promise<unknown[]>(resolve=>{finishScan=resolve;}));
+  await mount();
+  await act(async()=>vi.waitFor(()=>expect(sdk.getAvailablePurchases).toHaveBeenCalledTimes(1)));
+  h.owner="aaaaaaaa-2222-4333-8444-555555555555";h.session++;h.value=base();
+  await mount();
+  await act(async()=>finishScan([receipt()]));
+  expect(h.api.mock.calls.some(([path])=>path==="/me/billing/apple")).toBe(false);
+  expect(sdk.finishTransaction).not.toHaveBeenCalled();
+  expect(ui.value?.tier).toBe("free");
+});
+
+it("does not query another billing platform or a backend with the verifier disabled",async()=>{
+  retailFixture("ios",false);
+  h.value=expiredNative("android");
+  await mount();
+  expect(h.api.mock.calls.some(([path])=>path==="/me/billing/")).toBe(false);
+  h.value=expiredNative("ios");
+  await act(async()=>{await ui.refresh();});
+  expect(h.api.mock.calls.some(([path])=>path==="/me/billing/")).toBe(true);
+  expect(sdk.initConnection).not.toHaveBeenCalled();
+});
+
+it("does not open a second Play charge until a previously paid account has a definitive device check",async()=>{
+  retailFixture("android");
+  h.value={...expiredNative("android"),surfaces:["S8"]};
+  sdk.getAvailablePurchases.mockRejectedValue(Error("offline"));
+  await mount();
+  await act(async()=>vi.waitFor(()=>expect(sdk.getAvailablePurchases).toHaveBeenCalledTimes(1)));
+  let opened=false;
+  await act(async()=>{opened=await ui.open("S8");});
+  expect(opened).toBe(true);
+  const store=()=>sheets()[0]!.props.nativeStore;
+  await act(async()=>{await store().load();});
+  const plan=store().plans[0];
+  expect(plan).toBeDefined();
+  await act(async()=>{await store().purchase(plan);});
+  expect(sdk.requestPurchase).not.toHaveBeenCalled();
 });

@@ -26,6 +26,14 @@ it("restores from the SDK instead of local flags and excludes suspended Play ite
   h.getAvailablePurchases.mockResolvedValue([raw]); const store = await nativeStore("ios"); await store.connect(vi.fn(), vi.fn()); const list = await store.restore(); expect(h.syncIOS).toHaveBeenCalledTimes(1); expect(list[0]?.token).toBe("fixture-jws");
   expect(h.getAvailablePurchases).toHaveBeenCalledWith({ onlyIncludeActiveItemsIOS: true, alsoPublishToEventListenerIOS: false, includeSuspendedAndroid: false });
 });
+it("reads Apple current entitlements without a sync prompt or purchase", async () => {
+  h.getAvailablePurchases.mockResolvedValue([raw]);
+  const store = await nativeStore("ios");
+  expect(await store.currentPurchases()).toMatchObject([{ token: "fixture-jws" }]);
+  expect(h.getAvailablePurchases).toHaveBeenCalledWith({ onlyIncludeActiveItemsIOS: true, alsoPublishToEventListenerIOS: false, includeSuspendedAndroid: false });
+  expect(h.syncIOS).not.toHaveBeenCalled();
+  expect(h.requestPurchase).not.toHaveBeenCalled();
+});
 it("rejects purchases from a different store and reports cancellation separately", async () => {
   const store = await nativeStore("ios"); const update = vi.fn(); const error = vi.fn(); await store.connect(update, error); h.purchase!({ ...raw, storeId: "horizon" }); expect(update).not.toHaveBeenCalled(); expect(error).toHaveBeenCalledWith(false); h.error!({ code: "user-cancelled" }); expect(error).toHaveBeenCalledWith(true);
 });

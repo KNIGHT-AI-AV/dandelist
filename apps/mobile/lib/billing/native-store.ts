@@ -27,6 +27,8 @@ export async function nativeStore(platform: "ios" | "android"): Promise<StoreBri
     if (purchase.storeId !== (platform === "ios" ? "apple" : "play")) throw new Error("Unsupported purchase store");
     return { id: purchase.id, productId: purchase.productId, platform, state: purchase.purchaseState, token: purchase.purchaseToken ?? null, native: purchase };
   };
+  const currentPurchases = async () =>
+    (await sdk.getAvailablePurchases({ onlyIncludeActiveItemsIOS: true, alsoPublishToEventListenerIOS: false, includeSuspendedAndroid: false })).map(normalize);
   const product = (p: ProductSubscription): StoreProduct => {
     const trial = p.subscriptionOffers?.find(o => o.paymentMode === "free-trial" && o.type === "introductory");
     const period = trial?.period;
@@ -82,8 +84,9 @@ export async function nativeStore(platform: "ios" | "android"): Promise<StoreBri
     },
     async restore() {
       if (platform === "ios") await sdk.syncIOS();
-      return (await sdk.getAvailablePurchases({ onlyIncludeActiveItemsIOS: true, alsoPublishToEventListenerIOS: false, includeSuspendedAndroid: false })).map(normalize);
+      return currentPurchases();
     },
+    currentPurchases,
     async finish(purchase) { await sdk.finishTransaction({ purchase: purchase.native as Purchase, isConsumable: false }); },
     async close() { appleGroups.clear(); for (const listener of listeners.splice(0)) listener.remove(); await sdk.endConnection(); },
   };
