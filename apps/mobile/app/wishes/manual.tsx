@@ -1,7 +1,8 @@
 import type { Period } from "@dandelist/cost";
+import type { SellerLinkPreview } from "@dandelist/catalogue";
 import { router,useLocalSearchParams } from "expo-router";
 import { useEffect,useRef,useState } from "react";
-import { Text, View, useWindowDimensions, type TextInput } from "react-native";
+import { Linking, Pressable, Text, View, useWindowDimensions, type TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Field, FieldError, KeyboardDock, KeyboardScroll, MoneyField, dockRoom } from "../../components/inputs";
 import { Chip, Eyebrow, PrimaryButton, QuietButton } from "../../components/lux";
@@ -13,6 +14,9 @@ import { useWishes, type WishKind, type WishTier } from "../../lib/wishes";
 import { Atmosphere } from "../../components/atmosphere";
 import { useMembershipUI } from "../../lib/membership/ui";
 import { keptWishName } from "../../lib/membership/continuation";
+import { bindToSignIn, currentSignIn, useAuth } from "../../lib/auth";
+import { sellerAmount, sellerCheckDate } from "../../lib/seller-link";
+import { hostOf } from "../../lib/words";
 
 const KINDS: { value: WishKind; label: string }[] = [
   { value: "buy", label: "Get" },
@@ -43,12 +47,21 @@ export default function ManualWish() {
   const params=useLocalSearchParams<{name?:string}>();
   const membership=useMembershipUI(),handed=useRef(false);
   const { add } = useWishes();
+  const { api } = useAuth();
   const p = usePalette();
   const t = useType();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const gutter = layout.gutter(width);
   const [name, setName] = useState("");
+  const [link, setLink] = useState("");
+  const [note, setNote] = useState("");
+  const [preview, setPreview] = useState<SellerLinkPreview | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [useCheckedPrice, setUseCheckedPrice] = useState(false);
+  const linkRequest = useRef(0);
+  const saving = useRef(false);
   useEffect(()=>{if(!membership.value||handed.current)return;handed.current=true;const kept=keptWishName(!!membership.value,params.name,name);if(kept!==null)setName(kept);},[membership.value,params.name]);
   const [kind, setKind] = useState<WishKind>("buy");
   const [tier, setTier] = useState<WishTier>("nice");
@@ -65,28 +78,78 @@ export default function ManualWish() {
   const priceInput = useRef<TextInput>(null);
   const runningInput = useRef<TextInput>(null);
 
-  const upfront = upfrontCents ?? 0;
+  const selected = useCheckedPrice ? preview : null;
+  const selectedName = selected?.price?.name ?? name;
+  const selectedCents = selected?.price?.upfrontCents ?? upfrontCents;
+  const upfront = selectedCents ?? 0;
   const recurring = recurringCents ?? 0;
   const years = Number(horizon);
-  const nameError = name.trim() ? null : NAME_MISSING;
+  const nameError = selectedName.trim() ? null : NAME_MISSING;
+
+  function changeLink(value: string) {
+    linkRequest.current++;
+    setLink(value);
+    setPreview(null);
+    setLinkError(null);
+    setChecking(false);
+    setUseCheckedPrice(false);
+  }
+
+  async function checkLink() {
+    if (!link.trim() || checking || saving.current) return;
+    const request = ++linkRequest.current;
+    const account = currentSignIn();
+    setChecking(true);
+    setPreview(null);
+    setUseCheckedPrice(false);
+    setLinkError(null);
+    try {
+      const res = await bindToSignIn(api, account)("/wishes/seller-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: link.trim() }),
+      });
+      const result = await res.json() as SellerLinkPreview & { error?: string };
+      if (request !== linkRequest.current || currentSignIn() !== account) return;
+      if (res.ok) setPreview(result);
+      else setLinkError(result.error ?? "Couldn't check this link. You can enter your own price.");
+    } catch {
+      if (request === linkRequest.current && currentSignIn() === account) setLinkError("Couldn't check this link. You can enter your own price.");
+    } finally {
+      if (request === linkRequest.current) setChecking(false);
+    }
+  }
+
+  function useSellerPrice() {
+    if (!preview?.price || !preview.confirmation || saving.current) return;
+    setUseCheckedPrice(true);
+  }
 
   async function save() {
+    if (saving.current) return;
     setSubmitted(true);
     if (nameError) {
       haptic.error();
       nameInput.current?.focus();
       return;
     }
+    saving.current = true;
     setBusy(true);
     setError(null);
     haptic.soft();
     try {
-      await add({ name, kind, tier, upfrontCents: upfront, recurringCents: recurring, period });
+      await add({
+        name: selectedName, kind, tier, upfrontCents: upfront, recurringCents: recurring, period, note,
+        sellerUrl: link.trim() || undefined,
+        sellerConfirmation: selected?.confirmation,
+        ...(selectedCents === null ? { noPriceYet: true } : {}),
+      });
       router.back();
     } catch (e) {
       haptic.error();
       setError(e instanceof Error ? e.message : "Couldn't save the wish.");
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -110,11 +173,35 @@ export default function ManualWish() {
           <Eyebrow>New wish</Eyebrow>
           <Text accessibilityRole="header" style={[t.title1, { color: p.ink }]}>Enter it yourself</Text>
         </View>
+        <View style={{ gap: layout.stack.tight }}>
+          <Field label="Seller link (optional)" value={link} onChangeText={changeLink} autoCapitalize="none" autoCorrect={false}
+            autoComplete="off" keyboardType="url" maxLength={2048} editable={!busy} onSubmitEditing={checkLink} />
+          {link.trim() ? <QuietButton label={checking ? "Checking link..." : "Check link"} onPress={checkLink} /> : null}
+          <FieldError message={linkError} />
+          {preview ? (
+            <View style={{ gap: layout.stack.tight }} accessibilityLiveRegion="polite">
+              {preview.price ? (
+                <>
+                  <Text style={[t.callout, { color: p.ink }]}>{preview.price.name}</Text>
+                  <Text style={[t.callout, { color: p.ink }]}>{sellerAmount(preview.price)}</Text>
+                  <Text style={[t.footnote, { color: p.ink2 }]}>{hostOf(preview.url)} · {sellerCheckDate(preview.price)}</Text>
+                  <Pressable accessibilityRole="link" onPress={() => Linking.openURL(preview.url)}
+                    style={{ alignSelf: "flex-start", minHeight: layout.control.chip, justifyContent: "center" }}>
+                    <Text style={[t.label, { color: p.accentText }]}>Open the source page</Text>
+                  </Pressable>
+                  {selected
+                    ? <Text style={[t.footnote, { color: p.ink2 }]}>Seller price selected</Text>
+                    : <QuietButton label="Use this price" onPress={useSellerPrice} />}
+                </>
+              ) : <Text style={[t.footnote, { color: p.ink2 }]}>Price unverified. Keep the link and enter your own price or leave it blank.</Text>}
+            </View>
+          ) : null}
+        </View>
         <Field
           ref={nameInput}
           label="What is it?"
-          value={name}
-          onChangeText={setName}
+          value={selectedName}
+          onChangeText={(value) => { setName(value); setUseCheckedPrice(false); }}
           placeholder="Leica Q3, a week in Lisbon..."
           autoCapitalize="sentences"
           autoCorrect
@@ -127,11 +214,18 @@ export default function ManualWish() {
         />
         {choiceRow("Type", KINDS, kind, setKind)}
         {choiceRow("How much you want it", TIERS, tier, setTier)}
-        <MoneyField ref={priceInput} label="Price upfront (USD)" cents={upfrontCents} onChangeCents={setUpfrontCents} placeholder="$2,400" next={runningInput} />
+        <MoneyField ref={priceInput} label="Price upfront (USD, optional)" cents={selectedCents}
+          onChangeCents={(value) => {
+            if (selected) setName(selectedName);
+            setUpfrontCents(value);
+            setUseCheckedPrice(false);
+          }}
+          placeholder="$2,400" next={runningInput} />
         <MoneyField ref={runningInput} label="Running cost (USD, optional)" cents={recurringCents} onChangeCents={setRecurringCents} placeholder="$30" returnKeyType="done" />
+        <Field label="Why do you want it? (optional)" value={note} onChangeText={setNote} maxLength={600} multiline />
         {choiceRow("Running cost is paid", PERIODS, period, setPeriod)}
         {choiceRow("Look ahead", HORIZONS, horizon, setHorizon)}
-        <Statement item={{ id: "preview", upfrontCents: upfront, recurring: recurring ? [{ amountCents: recurring, period }] : [] }} years={years} />
+        <Statement item={{ id: "preview", upfrontCents: upfront, recurring: recurring ? [{ amountCents: recurring, period }] : [] }} years={years} noPriceYet={selectedCents === null} />
         <FieldError message={error} />
         <QuietButton label="Cancel" onPress={() => (router.canGoBack() ? router.back() : router.replace("/wishes"))} />
       </KeyboardScroll>

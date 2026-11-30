@@ -1,4 +1,5 @@
 import type { Media } from "./agent";
+import type { SellerLink } from "@dandelist/catalogue";
 import type { Category, Financing } from "./comfort";
 import type { Item, Period } from "@dandelist/cost";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from "react";
@@ -27,6 +28,8 @@ export interface Wish {
 }
 
 export interface WishDetails {
+  sellerLink?: SellerLink;
+  noPriceYet?: true;
   agent?: {
     runId: string;
     seller: string;
@@ -67,6 +70,10 @@ export interface NewWish {
   /** Itemised running costs; when given, these replace recurringCents. */
   recurring?: { amountCents: number; period: Period; label?: string }[];
   details?: WishDetails;
+  note?: string;
+  sellerUrl?: string;
+  sellerConfirmation?: string;
+  noPriceYet?: true;
 }
 
 interface WishStore {
@@ -190,6 +197,10 @@ export function WishProvider({ children }: { children: ReactNode }) {
             upfrontCents: w.upfrontCents,
             recurring: w.recurring ?? (w.recurringCents > 0 ? [{ amountCents: w.recurringCents, period: w.period }] : []),
             ...(w.details ? { details: w.details } : {}),
+            ...(w.note ? { note: w.note } : {}),
+            ...(w.sellerUrl ? { sellerUrl: w.sellerUrl } : {}),
+            ...(w.sellerConfirmation ? { sellerConfirmation: w.sellerConfirmation } : {}),
+            ...(w.noPriceYet ? { noPriceYet: true } : {}),
           }),
         }).catch(() => null);
         if (!res?.ok) throw await failure(res, "Couldn't save the wish.");

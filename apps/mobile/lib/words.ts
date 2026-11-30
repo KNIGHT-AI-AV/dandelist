@@ -1,4 +1,5 @@
 import type { Wish } from "./wishes";
+import { NO_PRICE_YET } from "./seller-link";
 
 // "Get", never "Buy" (owner, 2026-11-03: "We are not a shopping cart. You can not check out").
 export const KIND_LABEL = { buy: "Get", own: "Own", do: "Do", visit: "Visit" } as const;
@@ -36,6 +37,9 @@ export function agentLine(w: Wish): string {
   if (w.details.worth === "priceless") return w.details.line || "Priceless";
   // Money's amount is the person's own, whatever photo the agent found for it.
   if (w.details.worth === "money") return "Priced by you";
+  const checked = w.details.sellerLink;
+  if (checked?.price) return `Checked ${whenChecked(checked.price.checkedAt)} on ${hostOf(checked.url)}`;
+  if (w.details.noPriceYet) return NO_PRICE_YET;
   const a = w.details.agent;
   if (!a) return "Priced by you";
   // A typical price from the archive has no single page to name.

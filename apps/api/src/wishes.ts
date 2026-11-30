@@ -5,6 +5,9 @@ import { requireAuth, type AuthVars } from "./auth";
 import type { Db } from "./db";
 import { describeRoutes, type DescribeDeps } from "./describe";
 import { NOTE_MAX, cleanNote } from "./notes";
+import type { Fetcher } from "./agent/tools";
+import { RateLimiter } from "./ratelimit";
+import { previewSellerLink, readSellerConfirmation, sellerUrl } from "./wish-seller-link";
 
 /** A wish's source and image links are opened and shown by the app, so only http(s) addresses are stored. */
 export function webLinksOnly(details: Record<string, unknown>): boolean {
@@ -63,6 +66,12 @@ const createBody = z.object({
 });
 
 const patchBody = createBody.partial().refine((b) => Object.keys(b).length > 0, "Nothing to change.");
+const linkPreviewBody = z.object({ url: sellerUrl });
+const saveBody = createBody.extend({
+  sellerUrl: sellerUrl.optional(),
+  sellerConfirmation: z.string().max(16_384).optional(),
+  noPriceYet: z.literal(true).optional(),
+});
 const idParam = z.string().uuid();
 
 type Row = {
@@ -113,13 +122,21 @@ export function toWish(r: Row) {
  * Every query is scoped to the signed-in user, so one person can never read or change another's wishes. Search by
  * meaning (POST /describe and POST /search) lives in describe.ts and is mounted here, behind the same sign-in.
  */
-export function wishRoutes(deps: DescribeDeps) {
+export function wishRoutes(deps: DescribeDeps & { webFetch?: Fetcher }) {
   const app = new Hono<{ Variables: AuthVars }>();
   const { db } = deps;
+  const linkReads = new RateLimiter(10, 10 * 60_000);
   app.use("*", requireAuth(deps));
   app.route("/", describeRoutes(deps));
 
   app.get("/", async (c) => c.json({ wishes: await listWishes(db, c.get("userId")) }));
+
+  app.post("/seller-link", async (c) => {
+    const parsed = linkPreviewBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "Enter a public seller link." }, 400);
+    if (!linkReads.take(c.get("userId"), deps.now().getTime())) return c.json({ error: "Too many link checks. Try again in a few minutes." }, 429);
+    return c.json(await previewSellerLink(parsed.data.url, c.var, deps));
+  });
 
   // Puts these wishes first, in this order; every other wish keeps its place after them, and an id that isn't theirs
   // is ignored. One statement, so the last arrangement wins cleanly. Leaves updated_at alone (the notes digest
@@ -140,18 +157,32 @@ export function wishRoutes(deps: DescribeDeps) {
   });
 
   app.post("/", async (c) => {
-    const parsed = createBody.safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) return c.json({ error: "Check the wish: it needs a name, a type and amounts in whole cents." }, 400);
+    const parsed = saveBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      const error = parsed.error.issues.some((issue) => issue.path[0] === "sellerUrl")
+        ? "Enter a public seller link."
+        : "Check the wish: it needs a name, a type and amounts in whole cents.";
+      return c.json({ error }, 400);
+    }
     const userId = c.get("userId");
     const count = await db.query<{ n: string | number }>("select count(*) as n from wishes where user_id = $1", [userId]);
     if (Number(count.rows[0]?.n ?? 0) >= MAX_WISHES_PER_USER) return c.json({ error: `You can keep up to ${MAX_WISHES_PER_USER} wishes.` }, 409);
     const w = parsed.data;
+    const checked = w.sellerUrl && w.sellerConfirmation
+      ? await readSellerConfirmation(w.sellerUrl, w.sellerConfirmation, c.var, deps)
+      : null;
+    if (w.sellerConfirmation && !checked?.price) return c.json({ error: "Check the link again to use its price." }, 400);
+    const { sellerLink: _link, noPriceYet: _noPrice, ...details } = w.details ?? {};
+    const seller = checked ?? (w.sellerUrl ? { url: w.sellerUrl } : null);
+    const upfront = checked?.price?.upfrontCents ?? w.upfrontCents;
+    if (seller) details.sellerLink = seller;
+    if (w.noPriceYet && upfront === 0) details.noPriceYet = true;
     const now = deps.now().toISOString();
     const note = w.note ?? null;
     const { rows } = await db.query<Row>(
       `insert into wishes (user_id, name, kind, tier, upfront_cents, recurring, resale_cents, details, note, note_updated_at, created_at, updated_at)
        values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8::jsonb, $10, $11, $9, $9) returning ${COLUMNS}`,
-      [userId, w.name, w.kind, w.tier, w.upfrontCents, JSON.stringify(w.recurring), w.resaleCents ?? null, JSON.stringify(w.details ?? {}), now, note, note ? now : null],
+      [userId, checked?.price?.name ?? w.name, w.kind, w.tier, upfront, JSON.stringify(w.recurring), w.resaleCents ?? null, JSON.stringify(details), now, note, note ? now : null],
     );
     return c.json({ wish: toWish(rows[0]!) }, 201);
   });
@@ -173,7 +204,21 @@ export function wishRoutes(deps: DescribeDeps) {
     if (p.upfrontCents !== undefined) set("upfront_cents", p.upfrontCents);
     if (p.recurring !== undefined) set("recurring", JSON.stringify(p.recurring), "::jsonb");
     if (p.resaleCents !== undefined) set("resale_cents", p.resaleCents);
-    if (p.details !== undefined) set("details", JSON.stringify(p.details), "::jsonb");
+    const changedPrice = p.upfrontCents !== undefined;
+    const changedProduct = p.name !== undefined;
+    if (p.details !== undefined || changedPrice || changedProduct) {
+      const seller = "details->'sellerLink'";
+      const link = changedPrice || changedProduct ? `(${seller}) - 'price'` : seller;
+      const noPrice = changedPrice ? "null::jsonb" : "details->'noPriceYet'";
+      const kept = `jsonb_strip_nulls(jsonb_build_object('sellerLink', ${link}, 'noPriceYet', ${noPrice}))`;
+      let base = "details";
+      if (p.details !== undefined) {
+        vals.push(JSON.stringify(p.details));
+        base = `$${vals.length}::jsonb`;
+      }
+      // Client-authored detail updates cannot introduce or replace the seller evidence.
+      sets.push(`details = (coalesce(${base}, '{}'::jsonb) - 'sellerLink' - 'noPriceYet') || ${kept}`);
+    }
     if (p.note !== undefined) {
       set("note", p.note);
       set("note_updated_at", p.note === null ? null : deps.now().toISOString());

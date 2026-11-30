@@ -1,6 +1,7 @@
 import type { Media } from "./agent";
 import { fractionOf, incomeAt, ladderSteps } from "./comfort";
 import type { WishDetails } from "./wishes";
+import { NO_PRICE_YET } from "./seller-link";
 
 /**
  * Wishes no shop prices (owner, 2026-10-30, after "Money" came back as an empty card: "Make up clever values for things
@@ -14,7 +15,7 @@ export type Worth = "money" | "priceless";
 /** How a priceless wish's price reads. */
 export const INFINITY = "∞";
 
-type Worthy = { details?: Pick<WishDetails, "worth"> | null };
+type Worthy = { details?: Pick<WishDetails, "worth" | "noPriceYet"> | null };
 
 /** What a saved wish is worth, when it is one no shop prices. */
 export const worthOf = (w: Worthy): Worth | undefined => (w.details?.worth === "money" || w.details?.worth === "priceless" ? w.details.worth : undefined);
@@ -24,7 +25,7 @@ export const isPriceless = (w: Worthy) => w.details?.worth === "priceless";
 export const counted = <T extends Worthy>(wishes: readonly T[]): T[] => wishes.filter((w) => !isPriceless(w));
 
 /** How a wish's price reads aloud: "priceless", or the amount in the shown currency. */
-export const priceWords = (w: Worthy & { item: { upfrontCents: number } }, format: (cents: number) => string) => (isPriceless(w) ? "priceless" : format(w.item.upfrontCents));
+export const priceWords = (w: Worthy & { item: { upfrontCents: number } }, format: (cents: number) => string) => (isPriceless(w) ? "priceless" : w.details?.noPriceYet ? NO_PRICE_YET : format(w.item.upfrontCents));
 
 /** "5 wishes", or "5 wishes · 1 priceless" when some are left out of the total beside it. */
 export function countLine(wishes: readonly Worthy[]): string {

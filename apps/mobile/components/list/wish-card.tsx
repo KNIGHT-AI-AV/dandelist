@@ -9,6 +9,7 @@ import { formatCents } from "../../lib/money";
 import { usePress } from "../../lib/motion";
 import { isSimilarPhoto, SIMILAR, SIMILAR_SPOKEN } from "../../lib/photo-credit";
 import { usePhotoLoad } from "../../lib/photo-load";
+import { NO_PRICE_YET } from "../../lib/seller-link";
 import { layout, radius, space, type, usePalette } from "../../lib/theme";
 import type { Wish } from "../../lib/wishes";
 import { TIER_LABEL } from "../../lib/words";
@@ -57,7 +58,7 @@ export function WishFace({ w, still = false }: { w: Wish; still?: boolean }) {
             <Swap k={w.tier}>
               <Text style={[type.figure, { color: p.ink2, textTransform: "uppercase" }]}>{TIER_LABEL[w.tier]}</Text>
             </Swap>
-            <Money cents={w.item.upfrontCents} priceless={isPriceless(w)} size="card" />
+            {w.details.noPriceYet ? null : <Money cents={w.item.upfrontCents} priceless={isPriceless(w)} size="card" />}
           </View>
         </View>
       </View>

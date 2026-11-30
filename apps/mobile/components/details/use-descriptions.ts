@@ -30,7 +30,8 @@ export function useDescriptions() {
   // The store changes identity with every edit; the call only needs whichever is current when it lands.
   const merge = useRef(mergeDetails);
   merge.current = mergeDetails;
-  const waiting = useMemo(() => wishes.filter((w) => (!w.details.about || unjudged(w)) && !tried.current.has(triedKey(w))), [wishes, round]); // eslint-disable-line react-hooks/exhaustive-deps
+  const waiting = useMemo(() => wishes.filter((w) =>
+    (!w.details.sellerLink || w.details.agent?.runId) && (!w.details.about || unjudged(w)) && !tried.current.has(triedKey(w))), [wishes, round]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = waiting.map(triedKey).join(",");
 
   useEffect(() => {

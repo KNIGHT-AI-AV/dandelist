@@ -23,7 +23,8 @@ import { selectMediaHero } from "../../lib/media-hero";
 import { FLICK, ease, native, spring, step, useReducedMotion } from "../../lib/motion";
 import { layout, radius, type, usePalette, useType } from "../../lib/theme";
 import { useWishes, type Wish } from "../../lib/wishes";
-import { KIND_LABEL, TIER_LABEL, agentLine } from "../../lib/words";
+import { KIND_LABEL, TIER_LABEL, agentLine, hostOf } from "../../lib/words";
+import { sellerAmount, sellerCheckDate } from "../../lib/seller-link";
 import { worthOf } from "../../lib/worth";
 import { cardRect } from "../../lib/zoom";
 import { useMoney } from "../../lib/currency";
@@ -181,6 +182,8 @@ export default function WishDetail() {
   const worth = worthOf(w);
   const a = worth ? undefined : w.details.agent;
   const pictured = w.details.agent;
+  const seller = worth || a?.runId ? undefined : w.details.sellerLink;
+  const sellerUrl = webOnly(seller?.url ?? a?.url);
 
   async function onRemove() {
     // Two taps: the first only arms it.
@@ -302,7 +305,7 @@ export default function WishDetail() {
           {/* Price: the statement, then the agent's take. */}
           <Animated.View style={[{ gap: layout.stack.base }, enter(1)]}>
             <Swap id={priceKey}>
-              <Statement item={w.item} priceless={worth === "priceless"} monthlyHint={w.item.recurring.map((rr) => rr.label).filter(Boolean).join(", ")} timeline />
+              <Statement item={w.item} priceless={worth === "priceless"} monthlyHint={w.item.recurring.map((rr) => rr.label).filter(Boolean).join(", ")} timeline noPriceYet={w.details.noPriceYet} />
             </Swap>
             {a?.explanation ? <Take>{a.explanation}</Take> : worth === "priceless" && w.details.line ? <Take>{w.details.line}</Take> : null}
           </Animated.View>
@@ -324,9 +327,23 @@ export default function WishDetail() {
           <Animated.View style={[{ gap: layout.stack.base, ...(worth === "priceless" ? { display: "none" as const } : null) }, enter(3)]}>
             <View style={{ gap: layout.stack.tight }}>
               <Eyebrow>Source</Eyebrow>
-              <Text style={[type.title3, { color: p.ink }]}>{a ? a.seller : agentLine(w)}</Text>
+              <Text style={[type.title3, { color: p.ink }]}>{seller ? hostOf(seller.url) : a ? a.seller : agentLine(w)}</Text>
             </View>
-            {a ? (
+            {seller ? (
+              <View style={{ gap: layout.stack.tight }}>
+                {seller.price ? (
+                  <>
+                    <Text style={[type.footnote, { color: p.ink2 }]}>{seller.price.name} · {sellerAmount(seller.price)}</Text>
+                    <Text style={[type.footnote, { color: p.ink2 }]}>{sellerCheckDate(seller.price)}</Text>
+                    {seller.price.source.currency !== "USD" ? (
+                      <Text style={[type.footnote, { color: p.ink3 }]}>
+                        {`USD conversion used a rate of ${seller.price.source.rate} on ${seller.price.source.rateDate}.`}
+                      </Text>
+                    ) : null}
+                  </>
+                ) : <Text style={[type.footnote, { color: p.ink2 }]}>Price unverified</Text>}
+              </View>
+            ) : a ? (
               <View style={{ gap: layout.stack.tight }}>
                 <Swap id={agentLine(w)}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: layout.stack.tight }}>
@@ -337,14 +354,14 @@ export default function WishDetail() {
                 {a.source && a.source.currency !== "USD" ? (
                   <Text style={[type.footnote, { color: p.ink3 }]}>{`Listed at ${a.source.price.toLocaleString("en-US")} ${a.source.currency}, converted at ${a.source.rate} on ${a.source.rateDate}.`}</Text>
                 ) : null}
-                {webOnly(a.url) ? (
-                  <Pressable accessibilityRole="link" onPress={() => Linking.openURL(webOnly(a.url))} style={{ alignSelf: "flex-start", minHeight: layout.control.chip, justifyContent: "center" }}>
-                    <Text style={[type.label, { color: p.accentText }]}>Open the source page</Text>
-                  </Pressable>
-                ) : null}
-                <Recheck key={w.id} wish={w} resume={membershipResume==="recheck"} onResumed={()=>router.setParams({membershipResume:undefined})}/>
               </View>
             ) : null}
+            {sellerUrl ? (
+              <Pressable accessibilityRole="link" onPress={() => Linking.openURL(sellerUrl)} style={{ alignSelf: "flex-start", minHeight: layout.control.chip, justifyContent: "center" }}>
+                <Text style={[type.label, { color: p.accentText }]}>Open the source page</Text>
+              </Pressable>
+            ) : null}
+            {!seller && a ? <Recheck key={w.id} wish={w} resume={membershipResume==="recheck"} onResumed={()=>router.setParams({membershipResume:undefined})}/> : null}
           </Animated.View>
 
           {/* Remove: two taps, the second labelled. */}

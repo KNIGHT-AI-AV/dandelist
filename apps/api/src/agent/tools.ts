@@ -25,6 +25,7 @@ export interface PageResult {
   imageUrl?: string;
   /** Candidate product images the page offers, most trusted first (see pageImages). */
   images: string[];
+  sellerOffer?: { name: string; amount: number; currency: string };
   error?: string;
 }
 
@@ -147,12 +148,17 @@ export function priceBasis(o: Record<string, unknown>): PriceBasis {
  * Prices from JSON-LD and product meta tags, the price itself first, then list prices, then the rest, each with its
  * basis. Pages that state a price in markup are the easiest to verify.
  */
-export function structuredPrices(html: string): MarkupPrice[] {
-  const out: MarkupPrice[] = [];
-  const push = (amount: unknown, currency: unknown, basis: PriceBasis = "price") => {
-    const n = amountOf(amount);
-    if (n > 0) out.push({ amount: n, currency: typeof currency === "string" ? currency : undefined, ...(basis !== "price" ? { basis } : {}) });
-  };
+function* structuredObjects(html: string): Generator<Record<string, unknown>> {
+  function* walk(node: unknown, depth: number): Generator<Record<string, unknown>> {
+    if (!node || typeof node !== "object" || depth > 6) return;
+    if (Array.isArray(node)) {
+      for (const item of node) yield* walk(item, depth + 1);
+      return;
+    }
+    const o = node as Record<string, unknown>;
+    yield o;
+    for (const value of Object.values(o)) yield* walk(value, depth + 1);
+  }
   for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
     let data: unknown;
     try {
@@ -160,19 +166,71 @@ export function structuredPrices(html: string): MarkupPrice[] {
     } catch {
       continue;
     }
-    const walk = (node: unknown, depth: number) => {
-      if (!node || typeof node !== "object" || depth > 6) return;
-      if (Array.isArray(node)) return node.forEach((n) => walk(n, depth + 1));
-      const o = node as Record<string, unknown>;
-      if ("price" in o) push(o.price, o.priceCurrency, priceBasis(o));
-      if ("lowPrice" in o) push(o.lowPrice, o.priceCurrency);
-      for (const v of Object.values(o)) walk(v, depth + 1);
-    };
-    walk(data, 0);
+    yield* walk(data, 0);
+  }
+}
+
+export function structuredPrices(html: string): MarkupPrice[] {
+  const out: MarkupPrice[] = [];
+  const push = (amount: unknown, currency: unknown, basis: PriceBasis = "price") => {
+    const n = amountOf(amount);
+    if (n > 0) out.push({ amount: n, currency: typeof currency === "string" ? currency : undefined, ...(basis !== "price" ? { basis } : {}) });
+  };
+  for (const o of structuredObjects(html)) {
+    if ("price" in o) push(o.price, o.priceCurrency, priceBasis(o));
+    if ("lowPrice" in o) push(o.lowPrice, o.priceCurrency);
   }
   push(meta(html, "product:price:amount") ?? meta(html, "og:price:amount"), meta(html, "product:price:currency") ?? meta(html, "og:price:currency"));
   const rank = (p: MarkupPrice) => (!p.basis ? 0 : p.basis === "list" ? 1 : 2);
   return out.sort((a, b) => rank(a) - rank(b)).slice(0, 20);
+}
+
+const currencies = new Set(Intl.supportedValuesOf("currency"));
+const PRICE_CONTEXT = /\b(?:deposit|installments?|instalments?|down payment|reservation fee|starting (?:at|from)|(?:prices?|priced) from|from\s+(?:[A-Z]{3}\s+)?[$€£\d]|as low as|per\s+(?:person|guest|month|week|night|day|unit|seat)|monthly payment|\d+ (?:interest.free )?payments|members? (?:only|price)|trade.in|bundles?|(?:choose|select) (?:a |your )?(?:size|color|colour|variant))\b|\/\s*(?:mo|month|night|person|seat)\b/i;
+const schemaType = (o: Record<string, unknown>, name: string) =>
+  [o["@type"]].flat().some((t) => t === name || t === "https://schema.org/" + name || t === "http://schema.org/" + name);
+const plain = (s: string) => htmlToText(s).replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
+
+/** Narrower than research: a single Product/Offer, an explicit currency, and matching seller text. */
+export function sellerOffer(html: string, prices = structuredPrices(html)): PageResult["sellerOffer"] {
+  let product: Record<string, unknown> | undefined;
+  for (const node of structuredObjects(html)) {
+    if (schemaType(node, "ProductGroup")) return;
+    if (!schemaType(node, "Product")) continue;
+    if (product) return;
+    product = node;
+  }
+  if (!product || ["hasVariant", "isVariantOf", "inProductGroupWithID", "variesBy"].some((key) => key in product)) return;
+  const [offer, ...alternatives] = [product.offers].flat() as (Record<string, unknown> | null | undefined)[];
+  if (!offer || alternatives.length || !schemaType(offer, "Offer") || schemaType(offer, "AggregateOffer") || priceBasis(offer) !== "price") return;
+  if (["includesObject", "eligibleQuantity", "priceValidUntil", "validFrom", "validThrough", "priceSpecification"].some((key) => key in offer)) return;
+  const rawPrice = String(offer.price ?? "");
+  const currency = typeof offer.priceCurrency === "string" ? offer.priceCurrency : "";
+  const amount = Number(rawPrice);
+  if (!/^\d+(?:\.\d{1,3})?$/.test(rawPrice) || amount <= 0 || amount > 10_000_000_000 || !currencies.has(currency)) return;
+  if (!prices.length || prices.some((p) => p.basis !== undefined || p.amount !== amount || p.currency !== currency)) return;
+  const name = typeof product.name === "string" ? plain(product.name) : "";
+  if (!name || name.length > 200) return;
+
+  const content = html
+    .replace(/<(head|nav|footer)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<([a-z][\w-]*)\b[^>]{0,2048}?(?:\shidden(?=\s|=|>)|\saria-hidden\s*=\s*["']true["']|\sstyle\s*=\s*["'][^"']{0,512}(?:display\s*:\s*none|visibility\s*:\s*hidden))[^>]*>[\s\S]*?<\/\1>/gi, " ");
+  const text = htmlToText(content);
+  const headings = Array.from(content.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi), (m) => plain(m[1]!).toLowerCase());
+  if (headings.length !== 1 || headings[0] !== name.toLowerCase() || PRICE_CONTEXT.test(text) || PRICE_CONTEXT.test(name + " " + String(offer.description ?? ""))) return;
+  // A bare dollar sign can be USD, CAD, AUD or another dollar. Require a currency identifier in seller text.
+  const currencyLabel = currency === "USD" ? "(?:USD|US\\$)" : currency === "EUR" ? "(?:EUR|€)" : currency === "GBP" ? "(?:GBP|£)" : currency;
+  const shownPrice = new RegExp("^(?:price\\s*:?\\s*)?(?:" + currencyLabel + "\\s*([\\d.,]+)|([\\d.,]+)\\s*" + currencyLabel + ")$", "i");
+  const format = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
+  const fixed = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+  const forms = new Set([rawPrice, String(amount), format.format(amount), fixed.format(amount), fixed.format(amount).replace(/,/g, "")]);
+  const lines = text.split("\n").map((line) => line.trim());
+  const statements = lines.map((line) => shownPrice.exec(line)).filter((line) => line !== null);
+  if (!statements.length || statements.some((m) => !forms.has((m[1] ?? m[2])!))) return;
+  const otherPrice = /^(?:price\s*:?\s*)?(?:[A-Z]{3}\s*[$€£]?\s*[\d.,]+|[$€£]\s*[\d.,]+|[\d.,]+\s*[A-Z]{3})$/i;
+  if (lines.some((line) => otherPrice.test(line) && !shownPrice.test(line))) return;
+
+  return { name, amount, currency };
 }
 
 /**
@@ -186,10 +244,11 @@ export const drop = (res: Response) => res.body?.cancel().catch(() => undefined)
  * GETs a public URL. Redirects are followed by hand so each hop is checked against the private-host rule.
  * Throws when the URL or a redirect points somewhere private.
  */
-export async function safeGet(raw: string, fetcher: Fetcher, headers: Record<string, string>, timeoutMs = TIMEOUT_MS): Promise<{ res: Response; url: URL }> {
+export async function safeGet(raw: string, fetcher: Fetcher, headers: Record<string, string>, timeoutMs = TIMEOUT_MS, checkUrl?: (url: URL) => boolean): Promise<{ res: Response; url: URL }> {
   let url = await assertPublicUrl(raw);
   let res: Response | undefined;
   for (let hop = 0; hop < 4; hop++) {
+    if (checkUrl && !checkUrl(url)) throw new Error("Check the link");
     res = await fetcher(url, { redirect: "manual", signal: AbortSignal.timeout(timeoutMs), headers: { "User-Agent": UA, ...headers } });
     const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
     if (!next) break;
@@ -298,7 +357,7 @@ export function pageImages(html: string, base: URL | string, max = 12): string[]
   return out.slice(0, max);
 }
 
-export async function getPage(raw: string, fetcher: Fetcher = publicFetch): Promise<PageResult> {
+export async function getPage(raw: string, fetcher: Fetcher = publicFetch, sellerUrlAllowed?: (url: URL) => boolean): Promise<PageResult> {
   const empty = { ok: false, url: raw, status: 0, title: "", text: "", structuredPrices: [], images: [] };
   let url: URL;
   try {
@@ -307,7 +366,7 @@ export async function getPage(raw: string, fetcher: Fetcher = publicFetch): Prom
     return { ...empty, error: (e as Error).message };
   }
   try {
-    const got = await safeGet(url.toString(), fetcher, { Accept: "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9" });
+    const got = await safeGet(url.toString(), fetcher, { Accept: "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9" }, TIMEOUT_MS, sellerUrlAllowed);
     const res = got.res;
     url = got.url;
     const type = res.headers.get("content-type") ?? "";
@@ -315,16 +374,20 @@ export async function getPage(raw: string, fetcher: Fetcher = publicFetch): Prom
       await drop(res);
       return { ...empty, url: url.toString(), status: res.status, error: `Not a web page (${type || "unknown type"})` };
     }
-    const html = new TextDecoder().decode((await readCapped(res, MAX_BYTES)).bytes);
+    const { bytes, truncated } = await readCapped(res, MAX_BYTES);
+    const html = new TextDecoder().decode(bytes);
     const title = htmlToText(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "").slice(0, 200);
     const image = meta(html, "og:image");
+    const prices = structuredPrices(html);
+    const seller = sellerUrlAllowed?.(url) && res.ok && !truncated && /(?:text\/html|application\/xhtml\+xml)/i.test(type) ? sellerOffer(html, prices) : undefined;
     return {
       ok: res.ok,
       url: url.toString(),
       status: res.status,
       title,
       text: htmlToText(html).slice(0, MAX_TEXT),
-      structuredPrices: structuredPrices(html),
+      structuredPrices: prices,
+      ...(seller ? { sellerOffer: seller } : {}),
       imageUrl: image ? new URL(image, url).toString() : undefined,
       images: res.ok ? pageImages(html, url) : [],
       error: res.ok ? undefined : `The page answered ${res.status}`,
