@@ -102,3 +102,26 @@ it("Managed Payments opt-in alone never enables membership or constructs a provi
   expect(env.ENTITLEMENTS_ENABLED).toBe(false);
   expect(configureBilling(env, {} as never, {} as never)).toEqual({});
 });
+
+// Keyless production Play identity (Workload Identity Federation from App Runner's role); no key document exists.
+const workload = { client_email: "dandelist-play-buyer@knight-play-publishing.iam.gserviceaccount.com",
+  audience: "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/dandelist-aws/providers/dandelist-apprunner",
+  aws_region: "us-east-1", aws_role_arn: "arn:aws:iam::481609031197:role/dandelist-apprunner-instance" };
+const keyless = { BILLING_GOOGLE_PACKAGE_NAME: google.BILLING_GOOGLE_PACKAGE_NAME, BILLING_GOOGLE_PUSH_AUDIENCE: google.BILLING_GOOGLE_PUSH_AUDIENCE,
+  BILLING_GOOGLE_PUSH_EMAIL: google.BILLING_GOOGLE_PUSH_EMAIL, BILLING_GOOGLE_WORKLOAD_IDENTITY_JSON: JSON.stringify(workload) };
+it("native-only production constructs the Google verifier from a keyless workload binding", () => {
+  const {billing} = configureBilling(readEnv({...nativeOnly,...apple,...keyless}), {} as never, {} as never);
+  expect(billing).toMatchObject({apple:true,google:true});
+});
+it.each([
+  ["both a key document and a workload binding", {...keyless, BILLING_GOOGLE_SERVICE_ACCOUNT_JSON: google.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON}],
+  ["a workload binding with an unknown field", {...keyless, BILLING_GOOGLE_WORKLOAD_IDENTITY_JSON: JSON.stringify({...workload, private_key: "x"})}],
+  ["a workload binding with a malformed audience", {...keyless, BILLING_GOOGLE_WORKLOAD_IDENTITY_JSON: JSON.stringify({...workload, audience: "https://example.invalid"})}],
+  ["unparseable workload JSON", {...keyless, BILLING_GOOGLE_WORKLOAD_IDENTITY_JSON: "{"}],
+])("refuses %s", (_name, settings) => {
+  expect(() => readEnv({...nativeOnly,...settings})).toThrow("Invalid Google billing identity");
+});
+it("Google recovery accepts the keyless production identity", () => {
+  const source = {...nativeOnly,...keyless, BILLING_INTERNAL_TOKEN: "fixture-internal-token-at-least-32-chars", BILLING_GOOGLE_RECOVERY_ENABLED: "1"};
+  expect(readEnv(source).BILLING_GOOGLE_RECOVERY_ENABLED).toBe(true);
+});

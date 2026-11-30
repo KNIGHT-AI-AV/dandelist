@@ -8,6 +8,8 @@ import { StripeBilling } from "./stripe";
 import { stripeTransport } from "./stripe-rest";
 import { GoogleOidcAuthenticator, googlePlayAccessToken } from "./google-auth";
 import { PlaySubscriptionClient } from "./play-client";
+import { productionPlayIdentity } from "./play-workload";
+import { reviewPlayWorkloadAccessToken } from "./play-review-workload";
 import { createPlayRecoveryAdapter } from "./play-recovery";
 import { NativePurchaseRecovery } from "./native-recovery";
 import { BillingEmails } from "./emails";
@@ -21,8 +23,9 @@ export function configureBilling(env: Env, db: Db, mailer: Mailer): { billing?: 
     bundleId: env.BILLING_APPLE_BUNDLE_ID, environment: env.BILLING_APPLE_ENVIRONMENT === "Production" ? Environment.PRODUCTION : Environment.SANDBOX,
     appAppleId: env.BILLING_APPLE_APP_ID ? Number(env.BILLING_APPLE_APP_ID) : undefined,
   }) : undefined;
-  const google = env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON && env.BILLING_GOOGLE_PACKAGE_NAME && env.BILLING_GOOGLE_PUSH_AUDIENCE && env.BILLING_GOOGLE_PUSH_EMAIL ? {
-    client: new PlaySubscriptionClient(googlePlayAccessToken(JSON.parse(env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON))),
+  const play = productionPlayIdentity(env);
+  const google = play && env.BILLING_GOOGLE_PACKAGE_NAME && env.BILLING_GOOGLE_PUSH_AUDIENCE && env.BILLING_GOOGLE_PUSH_EMAIL ? {
+    client: new PlaySubscriptionClient(play.kind === "workload" ? reviewPlayWorkloadAccessToken(play.binding) : googlePlayAccessToken(play.binding)),
     push: new GoogleOidcAuthenticator(env.BILLING_GOOGLE_PUSH_AUDIENCE, env.BILLING_GOOGLE_PUSH_EMAIL),
   } : undefined;
   const stripe = env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_MONTHLY_PRICE_ID && env.STRIPE_YEARLY_PRICE_ID && env.STRIPE_PORTAL_CONFIGURATION_ID && env.BILLING_WEB_ORIGIN ?

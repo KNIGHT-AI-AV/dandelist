@@ -136,3 +136,14 @@ it.each([
 ])("rejects ambiguous, missing or out-of-scope Play workload bindings", patch => {
   expect(() => readReviewBillingEnv(live, { ...enabledWorkload, ...patch }, now.getTime())).toThrow(/dedicated service account/);
 });
+
+it("refuses a reviewer workload that reuses the keyless production Play identity", () => {
+  expect(() => readReviewBillingEnv({
+    ...live,
+    BILLING_GOOGLE_WORKLOAD_IDENTITY_JSON: JSON.stringify(workload),
+  }, enabledWorkload, now.getTime())).toThrow(/separate from production billing/);
+  expect(readReviewBillingEnv({
+    ...live,
+    BILLING_GOOGLE_WORKLOAD_IDENTITY_JSON: JSON.stringify({ ...workload, client_email: "dandelist-play-buyer@fixture-project.iam.gserviceaccount.com" }),
+  }, enabledWorkload, now.getTime())?.playIdentity).toEqual({ kind: "workload", binding: workload });
+});

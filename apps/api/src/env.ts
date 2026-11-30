@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { createPrivateKey } from "node:crypto";
+import { productionPlayIdentity } from "./billing/play-workload";
 
 /** An optional setting where an empty value counts as unset. */
 const optional = z.string().trim().optional().transform((v) => v || undefined);
@@ -43,6 +44,8 @@ const schema = z.object({
   BILLING_GOOGLE_PUSH_AUDIENCE: optional,
   BILLING_GOOGLE_PUSH_EMAIL: optional,
   BILLING_GOOGLE_SERVICE_ACCOUNT_JSON: optional,
+  // Keyless alternative to the key document: a Workload Identity Federation binding (billing/play-workload.ts).
+  BILLING_GOOGLE_WORKLOAD_IDENTITY_JSON: optional,
   BILLING_GOOGLE_RECOVERY_ENABLED: flag,
   // Local development verifier only; production refuses this separate opt-in.
   BILLING_SANDBOX_ENABLED: flag,
@@ -118,7 +121,7 @@ export function readEnv(source: Record<string, string | undefined> = process.env
     } catch { throw new Error("Invalid Apple In-App Purchase API key configuration"); }
   }
   if (env.BILLING_GOOGLE_RECOVERY_ENABLED && (!env.ENTITLEMENTS_ENABLED || !env.BILLING_INTERNAL_TOKEN ||
-    env.BILLING_GOOGLE_PACKAGE_NAME !== "com.knightaiav.dandelist" || !env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON)) {
+    env.BILLING_GOOGLE_PACKAGE_NAME !== "com.knightaiav.dandelist" || !(env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON || env.BILLING_GOOGLE_WORKLOAD_IDENTITY_JSON))) {
     throw new Error("Google recovery requires membership, the internal billing scheduler and Dandelist's Play verifier");
   }
   if (env.ENTITLEMENTS_ENABLED) {
@@ -137,12 +140,10 @@ export function readEnv(source: Record<string, string | undefined> = process.env
     if (env.BILLING_NATIVE_ONLY && apple.some(Boolean) && env.BILLING_APPLE_BUNDLE_ID !== "com.knightaiav.dandelist") throw new Error("Invalid Apple billing configuration");
     if (apple.some(Boolean) && (!apple.every(Boolean) || !["Sandbox", "Production"].includes(env.BILLING_APPLE_ENVIRONMENT!) ||
       (production && env.BILLING_APPLE_ENVIRONMENT !== "Production") || (env.BILLING_APPLE_ENVIRONMENT === "Production" && !/^[1-9]\d*$/.test(env.BILLING_APPLE_APP_ID ?? "")))) throw new Error("Invalid Apple billing configuration");
-    const google = [env.BILLING_GOOGLE_PACKAGE_NAME, env.BILLING_GOOGLE_PUSH_AUDIENCE, env.BILLING_GOOGLE_PUSH_EMAIL, env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON];
+    const google = [env.BILLING_GOOGLE_PACKAGE_NAME, env.BILLING_GOOGLE_PUSH_AUDIENCE, env.BILLING_GOOGLE_PUSH_EMAIL, env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON || env.BILLING_GOOGLE_WORKLOAD_IDENTITY_JSON];
     if (google.some(Boolean)) {
       if (!google.every(Boolean) || env.BILLING_GOOGLE_PACKAGE_NAME !== "com.knightaiav.dandelist" || !/^https:\/\//.test(env.BILLING_GOOGLE_PUSH_AUDIENCE!) || !/^[^@]+@[^@]+\.gserviceaccount\.com$/.test(env.BILLING_GOOGLE_PUSH_EMAIL!)) throw new Error("Invalid Google billing configuration");
-      let account: { client_email?: string; private_key?: string };
-      try { account = JSON.parse(env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON!); } catch { throw new Error("Invalid Google billing identity"); }
-      if (!account?.client_email || !account.private_key?.includes("BEGIN PRIVATE KEY")) throw new Error("Invalid Google billing identity");
+      productionPlayIdentity(env);
     }
     if (env.BILLING_NATIVE_ONLY && !apple.every(Boolean) && !google.every(Boolean)) throw new Error("Native-only billing requires a configured Apple or Google store");
   }

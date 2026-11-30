@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Env } from "../env";
 import { admittedInferencePolicy } from "../inference";
 import { normalizeEmail } from "../tokens";
+import { playWorkload, productionPlayIdentity, type PlayWorkload } from "./play-workload";
 
 const connection = z.object({
   BILLING_REVIEW_EMAIL: z.string().trim().email().max(254),
@@ -18,13 +19,7 @@ const allocationSchema = z.object({
 }).strict();
 const playIdentity = z.object({ client_email: z.string().email().regex(/\.gserviceaccount\.com$/i) });
 const playReviewAccount = playIdentity.extend({ private_key: z.string().startsWith("-----BEGIN PRIVATE KEY-----") });
-const playWorkload = z.object({
-  client_email: z.string().regex(/^[a-z0-9][a-z0-9-]{4,29}@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$/),
-  audience: z.string().regex(/^\/\/iam\.googleapis\.com\/projects\/[1-9]\d{5,19}\/locations\/global\/workloadIdentityPools\/[a-z0-9-]{4,32}\/providers\/[a-z0-9-]{4,32}$/),
-  aws_region: z.string().regex(/^(?:us|eu|ap|ca|sa|me|af|il|mx)-[a-z]+(?:-[a-z]+)*-[1-9]\d*$/),
-  aws_role_arn: z.string().regex(/^arn:aws:iam::[0-9]{12}:role\/[A-Za-z0-9+=,.@_-]{1,64}$/),
-}).strict();
-export type ReviewPlayWorkload = z.infer<typeof playWorkload>;
+export type ReviewPlayWorkload = PlayWorkload;
 
 
 function readReviewPlayIdentity(env: Env, source: Record<string, string | undefined>) {
@@ -36,10 +31,8 @@ function readReviewPlayIdentity(env: Env, source: Record<string, string | undefi
     const identity = workload !== undefined
       ? { kind: "workload" as const, binding: playWorkload.parse(JSON.parse(workload)) }
       : { kind: "pem" as const, binding: playReviewAccount.parse(JSON.parse(pem ?? "")) };
-    if (env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON) {
-      const live = playIdentity.parse(JSON.parse(env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON));
-      if (live.client_email.toLowerCase() === identity.binding.client_email.toLowerCase()) throw new Error();
-    }
+    const live = productionPlayIdentity(env);
+    if (live && live.binding.client_email.toLowerCase() === identity.binding.client_email.toLowerCase()) throw new Error();
     return identity;
   } catch {
     throw new Error("Play review requires exactly one dedicated service account binding separate from production billing");
