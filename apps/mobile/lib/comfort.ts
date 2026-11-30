@@ -189,7 +189,7 @@ export function judgedOf(comfort: unknown): { category: Category; financing: Fin
 export function wishEntry(w: Pick<Wish, "name" | "kind" | "item" | "details">): ComfortEntry | null {
   const worth = w.details?.worth;
   if (worth === "priceless") return null;
-  const upfrontCents = w.item.upfrontCents;
+  const upfrontCents = w.details?.noPriceYet ? 0 : w.item.upfrontCents;
   const recurringPerYearCents = annualRecurringCents(w.item.recurring);
   const judged = judgedOf(w.details?.comfort);
   if (judged) return { category: judged.category, upfrontCents, recurringPerYearCents, judged: { financing: judged.financing, share: judged.share } };
