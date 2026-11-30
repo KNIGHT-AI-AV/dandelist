@@ -15,7 +15,7 @@ import { RefinePanel } from "../../components/refine";
 import { AddAnotherDock } from "../../components/add-another";
 import { AskNote } from "../../components/ask";
 import { endTask, startTask } from "../../lib/activity";
-import { currentSignIn, useAuth } from "../../lib/auth";
+import { bindToSignIn, currentSignIn, useAuth } from "../../lib/auth";
 import { fonts, layout, radius, space, type, usePalette, useType } from "../../lib/theme";
 import { MAIN } from "../../lib/landmark";
 import { useWishes, type WishTier } from "../../lib/wishes";
@@ -46,6 +46,8 @@ const HERO_HEIGHT = 440;
 const PRICE_SLOT = 132;
 /** When the answer lands, its parts rise in as the photo comes into focus: top to bottom, 80 ms apart. */
 const LAND_AT = { seller: 380, statement: 460, options: 540, take: 620, rest: 700 } as const;
+const POLL_DELAY = 1500;
+const RETRY_DELAYS = [3000, 6000];
 
 const EXAMPLES = ["A week at Amanzoe for two", "A Leica Q3", "Learning to surf in Bali", "A Porsche 911 Carrera"];
 const TIERS: { value: WishTier; label: string }[] = [
@@ -74,8 +76,18 @@ const asItem = (o: PriceOption): Item => ({ id: o.url, upfrontCents: o.upfrontCe
 const TITLE_OVER = 150;
 
 export default function NewWish() {
-  const { api,user } = useAuth();
+  const auth = useAuth();
   const signIn = currentSignIn();
+  const enteredUnder = useRef(signIn);
+  // A route can stay mounted through sign-out. Clear its draft and ignore its old navigation handoff.
+  return <WishComposer key={signIn} auth={auth} signIn={signIn} allowHandoff={enteredUnder.current === signIn} />;
+}
+
+function WishComposer({ auth: { api, user }, signIn, allowHandoff }: {
+  auth: ReturnType<typeof useAuth>;
+  signIn: number;
+  allowHandoff: boolean;
+}) {
   const membership=useMembershipUI();
   const [typing,setTyping]=useState(false);
   useMembershipTask("typing",typing);
@@ -89,7 +101,8 @@ export default function NewWish() {
   const column = { width: "100%" as const, maxWidth: layout.list + 2 * gutter, alignSelf: "center" as const, paddingHorizontal: gutter };
   const [stage, setStage] = useState<Stage>("describe");
   // The dream builder hands single items here with the person's words, which are read straight away.
-  const handedParams = useLocalSearchParams<{ text?: string; pick?: string;membershipResume?:string }>();
+  const params = useLocalSearchParams<{ text?: string; pick?: string;membershipResume?:string }>();
+  const handedParams = allowHandoff ? params : {};
   const handed = handedParams.text;
   /** Today's pick this wish came from, if any: it's recorded as added only once the wish is saved. */
   const fromPick = handedParams.pick;
@@ -105,6 +118,7 @@ export default function NewWish() {
   // The height of "Add another while you wait", docked while the research runs.
   const [addDock, setAddDock] = useState(0);
   const [run, setRun] = useState<Run | null>(null);
+  const [pollPaused, setPollPaused] = useState(false);
   const draft = run?.draft ?? asked;
   const questions = run?.result?.questions?.length ? run.result.questions : (draft?.questions ?? []);
   const [startedAt, setStartedAt] = useState<number | null>(null);
@@ -122,7 +136,10 @@ export default function NewWish() {
   // The docked button's height, reported by KeyboardDock, so the scroll leaves room for it above the keyboard.
   const [askDock, setAskDock] = useState<number>(layout.control.primary);
   const alive = useRef(true);
-  useEffect(() => () => void (alive.current = false), []);
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
   // Say your wish: what Muse Voice heard lands in the field (rising in, counted by `heard`) to check before pricing.
   const [heard, setHeard] = useState(0);
   const voice = useVoiceWish({
@@ -134,17 +151,18 @@ export default function NewWish() {
     onError: setError,
   });
   const working = run?.status === "running";
-  useMembershipTask("hunt",working||reading);
+  const watching = working && !pollPaused;
+  useMembershipTask("hunt", working || reading);
   const [revealing,setRevealing]=useState(false);
   useMembershipTask("reveal",revealing);
   useEffect(()=>{if(!run||run.status==="running")return;setRevealing(true);const timer=setTimeout(()=>setRevealing(false),LAND_AT.rest+400);return()=>clearTimeout(timer);},[run?.status]);
   // The list's Dandy area shows the research as a live task while it runs.
   useEffect(() => {
-    if (!working || !draft?.title) return;
+    if (!watching || !draft?.title) return;
     const id = startTask(`Pricing ${draft.title}`);
     return () => endTask(id);
-  }, [working, draft?.title]);
-  const clock = useClock(working ? startedAt : null);
+  }, [watching, draft?.title]);
+  const clock = useClock(watching ? startedAt : null);
 
   // The first card landing is the moment that matters. While the agent works, the waiting ballad, on until the card's
   // checked photo is in; as it lands, the haptic ramp and the chime (lib/card-music.ts, lib/waiting.ts). Money and the
@@ -153,21 +171,41 @@ export default function NewWish() {
   // The hero shows the photo only once the run has finished (RevealPhoto lands `final` when done), so the music lands
   // then too, never while the photo is still hidden behind the shuffle.
   const photoIn = run?.status !== "running" && !!(cardPhoto(undefined, run?.result?.options[chosen]) ?? run?.result?.options.find((o) => o.imageUrl)?.imageUrl);
-  useWaitingMusic(stage !== "research" ? "idle" : cardMusic({ priced: landed, needsPhoto: !run?.result?.worth, photo: photoIn, looking: working }));
+  useWaitingMusic(stage !== "research" ? "idle" : cardMusic({ priced: landed, needsPhoto: !run?.result?.worth, photo: photoIn, looking: watching }));
 
-  // Poll the research run until the agent finishes.
+  // A failed status read can only recheck this run, under the sign-in that started it.
+  const runningId = working ? run.id : null;
   useEffect(() => {
-    if (!run || run.status !== "running") return;
-    const t = setTimeout(async () => {
+    if (!runningId || pollPaused) return;
+    const runId = runningId;
+    const signedApi = bindToSignIn(api, signIn);
+    let active = true;
+    const isCurrent = () => active && currentSignIn() === signIn;
+    let failures = 0;
+    let timer = setTimeout(poll, POLL_DELAY);
+
+    async function poll() {
+      if (!isCurrent()) return;
       try {
-        const next = await getRun(api, run.id);
-        if (alive.current) setRun(next);
-      } catch (e) {
-        if (alive.current) setError((e as Error).message);
+        const next = await getRun(signedApi, runId);
+        if (!isCurrent()) return;
+        setRun((current) => current?.id === runId ? next : current);
+        failures = 0;
+        if (next.status === "running") timer = setTimeout(poll, POLL_DELAY);
+      } catch {
+        if (!isCurrent()) return;
+        const delay = RETRY_DELAYS[failures];
+        failures += 1;
+        if (delay === undefined) setPollPaused(true);
+        else timer = setTimeout(poll, delay);
       }
-    }, 1500);
-    return () => clearTimeout(t);
-  }, [run, api]);
+    }
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [api, pollPaused, runningId, signIn]);
 
   const autoRead = useRef(false);
   useEffect(() => {
@@ -188,16 +226,18 @@ export default function NewWish() {
   // The hunt starts from the words at once (owner, 2026-10-29: no button to find the price after sending, no questions
   // first). The agent picks the likely answer to each question; "Refine it" changes them and hunts again.
   async function hunt(wish: { text: string; price?: boolean } | { draft: Draft; answers: Answer[] },verifiedResume=false) {
-    if(!alive.current||reading||working)return;
+    if(!alive.current||currentSignIn()!==signIn||reading||working)return;
     field.current?.blur();setTyping(false);
     const action:PendingResearch={kind:"hunt",title:text.trim()||("draft" in wish?wish.draft.title:""),resume:()=>void hunt(wish,true),free:enterManually,intent:{type:"wish",text:text.trim(),request:wish}};
     if(!verifiedResume&&membership.value?.allowances.hunt.left===0){await membership.open("S4",action);return;}
     setError(null);
+    setPollPaused(false);
     setReading(true);
     const release=membership.begin("hunt");
     priceAsked.current = "text" in wish && !!wish.price;
     try {
-      const next = await startHunt(api, wish,membership.key());
+      const next = await startHunt(bindToSignIn(api, signIn), wish,membership.key());
+      if (!alive.current || currentSignIn() !== signIn) return;
       setStartedAt(Date.now());
       setAsked("draft" in wish ? wish.draft : null);
       setRun(next);
@@ -209,11 +249,17 @@ export default function NewWish() {
       setShowTrail(false);
       setStage("research");
     } catch (e) {
-      release();setReading(false);
-      if(!await membership.handle(e,action))setError((e as Error).message);
-    } finally {
-      release();void membership.refresh();
+      release();
+      if (!alive.current || currentSignIn() !== signIn) return;
       setReading(false);
+      const handled = await membership.handle(e, action);
+      if (!handled && alive.current && currentSignIn() === signIn) setError((e as Error).message);
+    } finally {
+      release();
+      if (currentSignIn() === signIn) {
+        void membership.refresh();
+        if (alive.current) setReading(false);
+      }
     }
   }
 
@@ -306,6 +352,7 @@ export default function NewWish() {
   function startOver() {
     setStage("describe");
     setRun(null);
+    setPollPaused(false);
     setAsked(null);
     setEdits({});
     setRefining(false);
@@ -408,7 +455,7 @@ export default function NewWish() {
           {worth ? (
             <Photo uri={result?.photo?.imageUrl} glyph={glyphFor(worth.worth, worth.title, money.symbol)} />
           ) : (
-            <RevealPhoto deck={deckFor(steps, draft?.kind, width / HERO_HEIGHT)} final={heroImage} clarity={clarityOf(steps, settled)} done={settled} />
+            <RevealPhoto deck={deckFor(steps, draft?.kind, width / HERO_HEIGHT)} final={pollPaused ? null : heroImage} clarity={clarityOf(steps, settled)} done={settled || pollPaused} />
           )}
           <Shade from={0.15} />
         </View>
@@ -418,21 +465,21 @@ export default function NewWish() {
           {/* Text protection over the photo: a 35% dimming layer behind the title block (HIG Materials, P1-22). */}
           <Protect />
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            {working && !worth ? <AgentDot busy /> : null}
-            <Eyebrow>{worth ? KIND_LABEL[worth.kind] : working ? `Researching · ${clock}` : run?.status === "error" ? "Research stopped" : `${KIND_LABEL[draft?.kind ?? "buy"]} · what it costs`}</Eyebrow>
+            {watching && !worth ? <AgentDot busy /> : null}
+            <Eyebrow>{working && pollPaused ? "Research updates paused" : worth ? KIND_LABEL[worth.kind] : watching ? `Researching · ${clock}` : run?.status === "error" ? "Research stopped" : `${KIND_LABEL[draft?.kind ?? "buy"]} · what it costs`}</Eyebrow>
           </View>
           <Text accessibilityRole="header" style={[t.title1, { color: p.ink }]}>{worth?.title ?? draft?.title}</Text>
           {option ? (
             <Rise delay={LAND_AT.seller}>
               <Text style={[type.footnote, { color: p.ink2 }]}>{`${option.seller} · ${hostOf(option.url)} · ${option.status === "verified" ? "price checked on the page" : "estimate"}`}</Text>
             </Rise>
-          ) : working && !worth ? (
+          ) : watching && !worth ? (
             <Carve width="62%" height={type.footnote.lineHeight ?? 0} />
           ) : null}
         </View>
 
         <View style={[column, { marginTop: layout.stack.section - 8, gap: layout.stack.base + 4 }]}>
-          {working && !worth ? (
+          {watching && !worth ? (
             <>
               <ThoughtLine thought={thoughtOf(steps)} tally={tally} />
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: layout.control.primary }}>
@@ -441,6 +488,14 @@ export default function NewWish() {
               </View>
               <Ledger steps={steps} startedAt={run!.createdAt} working />
             </>
+          ) : null}
+
+          {working && pollPaused ? (
+            <Glass style={{ padding: layout.cardPad, gap: 12 }}>
+              <ErrorLine>Dandelist couldn’t get a research update. Check again to see where it stands.</ErrorLine>
+              <PrimaryButton label="Check research status" onPress={() => setPollPaused(false)} />
+              <QuietButton label="Enter it yourself" onPress={enterManually} />
+            </Glass>
           ) : null}
 
           {run?.status === "error" ? (
