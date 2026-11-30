@@ -4,7 +4,10 @@ import { handOffManualWish, takeManualWish } from "./manual-wish-handoff";
 describe("manual wish from paused research", () => {
   it("passes the original short wish once to the same sign-in", () => {
     const text = "A small pottery wheel for the spare room";
-    handOffManualWish({ signIn: 5, text });
+    expect(handOffManualWish({ signIn: 5, text })).toEqual({
+      pathname: "/wishes/manual",
+      params: { fromResearch: "1" },
+    });
     expect(takeManualWish(5)).toEqual({ name: text, note: "" });
     expect(takeManualWish(5)).toBeUndefined();
   });

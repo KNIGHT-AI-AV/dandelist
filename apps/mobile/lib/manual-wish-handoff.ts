@@ -4,6 +4,7 @@ let pending: ManualWishHandoff | undefined;
 
 export function handOffManualWish(wish: ManualWishHandoff) {
   pending = wish;
+  return { pathname: "/wishes/manual", params: { fromResearch: "1" } } as const;
 }
 
 export function takeManualWish(signIn: number) {
