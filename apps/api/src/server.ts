@@ -11,8 +11,13 @@ import { s3MediaStore } from "./media-store";
 import { EntitlementService } from "./entitlements";
 import { AppleVerifier, Environment } from "./billing/apple";
 import { configureBilling } from "./billing/configure";
+import { createReviewHandler } from "./billing/review";
+import { readReviewBillingEnv } from "./billing/review-env";
+import { googlePlayAccessToken } from "./billing/google-auth";
+import { PlaySubscriptionClient } from "./billing/play-client";
 
 const env = readEnv();
+const review = readReviewBillingEnv(env, process.env, Date.now());
 const db = await openDb(env.DATABASE_URL);
 const applied = await migrate(db);
 if (applied.length) console.log(`migrations applied: ${applied.join(", ")}`);
@@ -66,7 +71,17 @@ if (env.BILLING_SANDBOX_ENABLED && !env.ENTITLEMENTS_ENABLED) {
   const apple = new AppleVerifier({ bundleId: "com.knightaiav.dandelist", environment: Environment.SANDBOX });
   deps.billing = { enabled: true, apple: true, google: false, service: new EntitlementService(db, { enabled: true, apple }) };
 }
-const app = createApp(deps);
+const reviewDb = review && await openDb(review.databaseUrl);
+if (reviewDb) await migrate(reviewDb);
+const reviewPlay = review?.playAccount && new PlaySubscriptionClient(googlePlayAccessToken(review.playAccount));
+const app = review && reviewDb
+  ? createReviewHandler(deps, { db: reviewDb, jwtSecret: review.jwtSecret, codePepper: review.codePepper, reviewLogin: review.reviewLogin, inference: {
+      ...review.inference,
+      sharedReviewBudget: { db, limits: review.primaryLimits, allocation: review.inference.policy.limits },
+    } }, new AppleVerifier({
+      bundleId: "com.knightaiav.dandelist", environment: Environment.SANDBOX,
+    }), reviewPlay)
+  : createApp(deps);
 
 serve({ fetch: app.fetch, port: env.PORT }, (info) => console.log(`dandelist api listening on ${info.port}`));
 // What PostHog has queued goes before the process does (a deploy stops the old instance with SIGTERM).
@@ -77,6 +92,7 @@ const sweep = () => {
   void sweepHelp(deps).catch((e) => console.warn("help sweep failed", e instanceof Error ? e.message : e));
   // Turning generation off must not strand copies from an earlier enabled period.
   void purgeExpiredModelHistory(db).catch(()=>console.warn("model history cleanup failed"));
+  if (reviewDb) void purgeExpiredModelHistory(reviewDb).catch(() => console.warn("review model history cleanup failed"));
 };
 sweep();
 setInterval(sweep, 5 * 60_000).unref();
@@ -85,3 +101,4 @@ setInterval(sweep, 5 * 60_000).unref();
 void loadSeed(db)
   .then((r) => r && console.log(`archive seed ${r.version}: ${r.entities} entities, ${r.photos} photos`))
   .catch((e) => console.error("archive seed failed", e));
+if (reviewDb) void loadSeed(reviewDb).catch(() => console.warn("review archive seed failed"));

@@ -7,7 +7,7 @@ import { MEMBERSHIP_COPY } from "../membership-copy";
 
 export interface BillingJobs { token: string; emails: BillingEmails }
 /** Public provider endpoints have only their provider authentication, never account auth or AI consent. */
-export function notificationRoutes(options: BillingRoutesOptions) {
+export function notificationRoutes(options: BillingRoutesOptions, applePath = "/apple/notifications") {
   const app = new Hono();
   app.use("*", async (c, next) => { c.header("Cache-Control", "no-store"); await next(); });
   if (options.stripe) app.post("/stripe/webhook", async c => {
@@ -15,7 +15,7 @@ export function notificationRoutes(options: BillingRoutesOptions) {
     try { await options.stripe!.webhook(raw, c.req.header("stripe-signature") ?? "", Date.now()); return c.json({ received: true }); }
     catch { return c.json({ code: "stripe_event_rejected" }, 400); }
   });
-  if (options.apple) app.post("/apple/notifications", async c => {
+  if (options.apple) app.post(applePath, async c => {
     const body = z.object({ signedPayload: z.string().min(1).max(500_000) }).strict().safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ code: "apple_payload_invalid" }, 400);
     try { await options.service.processAppleNotification(body.data.signedPayload); return c.json({ received: true }); }

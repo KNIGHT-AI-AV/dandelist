@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { ClaudeClient, ClaudeImageError, HAIKU_MODEL, MetaApiError, type Usage } from "@dandelist/meta";
 import type { Db } from "./db";
@@ -11,6 +12,7 @@ import { MembershipError } from "./membership-errors";
 import { assertFreePool } from "./spend";
 import { reportInferenceMonth } from "./inference-month";
 import type { MembershipTier } from "./entitlements";
+import { holdReviewBudget, type SharedReviewBudget } from "./billing/review-spend";
 
 export const INFERENCE_UNAVAILABLE = "The helper is unavailable right now. Your saved wishes are still here.";
 export const VOICE_UNAVAILABLE = "Voice input is unavailable. Type your wish instead.";
@@ -22,10 +24,12 @@ export interface InferenceSetup {
   apiKey?: string; policy?: unknown;
   /** Main verifies the server key's organization against policy.billingAccountId before enabling it. */
   keyOrganizationVerified?: boolean;
+  sharedReviewBudget?: SharedReviewBudget;
   fetch?: typeof fetch;
   /** In-process dependency injection for offline fixtures. Never accepted from configuration or HTTP. */
   transport?: { respond: Responder; quote: (body: Record<string, unknown>, policy: NoMetaPolicy) => number };
 }
+const reviewDebit = new AsyncLocalStorage<() => Promise<void>>();
 export interface InferenceDeps { db: Db; now: () => Date; modelHistory?: boolean; inference?: InferenceSetup; entitlementsEnabled?:boolean;judge?:{email:string} }
 function personLimit(personUsd: number, dailyUsd: number,tier?:MembershipTier|"staff"): number {
   if (!Number.isFinite(personUsd) || personUsd < 0) throw new InferenceUnavailableError();
@@ -36,11 +40,10 @@ async function accountTier(deps:InferenceDeps,userId:string){
   const a=await membershipService(deps).allowance(userId);
   return a.source?"staff" as const:a.tier;
 }
-function policyFor(deps: InferenceDeps) {
-  const setup = deps.inference;
+export function admittedInferencePolicy(setup: InferenceSetup | undefined, now: number) {
   if (!setup?.apiKey || !setup.keyOrganizationVerified) throw new InferenceUnavailableError();
   try {
-    const p = readNoMetaPolicy(setup.policy, deps.now().getTime());
+    const p = readNoMetaPolicy(setup.policy, now);
     if (p.provider !== "anthropic-api" || p.modelId !== HAIKU_MODEL) throw new Error();
     // Pilot bounds. A credit-only policy replaces the $10 lifetime bound with its monthly ceiling, which admit()
     // already holds to the attested workspace cap (at most $25); its lifetime total stays within eligibleRemainingUsd.
@@ -48,6 +51,7 @@ function policyFor(deps: InferenceDeps) {
     return p;
   } catch { throw new InferenceUnavailableError(); }
 }
+const policyFor = (deps: InferenceDeps) => admittedInferencePolicy(deps.inference, deps.now().getTime());
 export function inferenceAvailable(deps: InferenceDeps): boolean { try { policyFor(deps); return true; } catch { return false; } }
 export async function inferenceReady(deps: InferenceDeps, userId: string, personUsd = 2): Promise<void> {
   const p = policyFor(deps);
@@ -106,10 +110,18 @@ export function inferenceFor(deps: InferenceDeps, userId: string, kind: string, 
     // not per client: sibling vision calls may be running concurrently. Opaque test transports
     // cannot prove a pre-HTTP boundary, so their errors remain conservatively unconfirmed.
     let attempted = !!setup.transport;
-    const directFetch: typeof fetch = (input, init) => {
+    const directFetch: typeof fetch = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       if (url.origin !== "https://api.anthropic.com" || url.pathname !== "/v1/messages") throw new InferenceUnavailableError();
       init?.signal?.throwIfAborted();
+      if (setup.sharedReviewBudget) {
+        const debit = reviewDebit.getStore();
+        if (!debit) throw new InferenceUnavailableError();
+        await debit();
+        await assertAiConsent(deps.db, userId);
+        policyFor(deps);
+        init?.signal?.throwIfAborted();
+      }
       attempted = true;
       return (setup.fetch ?? fetch)(input, { ...init, redirect: "error" });
     };
@@ -138,14 +150,20 @@ export function inferenceFor(deps: InferenceDeps, userId: string, kind: string, 
     if (!valid || cost > d.maximumChargeUsd) throw new InferenceUnavailableError();
     if (result.functionCalls.length > Number(d.body.max_tool_calls)) throw new InferenceUnavailableError();
     return result;
-  }, async (d, run) => withHold(deps.db, async () => {
-    const current = policyFor(deps);
-    await assertAiConsent(deps.db, userId);
-    const tier=await accountTier(deps,userId);
-    if(tier==="free")await assertFreePool(deps.db,current.limits.dailyUsd,deps.now());
-    await collectInferencePolicy(deps.db, current.limits.dailyUsd, current.limits.totalUsd, deps.now(), scope, current.limits.callUsd, 32, current.limits.monthlyUsd);
-    await assertUserClaudeBudget(deps.db, userId, personLimit(opts.personUsd ?? 2, current.limits.dailyUsd,tier), deps.now(), 0, true,tier);
-  }, run, userId, d.maximumChargeUsd, opts.signal, "claude", d.maximumChargeUsd, { scope }), () => deps.now().getTime());
+  }, async (d, run) => {
+    const useAccountBudget = () => withHold(deps.db, async () => {
+      const current = policyFor(deps);
+      await assertAiConsent(deps.db, userId);
+      const tier=await accountTier(deps,userId);
+      if(tier==="free")await assertFreePool(deps.db,current.limits.dailyUsd,deps.now());
+      await collectInferencePolicy(deps.db, current.limits.dailyUsd, current.limits.totalUsd, deps.now(), scope, current.limits.callUsd, 32, current.limits.monthlyUsd);
+      await assertUserClaudeBudget(deps.db, userId, personLimit(opts.personUsd ?? 2, current.limits.dailyUsd,tier), deps.now(), 0, true,tier);
+    }, run, userId, d.maximumChargeUsd, opts.signal, "claude", d.maximumChargeUsd, { scope });
+    if (!setup.sharedReviewBudget) return useAccountBudget();
+    const shared = await holdReviewBudget(setup.sharedReviewBudget, d.maximumChargeUsd, deps.now());
+    try { return await reviewDebit.run(shared.precharge, useAccountBudget); }
+    finally { await shared.release(); }
+  }, () => deps.now().getTime());
   const respond: Responder = async body => {
     policyFor(deps);
     // Pilot: page-reading app tools remain; hosted search cannot fit the approved $0.05/request bound.

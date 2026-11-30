@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Usage } from "@dandelist/meta";
 import { PostHog } from "posthog-node";
 
@@ -10,11 +11,20 @@ import { PostHog } from "posthog-node";
 const TOKEN = process.env.POSTHOG_TOKEN || "phc_v6KCcDTe83rni5HRTUS2YVJZxacenpwvbAxdBrMnDPGy";
 const off = !!process.env.VITEST || process.env.NODE_ENV === "test" || !!process.env.POSTHOG_OFF;
 
-export const posthog: PostHog | null = off ? null : new PostHog(TOKEN, { host: "https://us.i.posthog.com", flushAt: 20, flushInterval: 5_000 });
+const posthog: PostHog | null = off ? null : new PostHog(TOKEN, { host: "https://us.i.posthog.com", flushAt: 20, flushInterval: 5_000 });
+const suppressed = new AsyncLocalStorage<boolean>();
+
+export function withoutAnalytics<T>(run: () => T): T {
+  return suppressed.run(true, run);
+}
+
+export function captureServerEvent(event: Parameters<PostHog["capture"]>[0]): void {
+  if (!suppressed.getStore()) posthog?.capture(event);
+}
 
 /** One model call (spend.ts recordSpend), as PostHog's AI Observability reads it. Guests and the server stay anonymous. */
 export function aiGeneration(userId: string | null, kind: string, usage: Usage, costUsd: number): void {
-  posthog?.capture({
+  captureServerEvent({
     distinctId: userId ?? "dandelist-server",
     event: "$ai_generation",
     properties: {
@@ -34,6 +44,7 @@ export function aiGeneration(userId: string | null, kind: string, usage: Usage, 
 
 /** An error the server caught, with where it happened. */
 export function serverError(e: unknown, userId?: string | null, props: Record<string, unknown> = {}): void {
+  if (suppressed.getStore()) return;
   posthog?.captureException(e instanceof Error ? e : new Error(String(e)), userId ?? undefined, props);
 }
 

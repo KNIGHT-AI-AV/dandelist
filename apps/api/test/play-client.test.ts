@@ -16,6 +16,10 @@ it("supports the current per-line successful-order identifier", async () => {
   const client = new PlaySubscriptionClient(async () => "fixture", async () => new Response(JSON.stringify({ ...fixture, latestOrderId: undefined, lineItems: [{ ...fixture.lineItems[0], latestSuccessfulOrderId: "GPA.LINE" }] })));
   expect((await client.getSubscription("com.knightaiav.dandelist", "token")).latestOrderId).toBe("GPA.LINE");
 });
+it.each([{}, null, undefined])("preserves the Play-supplied test purchase marker: %j", async testPurchase => {
+  const client = new PlaySubscriptionClient(async () => "fixture", async () => Response.json({ ...fixture, testPurchase }));
+  expect((await client.getSubscription("com.knightaiav.dandelist", "token")).testPurchase).toEqual(testPurchase);
+});
 it("rejects other applications before obtaining credentials", async () => {
   const token = vi.fn(async () => "fixture"); const client = new PlaySubscriptionClient(token);
   await expect(client.getSubscription("com.other.app", "token")).rejects.toThrow(); expect(token).not.toHaveBeenCalled();

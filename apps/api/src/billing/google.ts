@@ -3,6 +3,7 @@ export interface GoogleSubscription {
   startTime?:string;
   subscriptionState:string;
   latestOrderId:string;
+  testPurchase?:Record<string,never>|null;
   externalAccountIdentifiers?:{obfuscatedExternalAccountId?:string};
   linkedPurchaseToken?:string;
   lineItems:{productId:string;expiryTime:string;autoRenewingPlan?:{autoRenewEnabled?:boolean};offerPhase?:{freeTrial?:Record<string,never>;basePrice?:Record<string,never>;introductoryPrice?:Record<string,never>;prorationPeriod?:{originalOfferPhaseType?:string}}}[];

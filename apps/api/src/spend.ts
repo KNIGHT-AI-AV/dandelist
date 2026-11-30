@@ -1,7 +1,7 @@
 import { aiGeneration } from "./analytics";
 import type { Usage } from "@dandelist/meta";
 import type { Db } from "./db";
-import { SpendLimitError, heldInPool, heldFor, heldForScope, collectPolicy, currentReservation, settle } from "./spend-reservations";
+import { SpendLimitError, heldInPool, heldFor, heldForScope, collectPolicy, currentReservation, settle, type BudgetPolicy } from "./spend-reservations";
 import { MembershipError } from "./membership-errors";
 import { reportInferenceMonth } from "./inference-month";
 export { SpendLimitError, HOLD_USD, CLAUDE_HOLD_USD, MAX_INFLIGHT_PER_USER, SLOT_WAIT_MS, HOLD_TTL_MS, hold, reserve, settle, withHold, withBudgetScope, heldInPool, heldFor, heldForScope, reservedFetch } from "./spend-reservations";
@@ -13,13 +13,19 @@ export interface SpendCaps {
   totalUsd: number;
 }
 
+export function inferenceCeilings(dailyUsd: number, totalUsd: number, now: Date, monthlyUsd?: number): BudgetPolicy[] {
+  return [
+    { pool: "claude", type: "global", since: dayStart(now).toISOString(), cap: dailyUsd, total: totalUsd },
+    ...(monthlyUsd === undefined ? [] : [{ pool: "claude", type: "global", since: monthStart(now).toISOString(), cap: monthlyUsd } as const]),
+  ];
+}
+
 /**
  * The selected direct-Claude route: the same SQL mutex/holds, with daily/lifetime and per-run admission.
  * MG-0175: an optional UTC-month ceiling is one more global window in the same atomic spend_reserve check.
  */
 export async function collectInferencePolicy(db: Db, dailyUsd: number, totalUsd: number, now: Date, scope?: string, runUsd?: number, calls?: number, monthlyUsd?: number): Promise<void> {
-  collectPolicy(db, { pool: "claude", type: "global", since: dayStart(now).toISOString(), cap: dailyUsd, total: totalUsd });
-  if (monthlyUsd !== undefined) collectPolicy(db, { pool: "claude", type: "global", since: monthStart(now).toISOString(), cap: monthlyUsd });
+  for (const policy of inferenceCeilings(dailyUsd, totalUsd, now, monthlyUsd)) collectPolicy(db, policy);
   if (scope) collectPolicy(db, { pool: "claude", type: "run", since: new Date(0).toISOString(), scope, cap: runUsd!, calls });
   const { rows } = await db.query<{ today: string; total: string }>("select coalesce(sum(cost_usd),0) as today,(select usd from spend_pool_totals where pool='claude') as total from spend_ledger where model like 'claude-%' and created_at >= $1", [dayStart(now).toISOString()]);
   const held = await heldInPool(db, "claude");
