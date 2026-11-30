@@ -14,7 +14,9 @@ export type Worth = "money" | "priceless";
 /** How a priceless wish's price reads. */
 export const INFINITY = "∞";
 
-type Worthy = { details?: Pick<WishDetails, "worth"> | null };
+export const NO_PRICE_YET = "No price yet";
+
+type Worthy = { details?: Pick<WishDetails, "worth" | "noPriceYet"> | null };
 
 /** What a saved wish is worth, when it is one no shop prices. */
 export const worthOf = (w: Worthy): Worth | undefined => (w.details?.worth === "money" || w.details?.worth === "priceless" ? w.details.worth : undefined);
@@ -23,8 +25,11 @@ export const isPriceless = (w: Worthy) => w.details?.worth === "priceless";
 /** The wishes a total adds up: all but the priceless, whatever amount one was saved with. */
 export const counted = <T extends Worthy>(wishes: readonly T[]): T[] => wishes.filter((w) => !isPriceless(w));
 
-/** How a wish's price reads aloud: "priceless", or the amount in the shown currency. */
-export const priceWords = (w: Worthy & { item: { upfrontCents: number } }, format: (cents: number) => string) => (isPriceless(w) ? "priceless" : format(w.item.upfrontCents));
+/** How a wish's price reads aloud, including the states without an amount. */
+export function priceWords(w: Worthy & { item: { upfrontCents: number } }, format: (cents: number) => string) {
+  if (w.details?.noPriceYet) return NO_PRICE_YET;
+  return isPriceless(w) ? "priceless" : format(w.item.upfrontCents);
+}
 
 /** "5 wishes", or "5 wishes · 1 priceless" when some are left out of the total beside it. */
 export function countLine(wishes: readonly Worthy[]): string {

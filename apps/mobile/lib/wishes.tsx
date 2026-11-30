@@ -59,7 +59,7 @@ export interface WishDetails {
   comfort?: { category: Category; financing: Financing; share: number; why: string; tier: WishTier; at: string };
 }
 
-export const NO_PRICE_YET = "No price yet";
+export { NO_PRICE_YET } from "./worth";
 
 export function canEditManualWish(wish: Wish): boolean {
   const { manualEntry, agent, worth } = wish.details;

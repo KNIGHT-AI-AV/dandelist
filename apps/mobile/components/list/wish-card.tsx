@@ -57,7 +57,7 @@ export function WishFace({ w, still = false }: { w: Wish; still?: boolean }) {
             <Swap k={w.tier}>
               <Text style={[type.figure, { color: p.ink2, textTransform: "uppercase" }]}>{TIER_LABEL[w.tier]}</Text>
             </Swap>
-            <Money cents={w.item.upfrontCents} priceless={isPriceless(w)} size="card" />
+            {w.details.noPriceYet ? null : <Money cents={w.item.upfrontCents} priceless={isPriceless(w)} size="card" />}
           </View>
         </View>
       </View>

@@ -3,6 +3,7 @@ import { useMoney } from "../../lib/currency";
 import { space, type, usePalette } from "../../lib/theme";
 import type { Wish } from "../../lib/wishes";
 import { agentLine } from "../../lib/words";
+import { NO_PRICE_YET } from "../../lib/worth";
 import { AgentDot } from "../lux";
 
 /**
@@ -16,10 +17,10 @@ export function CardLine({ w, monthlyCents }: { w: Wish; monthlyCents: number })
   const money = useMoney();
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: space[8], flexShrink: 1 }}>
-      {w.details.agent ? <AgentDot /> : null}
+      {w.details.agent && !w.details.noPriceYet ? <AgentDot /> : null}
       <View style={{ flexDirection: "row", flexShrink: 1 }}>
         <Text style={[type.footnote, { color: p.ink2, flexShrink: 1 }]} numberOfLines={1}>
-          {agentLine(w)}
+          {w.details.noPriceYet ? NO_PRICE_YET : agentLine(w)}
         </Text>
         {monthlyCents ? (
           <Text style={[type.footnote, { color: p.ink2, flexShrink: 0 }]} numberOfLines={1}>
