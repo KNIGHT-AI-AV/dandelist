@@ -3,11 +3,12 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFile } from "node:fs/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accepted } from "./consent-helper";
+import { Alive } from "../src/alive";
 
 // Image hosts resolve to a public documentation address, so no test touches real DNS.
 vi.mock("node:dns/promises", async (importOriginal) => ({ ...(await importOriginal<object>()), lookup: async () => [{ address: "93.184.215.14", family: 4 }] }));
 import { USER_DAILY_USD } from "../src/agent/routes";
-import { createApp } from "./fixture-app";
+import { createApp, fixturePolicy } from "./fixture-app";
 import { migrate, type Db } from "../src/db";
 import { NOTES_HEADING } from "../src/notes";
 import { PICK_RETRY_MS, PICK_TRIES_PER_DAY, PickRejected, checkPick, dayOk, holdFor, sameThing } from "../src/picks";
@@ -380,6 +381,67 @@ describe("today's pick", () => {
     expect(both.some((r) => r.body.pick?.title === "Riva Aquariva Super")).toBe(true);
     for (const r of both) expect(r.body.pick?.title === "Riva Aquariva Super" || r.body.pending === true).toBe(true);
     expect((await today(token)).body.pick.title).toBe("Riva Aquariva Super");
+  });
+
+  it("does not spend again on a failed automatic pick after saving a wish without research", async () => {
+    const blocked = vi.fn<typeof fetch>().mockRejectedValue(new Error("Network disabled in this test"));
+    const upstream = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      expect(url.origin + url.pathname).toBe("https://api.anthropic.com/v1/messages");
+      return Response.json({ type: "error", error: { type: "rate_limit_error", message: "Synthetic refusal" } }, { status: 429 });
+    });
+    vi.stubGlobal("fetch", blocked);
+    try {
+      const policy = fixturePolicy(clock, { dailyUsd: 0.8, totalUsd: 10 });
+      app = createApp({
+        db, mailer: { sendCode: async (to, code) => void mail.push({ to, code }) },
+        jwtSecret: "test-secret-that-is-at-least-32-chars-long", codePepper: "test-pepper-16-chars",
+        now: () => clock, webOrigins: [], archive: null, webFetch: blocked,
+        alive: new Alive({ origin: "", fetch: blocked }),
+        inference: { apiKey: "synthetic-only", keyOrganizationVerified: true,
+          policy: { ...policy, limits: { ...policy.limits, callUsd: 0.05 } }, fetch: upstream },
+      });
+      const ada = await signIn();
+      const otherDevice = await signIn();
+      const name = "A compact camera";
+      const dream = await call("POST", "/dream/turn", ada.token, { action: { type: "message", text: name } });
+      expect(dream.status).toBe(200);
+      await dream.text();
+      const initialRequests = upstream.mock.calls.length;
+      expect(initialRequests).toBeGreaterThan(0);
+
+      const saved = await call("POST", "/wishes", ada.token, { name, kind: "buy", upfrontCents: 0,
+        note: "For weekend walks", details: { manualEntry: true, noPriceYet: true } });
+      expect(saved.status).toBe(201);
+      const { wish } = await saved.json() as Json;
+      expect(wish).toMatchObject({ name, details: { manualEntry: true, noPriceYet: true } });
+      expect(upstream).toHaveBeenCalledTimes(initialRequests);
+
+      const both = await Promise.all([today(ada.token), today(otherDevice.token)]);
+      expect(both.map(({ status }) => status)).toEqual([200, 200]);
+      expect(both.every(({ body }) => body.pick === null)).toBe(true);
+      expect(upstream).toHaveBeenCalledTimes(initialRequests + 1);
+      const opens = [];
+      for (let reentry = 0; reentry < 2; reentry++) {
+        await later(ada, new Date(clock.getTime() + PICK_RETRY_MS + 1));
+        opens.push(await today(ada.token));
+      }
+      expect(opens).toEqual(Array(2).fill({ status: 200, body: { pick: null } }));
+
+      const ledger = await db.query<{ entries: number; usd: number }>(`select count(*)::int as entries, coalesce(sum(cost_usd),0)::float as usd
+        from spend_ledger where user_id = $1 and kind = 'pick:unconfirmed'`, [ada.id]);
+      expect(ledger.rows[0]).toMatchObject({ entries: 1 });
+      expect(ledger.rows[0]!.usd).toBeGreaterThan(0);
+      expect(upstream).toHaveBeenCalledTimes(initialRequests + 1);
+      expect((await db.query("select status, attempts from daily_picks where user_id = $1", [ada.id])).rows)
+        .toEqual([{ status: "none", attempts: 1 }]);
+      const list = await call("GET", "/wishes", otherDevice.token);
+      expect(await list.json()).toMatchObject({ wishes: [{ id: wish.id, name, note: "For weekend walks",
+        details: { manualEntry: true, noPriceYet: true } }] });
+      expect(blocked).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each([false, true])("records what the person did with it, and the next pick learns from it (membership %s)", async flag => {

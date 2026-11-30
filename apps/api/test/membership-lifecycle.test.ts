@@ -213,14 +213,16 @@ it.each([false, true])("a stale making pick recovers its unstarted admission (pr
   await db.query("insert into daily_picks(user_id,day,status,attempts,created_at,updated_at)values($1,'2026-11-28','making',1,$2,$2)", [userId, new Date(clock.getTime()-3*60_000).toISOString()]);
   if (preparationFailure) setup.transport!.quote = () => { throw Error("Synthetic preparation error"); };
   await finish(await call("/picks/today", {day:"2026-11-28"}));
-  expect((await db.query("select status,attempts from daily_picks where user_id=$1", [userId])).rows).toEqual([{status:"failed",attempts:2}]);
+  expect((await db.query("select status,attempts from daily_picks where user_id=$1", [userId])).rows)
+    .toEqual([{ status: preparationFailure ? "failed" : "none", attempts: 2 }]);
   expect(await usage("pick")).toBe(preparationFailure ? 0 : 1);
-  expect(respond.mock.calls.length>0).toBe(!preparationFailure);
-  if (preparationFailure) {
-    await advance(5*60_000+1); setup.transport!.quote=()=>.02;
-    await finish(await call("/picks/today", {day:"2026-11-28"}));
-    expect(respond).toHaveBeenCalled(); expect(await usage("pick")).toBe(1);
-  }
+  expect(respond.mock.calls.length).toBe(preparationFailure ? 0 : 1);
+
+  await advance(5*60_000+1);
+  setup.transport!.quote=()=>.02;
+  await finish(await call("/picks/today", {day:"2026-11-28"}));
+  expect(respond).toHaveBeenCalledTimes(1);
+  expect(await usage("pick")).toBe(1);
 });
 
 it("a duplicate pick cannot bind a different request that replaced its released admission", async () => {

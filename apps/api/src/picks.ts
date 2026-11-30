@@ -404,13 +404,18 @@ export function pickRoutes(deps: AgentDeps) {
     }
 
     const stop = new AbortController();
-    const meta: Meta = inferenceFor(deps, userId, "pick", { personUsd: USER_DAILY_USD, signal: stop.signal });
+    let mayHaveSpent = false;
     try {
       const [life, notes, past] = await Promise.all([
         readLife(db, userId),
         notesFor(db, userId),
         db.query<{ title: string; status: string }>("select title, status from daily_picks where user_id = $1 and day <> $2 and title is not null order by created_at desc limit $3", [userId, day, PICKS_READ]),
       ]);
+      const meta = inferenceFor(deps, userId, "pick", {
+        personUsd: USER_DAILY_USD,
+        signal: stop.signal,
+        onCost: async () => { mayHaveSpent = true; },
+      });
       const made = await within(
         (async () => {
           const pick = await choosePick(meta, { day, home: life.home?.label ?? null, wishes, picks: past.rows, notes, persona });
@@ -418,7 +423,11 @@ export function pickRoutes(deps: AgentDeps) {
         })(),
         PICK_MS,
       );
-      if (!made) throw new Error("the pick took too long");
+      if (!made) {
+        mayHaveSpent = true;
+        stop.abort();
+        throw new Error("the pick took too long");
+      }
       const { pick, photo } = made;
       const { rows } = await db.query<PickRow>(
         `update daily_picks set status = 'ready', title = $2, kind = $3, why = $4, summary = $5, photo = $6::jsonb, updated_at = $7, about = $8, facts = $9::jsonb where id = $1 returning ${PICK_COLUMNS}`,
@@ -427,10 +436,11 @@ export function pickRoutes(deps: AgentDeps) {
       return c.json(answer(rows[0]!));
     } catch (e) {
       if(e instanceof MembershipError){await close("failed");return e.getResponse();}
-      // This try gave nothing usable (or a cap or the in-flight limit stopped it part way): a later open tries again.
-      if (e instanceof PickRejected) console.info(`daily pick try rejected: ${e.message}`);
+      const rejectedPick = e instanceof PickRejected;
+      if (rejectedPick) console.info(`daily pick try rejected: ${e.message}`);
       else if (!(e instanceof SpendLimitError)) console.warn("daily pick failed", e instanceof MetaApiError ? `${e.status} ${e.body.slice(0, 200)}` : e instanceof Error ? e.message : e);
-      await close("failed");
+      // A failed generation can have used budget. Keep retries for rejected results or preparation without spend.
+      await close(mayHaveSpent && !rejectedPick ? "none" : "failed");
       return c.json({ pick: null });
     } finally {
       stop.abort(); // anything still running stops spending
