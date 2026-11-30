@@ -81,7 +81,7 @@ describe("wishes", () => {
     const create = async (body: object) => {
       const res = await call("POST", "/wishes", ada, { ...gym, note: "For weekday visits.", details, ...body });
       expect(res.status).toBe(201);
-      return ((await res.json()) as { wish: { id: string } }).wish;
+      return ((await res.json()) as { wish: { id: string; upfrontCents: number } }).wish;
     };
     const wish = await create({});
     const edit = { manualEdit: { name: gym.name, upfrontCents: gym.upfrontCents }, name: "Climbing gym", upfrontCents: 0 };
@@ -95,11 +95,12 @@ describe("wishes", () => {
     for (const ineligible of [
       { sellerUrl: "https://seller.example/membership" },
       { details: { ...details, agent: { runId: "researched" } } },
-      { noPriceYet: true },
+      { noPriceYet: true, upfrontCents: 0 },
       { details: {} },
     ]) {
       const other = await create(ineligible);
-      expect((await call("PATCH", `/wishes/${other.id}`, ada, edit)).status).toBe(409);
+      const guarded = { ...edit, manualEdit: { name: gym.name, upfrontCents: other.upfrontCents }, upfrontCents: 7500 };
+      expect((await call("PATCH", `/wishes/${other.id}`, ada, guarded)).status).toBe(409);
     }
   });
 
