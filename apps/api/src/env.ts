@@ -34,6 +34,10 @@ const schema = z.object({
   BILLING_APPLE_BUNDLE_ID: optional,
   BILLING_APPLE_ENVIRONMENT: optional,
   BILLING_APPLE_APP_ID: optional,
+  BILLING_APPLE_RECOVERY_ENABLED: flag,
+  BILLING_APPLE_IAP_ISSUER_ID: optional,
+  BILLING_APPLE_IAP_KEY_ID: optional,
+  BILLING_APPLE_IAP_PRIVATE_KEY: optional,
   BILLING_GOOGLE_PACKAGE_NAME: optional,
   BILLING_GOOGLE_PUSH_AUDIENCE: optional,
   BILLING_GOOGLE_PUSH_EMAIL: optional,
@@ -97,6 +101,19 @@ export function readEnv(source: Record<string, string | undefined> = process.env
   }
   if (production && env.BILLING_SANDBOX_ENABLED) {
     throw new Error("Billing sandbox transport is development-only");
+  }
+  if (env.BILLING_APPLE_RECOVERY_ENABLED) {
+    if (!env.ENTITLEMENTS_ENABLED || !env.BILLING_INTERNAL_TOKEN || env.BILLING_APPLE_ENVIRONMENT !== "Production" ||
+        env.BILLING_APPLE_BUNDLE_ID !== "com.knightaiav.dandelist" || !/^[1-9]\d*$/.test(env.BILLING_APPLE_APP_ID ?? "")) {
+      throw new Error("Apple recovery requires membership, the internal billing scheduler and Dandelist's production verifier");
+    }
+    try {
+      const pem = env.BILLING_APPLE_IAP_PRIVATE_KEY!;
+      const key = createPrivateKey(pem);
+      if (!/^[a-z0-9]{10}$/i.test(env.BILLING_APPLE_IAP_KEY_ID ?? "") ||
+          !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(env.BILLING_APPLE_IAP_ISSUER_ID ?? "") ||
+          !pem.includes("BEGIN PRIVATE KEY") || key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") throw Error();
+    } catch { throw new Error("Invalid Apple In-App Purchase API key configuration"); }
   }
   if (env.ENTITLEMENTS_ENABLED) {
     const stripe = [env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET, env.STRIPE_MONTHLY_PRICE_ID, env.STRIPE_YEARLY_PRICE_ID, env.STRIPE_PORTAL_CONFIGURATION_ID, env.BILLING_WEB_ORIGIN];
