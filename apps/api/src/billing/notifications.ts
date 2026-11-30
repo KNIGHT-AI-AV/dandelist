@@ -3,9 +3,10 @@ import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { BillingRoutesOptions } from "./routes";
 import type { BillingEmails } from "./emails";
+import type { NativePurchaseRecovery } from "./native-recovery";
 import { MEMBERSHIP_COPY } from "../membership-copy";
 
-export interface BillingJobs { token: string; emails: BillingEmails }
+export interface BillingJobs { token: string; emails: BillingEmails; nativeRecovery?: NativePurchaseRecovery }
 /** Public provider endpoints have only their provider authentication, never account auth or AI consent. */
 export function notificationRoutes(options: BillingRoutesOptions, applePath = "/apple/notifications") {
   const app = new Hono();
@@ -43,6 +44,11 @@ export function billingJobRoutes(options: BillingRoutesOptions, jobs: BillingJob
     c.header("Cache-Control", "no-store"); await next();
   });
   app.post("/sweep", async c => c.json({ ...await jobs.emails.sweep(now()), ...await options.stripe?.retryCancellations() }));
+  const nativeRecovery = jobs.nativeRecovery;
+  if (nativeRecovery) app.post("/native-recovery", async c => {
+    try { return c.json(await nativeRecovery.sweep()); }
+    catch { return c.json({ code: "native_recovery_unavailable" }, 503); }
+  });
   app.post("/price-notice", async c => {
     const body = z.object({ noticeId: z.string(), effectiveAt: z.string().datetime(), plan: z.enum(["monthly", "yearly"]), amountCents: z.number().int().positive(), currency: z.literal("usd") }).strict().safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: MEMBERSHIP_COPY.billingInvalid }, 400);
