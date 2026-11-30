@@ -51,6 +51,9 @@ it("G6 rendered paywall has close first, Not now, free path, Terms, Privacy, equ
   expect(actions[0]!.props.testID).toBe("membership-close");
   expect(actions[0]!.props.style.alignSelf).toBe("flex-start");
   for(const c of [copy.notNow,copy.freePath,copy.terms,copy.privacy])expect(text()).toContain(c);
+  const order=text();
+  expect(order.indexOf(copy.renewal)).toBeLessThan(order.indexOf(copy.trialStart));
+  expect(order.indexOf(copy.notNow)).toBeLessThan(order.indexOf(copy.researchBenefit));
   expect(root.root.findAll(n=>n.props.accessibilityRole==="switch"||n.type==="Switch" as never)).toHaveLength(0);
   const plans=root.root.findAll(n=>/^plan-/.test(n.props.testID??""));expect(plans).toHaveLength(2);expect(plans.map(n=>n.props.style.flex)).toEqual([1,1]);
   expect(root.root.findAll(n=>n.props.accessibilityRole==="radio").map(n=>n.props.accessibilityState.selected)).toEqual([true,false]);

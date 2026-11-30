@@ -16,12 +16,18 @@ export function Frame({children,onClose,welcome=false,compact=false,footer="clos
   const p=usePalette(),close=useRef<View>(null),focus=useContext(SheetFocus);
   const {height}=useWindowDimensions();
   useEffect(()=>{if(focus&&Platform.OS==="web")close.current?.focus();},[focus]);
-  const body=<Motion welcome={welcome}><View style={{paddingHorizontal:24,paddingBottom:24,gap:16}}>{children}{footer==="sales"?<><QuietButton label={copy.notNow} onPress={onClose}/><Text style={[type.footnote,{color:p.membershipMuted}]}>{copy.freePath}</Text></>:footer==="close"?<QuietButton label={copy.dismiss} onPress={onClose}/>:null}</View></Motion>;
+  const body=<Motion welcome={welcome}><View style={{paddingHorizontal:24,paddingBottom:24,gap:16}}>{children}{footer==="sales"?<SalesExit onClose={onClose}/>:footer==="close"?<QuietButton label={copy.dismiss} onPress={onClose}/>:null}</View></Motion>;
   return <View testID="membership-frame" style={{width:"100%",maxWidth:Platform.OS==="web"?560/zoom():layout.column,maxHeight:focus?(compact?height*0.65:height-32):undefined,backgroundColor:p.membershipBg,borderRadius:radius.sheet,borderWidth:1,borderColor:p.hair,overflow:"hidden",alignSelf:"center"}}>
     {/* First in source, focus and screen-reader order. Never waits for the entrance animation. */}
     <Pressable ref={close} testID="membership-close" accessibilityRole="button" accessibilityLabel={copy.close} onPress={onClose} style={{minHeight:layout.control.icon,minWidth:layout.control.icon,alignSelf:"flex-start",alignItems:"center",justifyContent:"center",marginLeft:12,marginTop:12}}><Icon name="close" color={p.membershipInk}/></Pressable>
     {focus?<ScrollView keyboardShouldPersistTaps="handled" style={{flexShrink:1}}>{body}</ScrollView>:body}
   </View>;
+}
+export function SalesExit({onClose}:{onClose():void}){
+  return <>
+    <QuietButton label={copy.notNow} onPress={onClose}/>
+    <MemberText muted style={type.footnote}>{copy.freePath}</MemberText>
+  </>;
 }
 export function MemberText({children,muted=false,style,accessibilityLabel}:{children:ReactNode;muted?:boolean;style?:ViewStyle|object;accessibilityLabel?:string}){
   const p=usePalette();return <Text accessibilityLabel={accessibilityLabel} style={[type.callout,{color:muted?p.membershipMuted:p.membershipInk},style]}>{children}</Text>;

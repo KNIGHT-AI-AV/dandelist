@@ -10,7 +10,7 @@ import { fonts,type,usePalette } from "../../lib/theme";
 import { Atmosphere } from "../atmosphere";
 import { Backdrop,Eyebrow,Grain,Hairline,PrimaryButton,QuietButton,Shade } from "../lux";
 import { BenefitRows } from "./benefit-rows";
-import { Frame,MemberText,SheetFocus } from "./frame";
+import { Frame,MemberText,SalesExit,SheetFocus } from "./frame";
 import { LimitFacts } from "./limit-sheet";
 import { MemberCardView } from "./member-card";
 import { MemberWelcome } from "./member-welcome";
@@ -29,17 +29,19 @@ export function MembershipSheet({membership:m,display,busy=false,message,photo,c
   if(display.surface==="S15"&&web&&m.tier==="member"&&m.state==="active"&&m.billing?.plan==="monthly"&&m.billing.platform==="web"&&m.available===true)return <Frame footer="sales" onClose={onClose}><YearlyCardView onOpen={onPortal}/><MemberText muted style={type.footnote}>{copy.renewal}</MemberText></Frame>;
   const invitation=display.surface==="S1"?copy.firstTitle:display.surface==="S7"?copy.weeklyTitle:display.surface==="S12"?copy.endedTitle:display.surface==="S13"?copy.winbackTitle:copy.title;
   const subtitle=display.surface==="S12"?copy.endedBody:display.surface==="S13"?copy.winbackBody:copy.subtitle;
-  return <Frame compact={display.surface==="S4"} footer={display.surface==="S4"?"none":sales?"sales":"close"} onClose={onClose}>
+  return <Frame compact={display.surface==="S4"} footer={display.surface==="S4"||sales?"none":"close"} onClose={onClose}>
     {display.surface==="S4"?<><MemberText style={type.title1}>{copy.limitTitle}</MemberText>{display.pending?<LimitFacts membership={m} pending={{...display.pending,free:()=>{onClose();display.pending!.free();}}}/>:null}</>:sales?<>
-      <MembershipHero photo={photo}/>
-      <Eyebrow style={{fontFamily:fonts.sansDisplay}}>{copy.membership}</Eyebrow><MemberText style={type.title1}>{invitation}</MemberText><MemberText muted>{subtitle}</MemberText>
+      <Eyebrow style={{fontFamily:fonts.sansDisplay}}>{copy.membership}</Eyebrow><MemberText style={type.title1}>{invitation}</MemberText>
     </>:null}
-    {sales?<><Hairline/>{display.surface!=="S4"?<BenefitRows focus={display.focus} weekly={display.surface==="S7"}/>:null}<PlanCards plan={plan} onSelect={setPlan}/>
+    {sales?<><PlanCards plan={plan} onSelect={setPlan}/>
       {m.trialEligible?<MemberText style={type.footnote}>{copy.trialTerms.replace("{price}",plan==="yearly"?copy.yearPrice:copy.monthPrice)}</MemberText>:null}
+      <MemberText muted style={type.footnote}>{copy.renewal}</MemberText>
       <PrimaryButton commit accent wrap label={m.trialEligible?copy.trialStart:plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} busyLabel={copy.busy} busy={busy} onPress={()=>onPurchase(plan,m.trialEligible)}/>
       {m.trialEligible?<QuietButton label={plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} onPress={()=>{if(!busy)onPurchase(plan,false);}}/>:null}
-      <MemberText muted style={type.footnote}>{copy.fairUse}</MemberText><MemberText muted style={type.footnote}>{copy.renewal}</MemberText>
+      {display.surface!=="S4"?<SalesExit onClose={onClose}/>:null}
       <View style={{flexDirection:"row",gap:24,justifyContent:"center"}}><QuietButton label={copy.terms} onPress={()=>router.push("/terms")}/><QuietButton label={copy.privacy} onPress={()=>router.push("/privacy")}/></View>
+      <MemberText muted style={type.footnote}>{copy.fairUse}</MemberText>
+      {display.surface!=="S4"?<><Hairline/><MemberText muted>{subtitle}</MemberText><BenefitRows focus={display.focus} weekly={display.surface==="S7"}/><MembershipHero photo={photo}/></>:null}
     </>:<>{display.billedBy?<MemberText>{words(copy.billedBy,{platform:display.billedBy})}</MemberText>:<MemberCardView membership={m} onPortal={onPortal}/ >}{m.available===false?<MemberText>{copy.aiUnavailable}</MemberText>:null}</>}
     {message?<Text accessibilityLiveRegion="polite" style={[type.callout,{color:p.membershipInk}]}>{message}</Text>:null}
   </Frame>;
