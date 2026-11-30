@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import { Platform, Pressable, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { layout, radius, type, usePalette } from "../../lib/theme";
-import { Eyebrow, Glass, Hairline, Icon } from "../lux";
+import { Glass, Hairline, Icon } from "../lux";
 
 /**
  * The settings page's pieces: a titled section, a glass card, and rows inside it, after the grouped lists of iOS
@@ -12,7 +12,7 @@ export function Section({ title, hint, children }: { title: string; hint?: strin
   const p = usePalette();
   return (
     <View style={{ gap: 12 }}>
-      <Eyebrow>{title}</Eyebrow>
+      <Text accessibilityRole="header" aria-level={2} style={[type.eyebrow, { color: p.ink2 }]}>{title}</Text>
       {children}
       {hint ? <Text style={[type.footnote, { color: p.ink3 }]}>{hint}</Text> : null}
     </View>
@@ -40,6 +40,7 @@ export function Row({
   accessory,
   leading,
   onPress,
+  buttonRef,
   danger = false,
   first = false,
   hint,
@@ -51,6 +52,7 @@ export function Row({
   accessory?: ReactNode;
   leading?: ReactNode;
   onPress?: () => void;
+  buttonRef?: Ref<View>;
   danger?: boolean;
   first?: boolean;
   /** What a screen reader says the row does, when the label alone doesn't. */
@@ -67,13 +69,13 @@ export function Row({
       </View>
       {value && valueNote ? (
         <View style={{ maxWidth: "50%", alignItems: "flex-end", gap: 2 }}>
-          <Text style={[type.callout, { color: p.ink2, textAlign: "right" }]} numberOfLines={1}>
+          <Text style={[type.callout, { color: p.ink2, textAlign: "right" }]}>
             {value}
           </Text>
           {valueNote}
         </View>
       ) : value ? (
-        <Text style={[type.callout, { color: p.ink2, maxWidth: "50%", textAlign: "right" }]} numberOfLines={1}>
+        <Text style={[type.callout, { color: p.ink2, maxWidth: "50%", textAlign: "right" }]}>
           {value}
         </Text>
       ) : null}
@@ -86,6 +88,7 @@ export function Row({
       {first ? null : <RowRule />}
       {onPress ? (
         <Pressable
+          ref={buttonRef}
           accessibilityRole="button"
           accessibilityLabel={value ? `${label}, ${value}` : label}
           accessibilityHint={hint}
