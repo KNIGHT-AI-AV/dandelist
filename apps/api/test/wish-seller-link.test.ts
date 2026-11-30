@@ -12,7 +12,9 @@ import { accepted } from "./consent-helper";
 vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.216.34" }] }));
 
 const fixture = readFileSync(new URL("./fixtures/seller-link-camera.html", import.meta.url), "utf8");
+const scoped = readFileSync(new URL("./fixtures/seller-link-scoped-microdata.html", import.meta.url), "utf8");
 const cameraUrl = "https://merchant.example/camera";
+const scopedUrl = new URL("https://www.merchant.example/product/4864");
 const photoUrl = "https://merchant.example/photos/field-camera-35-black.jpg";
 const eur = fixture.replaceAll("USD", "EUR");
 const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
@@ -27,6 +29,29 @@ describe("seller price evidence", () => {
       image: "/photos/field-camera-35-black.jpg",
     });
     expect(sellerOffer(eur)).toMatchObject({ currency: "EUR", amount: 249.95 });
+  });
+
+  it("matches a visible price with explicit currency in its own markup for an in-stock exact SKU", () => {
+    expect(sellerOffer(scoped, undefined, scopedUrl)).toMatchObject({ name: "Bench Board 2040", sku: "4864", amount: 4, currency: "USD" });
+  });
+
+  it.each([
+    ["a different offer URL", scoped.replace('"https://merchant.example/product/4864"', '"https://merchant.example/product/4865"')],
+    ["an unavailable exact product", scoped.replace("schema.org/InStock", "schema.org/OutOfStock")],
+    ["a contradictory rendered stock status", scoped.replace('itemprop="availability">in stock', 'itemprop="availability">sold out')],
+    ["a missing visible SKU", scoped.replace("<span>4864</span>", "<span>4865</span>")],
+    ["a mismatching rendered title", scoped.replace('mobile-title">Bench Board 2040', 'mobile-title">Other board')],
+    ["a different price currency", scoped.replace('<meta itemprop="priceCurrency" content="USD">', '<meta itemprop="priceCurrency" content="CAD">')],
+    ["an explicit competing currency", scoped.replace("<p>$4.00</p>", "<p>CAD 4.00</p>")],
+    ["a different rendered amount", scoped.replace("        $4.00", "        $4.50")],
+    ["a different machine amount", scoped.replace('<span itemprop="price" content="4">', '<span itemprop="price" content="7">')],
+    ["a non-scalar Offer price", scoped.replace('"price": 4,', '"price": [4],')],
+    ["hidden microdata", scoped.replace('<span itemprop="price"', '<span aria-hidden="true" itemprop="price"')],
+    ["a deposit", scoped.replace("Additional versions", "Refundable deposit")],
+    ["a starting price", scoped.replace("Additional versions", "Starting from $4.00")],
+    ["a currency-coded range floor", scoped.replace("Additional versions", "Models from 4.00 USD")],
+  ])("does not verify the scoped price with %s", (_case, page) => {
+    expect(sellerOffer(page, undefined, scopedUrl)).toBeUndefined();
   });
 
   it.each([
@@ -74,6 +99,7 @@ describe("manual wishlist seller link", () => {
     if (url.pathname === "/unreadable") return new Response(null, { status: 429 });
     if (url.pathname === "/eur") return html(eur);
     if (url.pathname === "/gbp") return html(fixture.replaceAll("USD", "GBP"));
+    if (url.href === scopedUrl.href) return html(scoped);
     if (url.href === photoUrl) return photoRedirect
       ? new Response(null, { status: 302, headers: { location: "https://images.example/new.png" } })
       : new Response(new Uint8Array(PNG.sync.write(new PNG({ width: 640, height: 640 }))), { headers: { "Content-Type": "image/png" } });
@@ -165,6 +191,13 @@ describe("manual wishlist seller link", () => {
     expect(preview).toMatchObject({ price: { source: { currency: "EUR", price: 249.95, rate: 1.2, rateDate: "2026-11-27" }, upfrontCents: 29994 } });
     const stale = "https://merchant.example/gbp";
     expect(await (await check(stale, token)).json()).toEqual({ url: stale });
+  });
+
+  it("issues a local confirmation for the exact-price microdata evidence", async () => {
+    const token = await signIn("one@example.com");
+    const preview = await result(await check(scopedUrl.href, token));
+    expect(preview.price).toMatchObject({ sku: "4864", upfrontCents: 400, source: { currency: "USD", price: 4 } });
+    expect((await save({ ...wish, sellerUrl: scopedUrl.href, sellerConfirmation: preview.confirmation }, token)).status).toBe(201);
   });
 
   it("requires consent and uses the existing public-page protections and per-account limit", async () => {

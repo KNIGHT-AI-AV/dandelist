@@ -186,13 +186,54 @@ export function structuredPrices(html: string): MarkupPrice[] {
 }
 
 const currencies = new Set(Intl.supportedValuesOf("currency"));
-const PRICE_CONTEXT = /\b(?:deposit|installments?|instalments?|down payment|reservation fee|starting (?:at|from)|(?:prices?|priced) from|from\s+(?:[A-Z]{3}\s+)?[$€£\d]|as low as|per\s+(?:person|guest|month|week|night|day|unit|seat)|monthly payment|\d+ (?:interest.free )?payments|members? (?:only|price)|trade.in|bundles?|(?:choose|select) (?:a |your )?(?:size|color|colour|variant))\b|\/\s*(?:mo|month|night|person|seat)\b/i;
+const PRICE_CONTEXT = /\b(?:deposit|installments?|instalments?|down payment|reservation fee|starting (?:at|from)|(?:prices?|priced) from|from\s+[$€£]\s*\d[\d.,]*|as low as|per\s+(?:person|guest|month|week|night|day|unit|seat)|monthly payment|\d+ (?:interest.free )?payments|members? (?:only|price)|trade.in|bundles?|(?:choose|select) (?:a |your )?(?:size|color|colour|variant))\b|\/\s*(?:mo|month|night|person|seat)\b/i;
+const schemaTerm = (value: unknown, name: string) =>
+  value === name || value === "https://schema.org/" + name || value === "http://schema.org/" + name;
 const schemaType = (o: Record<string, unknown>, name: string) =>
-  [o["@type"]].flat().some((t) => t === name || t === "https://schema.org/" + name || t === "http://schema.org/" + name);
+  [o["@type"]].flat().some((t) => schemaTerm(t, name));
 const plain = (s: string) => htmlToText(s).replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
+const decimalPrice = /^\d+(?:\.\d{1,3})?$/;
+const matchesPrice = (amount: unknown, expected: number) => decimalPrice.test(String(amount ?? "")) && Number(amount) === expected;
+const escapePattern = (value: string) => value.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
 
-/** Narrower than research: a single Product/Offer, an explicit currency, and matching seller text. */
-export function sellerOffer(html: string, prices = structuredPrices(html)): PageResult["sellerOffer"] {
+function sameListing(raw: unknown, current: URL): boolean {
+  if (typeof raw !== "string" || !URL.canParse(raw, current.href)) return false;
+  const expected = new URL(raw, current);
+  return !expected.username && !expected.password && !expected.hash &&
+    expected.protocol === current.protocol &&
+    expected.host.replace(/^www\./, "") === current.host.replace(/^www\./, "") &&
+    expected.pathname.replace(/\/+$/, "") === current.pathname.replace(/\/+$/, "") && expected.search === current.search;
+}
+
+/** Some pages put the currency in the visible price element's own microdata instead of spelling it out beside the amount. */
+function matchingPriceMicrodata(content: string, currency: string, amount: number, forms: ReadonlySet<string>, printed: RegExp): boolean {
+  let price = false;
+  let inStock = false;
+  for (const opened of content.matchAll(/<(span|data)\b[^>]*>/gi)) {
+    const tag = opened[0];
+    const field = attr(tag, "itemprop");
+    if (field !== "price" && field !== "availability") continue;
+    const start = opened.index! + tag.length;
+    const inner = content.slice(start, start + 512).split(new RegExp("</" + opened[1] + "\\s*>", "i"));
+    if (inner.length < 2) return false;
+    if (field === "availability") {
+      if (!/^in stock$/i.test(plain(inner[0]!))) return false;
+      inStock = true;
+      continue;
+    }
+    if (!matchesPrice(attr(tag, "content") ?? attr(tag, "value"), amount)) return false;
+    const currencies = Array.from(inner[0]!.matchAll(/<meta\b[^>]*>/gi), (meta) => meta[0])
+      .filter((meta) => attr(meta, "itemprop") === "priceCurrency");
+    if (currencies.length !== 1 || attr(currencies[0]!, "content") !== currency) return false;
+    const shown = printed.exec(plain(inner[0]!));
+    if (!shown || !forms.has((shown[1] ?? shown[2])!)) return false;
+    price = true;
+  }
+  return price && inStock;
+}
+
+/** Narrower than research: a single Product/Offer, an explicit currency, and a matching printed price. */
+export function sellerOffer(html: string, prices = structuredPrices(html), pageUrl?: URL): PageResult["sellerOffer"] {
   let product: Record<string, unknown> | undefined;
   for (const node of structuredObjects(html)) {
     if (schemaType(node, "ProductGroup")) return;
@@ -203,34 +244,48 @@ export function sellerOffer(html: string, prices = structuredPrices(html)): Page
   if (!product || ["hasVariant", "isVariantOf", "inProductGroupWithID", "variesBy"].some((key) => key in product)) return;
   const [offer, ...alternatives] = [product.offers].flat() as (Record<string, unknown> | null | undefined)[];
   if (!offer || alternatives.length || !schemaType(offer, "Offer") || schemaType(offer, "AggregateOffer") || priceBasis(offer) !== "price") return;
+  if (offer.availability !== undefined && !schemaTerm(offer.availability, "InStock") && !schemaTerm(offer.availability, "LimitedAvailability")) return;
   if (["includesObject", "eligibleQuantity", "priceValidUntil", "validFrom", "validThrough", "priceSpecification"].some((key) => key in offer)) return;
-  const rawPrice = String(offer.price ?? "");
+  const rawPrice = typeof offer.price === "number" || typeof offer.price === "string" ? String(offer.price) : "";
   const currency = typeof offer.priceCurrency === "string" ? offer.priceCurrency : "";
   const amount = Number(rawPrice);
-  if (!/^\d+(?:\.\d{1,3})?$/.test(rawPrice) || amount <= 0 || amount > 10_000_000_000 || !currencies.has(currency)) return;
+  if (!decimalPrice.test(rawPrice) || amount <= 0 || amount > 10_000_000_000 || !currencies.has(currency)) return;
   if (!prices.length || prices.some((p) => p.basis !== undefined || p.amount !== amount || p.currency !== currency)) return;
   const name = typeof product.name === "string" ? plain(product.name) : "";
   if (!name || name.length > 200) return;
+  const rawSku = product.sku;
+  const sku = typeof rawSku === "string" ? plain(rawSku) : Number.isSafeInteger(rawSku) ? String(rawSku) : "";
 
   const content = html
-    .replace(/<(head|nav|footer)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<(head|nav|footer|script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
     .replace(/<([a-z][\w-]*)\b[^>]{0,2048}?(?:\shidden(?=\s|=|>)|\saria-hidden\s*=\s*["']true["']|\sstyle\s*=\s*["'][^"']{0,512}(?:display\s*:\s*none|visibility\s*:\s*hidden))[^>]*>[\s\S]*?<\/\1>/gi, " ");
   const text = htmlToText(content);
   const headings = Array.from(content.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi), (m) => plain(m[1]!).toLowerCase());
-  if (headings.length !== 1 || headings[0] !== name.toLowerCase() || PRICE_CONTEXT.test(text) || PRICE_CONTEXT.test(name + " " + String(offer.description ?? ""))) return;
+  const offerText = name + " " + String(offer.description ?? "");
+  const fromPrice = new RegExp("\\bfrom\\s+(?:" + currency + "\\s*\\d|\\d[\\d.,]*\\s*" + currency + "\\b)", "i");
+  if (!headings.length || headings.some((heading) => heading !== name.toLowerCase()) ||
+      PRICE_CONTEXT.test(text) || PRICE_CONTEXT.test(offerText) || fromPrice.test(text) || fromPrice.test(offerText)) return;
   // A bare dollar sign can be USD, CAD, AUD or another dollar. Require a currency identifier in seller text.
   const currencyLabel = currency === "USD" ? "(?:USD|US\\$)" : currency === "EUR" ? "(?:EUR|€)" : currency === "GBP" ? "(?:GBP|£)" : currency;
-  const shownPrice = new RegExp("^(?:price\\s*:?\\s*)?(?:" + currencyLabel + "\\s*([\\d.,]+)|([\\d.,]+)\\s*" + currencyLabel + ")$", "i");
+  const printed = (label: string) => new RegExp("^(?:price\\s*:?\\s*)?(?:" + label + "\\s*([\\d.,]+)|([\\d.,]+)\\s*" + label + ")$", "i");
+  const shownPrice = printed(currencyLabel);
   const format = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
   const fixed = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
   const forms = new Set([rawPrice, String(amount), format.format(amount), fixed.format(amount), fixed.format(amount).replace(/,/g, "")]);
   const lines = text.split("\n").map((line) => line.trim());
   const statements = lines.map((line) => shownPrice.exec(line)).filter((line) => line !== null);
-  if (!statements.length || statements.some((m) => !forms.has((m[1] ?? m[2])!))) return;
   const otherPrice = /^(?:price\s*:?\s*)?(?:[A-Z]{3}\s*[$€£]?\s*[\d.,]+|[$€£]\s*[\d.,]+|[\d.,]+\s*[A-Z]{3})$/i;
-  if (lines.some((line) => otherPrice.test(line) && !shownPrice.test(line))) return;
+  const standalone = statements.length && statements.every((m) => forms.has((m[1] ?? m[2])!)) &&
+    !lines.some((line) => otherPrice.test(line) && !shownPrice.test(line));
+  if (!standalone) {
+    // The fallback ties a rendered price to the exact listing and visible SKU, so unrelated page prices carry no weight.
+    if (!pageUrl || !sameListing(offer.url, pageUrl) || !schemaTerm(offer.availability, "InStock") ||
+        !sku || sku.length > 100 || !new RegExp("\\b(?:sku|product\\s+id)\\s*:?\\s*" + escapePattern(sku) + "(?![\\w.-])", "i").test(plain(content))) return;
+    const explicitlyPriced = (line: string) => !/^(?:price\s*:?\s*)?\$\s*[\d.,]+$/i.test(line) && otherPrice.test(line);
+    if (lines.some((line) => explicitlyPriced(line) && !forms.has(shownPrice.exec(line)?.slice(1).find(Boolean) ?? ""))) return;
+    if (!matchingPriceMicrodata(content, currency, amount, forms, printed(currency === "USD" ? "(?:USD|US\\$|\\$)" : currencyLabel))) return;
+  }
 
-  const sku = typeof product.sku === "string" ? plain(product.sku) : "";
   const [image, ...otherImages] = [product.image].flat();
   return {
     name, amount, currency,
@@ -385,7 +440,7 @@ export async function getPage(raw: string, fetcher: Fetcher = publicFetch, selle
     const title = htmlToText(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "").slice(0, 200);
     const image = meta(html, "og:image");
     const prices = structuredPrices(html);
-    const seller = sellerUrlAllowed?.(url) && res.ok && !truncated && /(?:text\/html|application\/xhtml\+xml)/i.test(type) ? sellerOffer(html, prices) : undefined;
+    const seller = sellerUrlAllowed?.(url) && res.ok && !truncated && /(?:text\/html|application\/xhtml\+xml)/i.test(type) ? sellerOffer(html, prices, url) : undefined;
     return {
       ok: res.ok,
       url: url.toString(),
