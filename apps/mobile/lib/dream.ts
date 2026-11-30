@@ -1,6 +1,7 @@
 import type { DreamAction, DreamEvent, KeepLine, LifeContext, Widget } from "@dandelist/catalogue/dream";
 import { currentPersona, type PersonaId } from "./persona-state";
 import type { NewWish } from "./wishes";
+import type { ManualWishHandoff } from "./manual-wish-handoff";
 
 export type { DreamAction, DreamEvent, KeepLine, LifeContext, Widget };
 
@@ -11,7 +12,7 @@ export type { DreamAction, DreamEvent, KeepLine, LifeContext, Widget };
  */
 export type FeedItem =
   | { id: string; kind: "you"; text: string }
-  | { id: string; kind: "agent"; text: string; fresh?: boolean }
+  | { id: string; kind: "agent"; text: string; fresh?: boolean; manualWish?: ManualWishHandoff }
   | { id: string; kind: "step"; text: string; state: "running" | "done" }
   | { id: string; kind: "widget"; widget: Widget; live?: boolean };
 

@@ -16,13 +16,14 @@ import { Choices } from "../dream/choices";
 import { ServiceQuote, WishReady } from "../dream/quotes";
 import { AddAnotherPrompt } from "../add-another";
 import { KeyboardScroll, dockRoom } from "../inputs";
-import { Glass, Icon, PrimaryButton } from "../lux";
+import { Glass, Icon, PrimaryButton, QuietButton } from "../lux";
 import { Rise } from "../welcome/kit";
 import { endTask, startTask, updateTask } from "../../lib/activity";
 import { Delivery } from "../../lib/chat-delivery";
-import { useAuth } from "../../lib/auth";
+import { currentSignIn, useAuth } from "../../lib/auth";
 import { useDandy } from "../../lib/dandy";
 import { listedWish } from "../../lib/listed";
+import { handOffManualWish, type ManualWishHandoff } from "../../lib/manual-wish-handoff";
 import { takeQueuedWishes } from "../../lib/wish-queue";
 import {
   askingChoices,
@@ -66,7 +67,7 @@ const HEADER = 52;
 /** Within this of the end, new content keeps the chat at the end; further up, the reader is left where they are. */
 const PINNED_PX = 96;
 
-type Queued = { action: DreamAction; echo?: string };
+type Queued = { action: DreamAction; echo?: string; signIn?: number };
 type Row = { key: string; item: FeedItem } | { key: string; steps: StepLine[] };
 
 /** A small glass control for the chat's header, 44 pt tall to the touch. */
@@ -123,7 +124,7 @@ export function ChatPage() {
   const { width } = usePageSize();
   const gutter = layout.gutter(width);
   const auth = useAuth();
-  const { add, wishes } = useWishes();
+  const { add, wishes, status: wishesStatus } = useWishes();
   const dandy = useDandy();
   const pager = usePager();
   const home = useHome();
@@ -223,7 +224,7 @@ export function ChatPage() {
   const push = useCallback((item: FeedItem) => setFeed((f) => [...f, item]), []);
 
   const handle = useCallback(
-    (e: DreamEvent) => {
+    (e: DreamEvent, manualWish?: ManualWishHandoff) => {
       if (e.type === "text") push({ id: nextId(), kind: "agent", text: e.text, fresh: true });
       else if (e.type === "step")
         setFeed((f) => (f.some((x) => x.kind === "step" && x.id === e.id) ? f.map((x) => (x.kind === "step" && x.id === e.id ? { ...x, text: e.text, state: e.state } : x)) : [...f, { id: e.id, kind: "step", text: e.text, state: e.state }]));
@@ -234,7 +235,7 @@ export function ChatPage() {
       } else if (e.type === "life") setLife(e.life);
       else if (e.type === "error") {
         haptic.error();
-        push({ id: nextId(), kind: "agent", text: e.message, fresh: true });
+        push({ id: nextId(), kind: "agent", text: e.message, fresh: true, manualWish });
       }
     },
     [push],
@@ -265,6 +266,9 @@ export function ChatPage() {
     const ctrl = new AbortController();
     running.current = ctrl;
     const isQuiet = next.action.type === "swipe";
+    const manualWish = next.signIn !== undefined && !session.current && next.action.type === "message"
+      ? { signIn: next.signIn, text: next.action.text }
+      : undefined;
     // The turn's stream carries what running jobs show while it's open, starting with what the app missed; nothing else
     // shows events until it ends (review of #134).
     const turn = delivery.beginTurn();
@@ -286,7 +290,7 @@ export function ChatPage() {
       // Known from the first event, so a stream that breaks can still be caught up on.
       if (e.type === "start" && session.current !== e.sessionId) setSession(e.sessionId);
       if (e.type === "step" && e.state === "running" && task) updateTask(task, e.text);
-      handle(e);
+      handle(e, manualWish);
     };
     try {
       // The stream begins with anything the app missed since the last number it saw.
@@ -312,7 +316,11 @@ export function ChatPage() {
         }else if (sid && lostConnection(e)) void delivery.recover(sid);
         else {
           haptic.error();
-          push({ id: nextId(), kind: "agent", text: friendly(e, "I couldn't answer just now. Try again."), fresh: true });
+          const paused = refusal.status === 429 || refusal.status === 503;
+          push({
+            id: nextId(), kind: "agent", text: friendly(e, "I couldn't answer just now. Try again."), fresh: true,
+            manualWish: paused ? manualWish : undefined,
+          });
         }
       }
     } finally {
@@ -339,10 +347,10 @@ export function ChatPage() {
 
   const send = useCallback(
     (action: DreamAction, echo?: string) => {
-      queue.current.push({ action, echo });
+      queue.current.push({ action, echo, signIn: auth.user ? currentSignIn() : undefined });
       void pump();
     },
-    [pump],
+    [auth.user, pump],
   );
 
   const submit = useCallback(
@@ -590,15 +598,24 @@ export function ChatPage() {
             </Glass>
           </Rise>
         );
-      case "agent":
+      case "agent": {
+        const manualWish = f.manualWish;
         return (
           <Rise style={{ maxWidth: "94%" }}>
             <View accessibilityLiveRegion={isLast && f.fresh ? "polite" : "none"}>
               <StreamText text={f.text} fresh={!!f.fresh} style={[type.title3, { fontFamily: fonts.displayItalic, color: p.ink }]} />
+              {manualWish && wishesStatus === "ready" && !wishes.length && currentSignIn() === manualWish.signIn ? (
+                <QuietButton label="Enter it yourself" onPress={() => {
+                  if (currentSignIn() !== manualWish.signIn) return;
+                  handOffManualWish(manualWish);
+                  router.push({ pathname: "/wishes/manual", params: { fromResearch: "1" } });
+                }} style={{ alignSelf: "flex-start" }} />
+              ) : null}
               <ReportReply reply={{ id: f.id, sessionId, text: f.text }} />
             </View>
           </Rise>
         );
+      }
       case "widget":
         return <Rise onLayout={(e) => onWidgetLayout(f.id, e)}>{renderWidget(f.widget, !!f.live)}</Rise>;
       default:
