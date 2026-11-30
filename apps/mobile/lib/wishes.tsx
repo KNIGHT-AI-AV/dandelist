@@ -62,8 +62,8 @@ export interface WishDetails {
 export const NO_PRICE_YET = "No price yet";
 
 export function canEditManualWish(wish: Wish): boolean {
-  const { manualEntry, agent, worth, noPriceYet } = wish.details;
-  return manualEntry === true && !("sellerLink" in wish.details) && !agent?.runId && !worth && !noPriceYet;
+  const { manualEntry, agent, worth } = wish.details;
+  return manualEntry === true && !("sellerLink" in wish.details) && !agent?.runId && !worth;
 }
 
 export interface NewWish {
@@ -267,20 +267,26 @@ export function WishProvider({ children }: { children: ReactNode }) {
       async editManual(wish, name, upfrontCents) {
         const nextName = name.trim();
         const changedName = nextName !== wish.name;
-        const changedPrice = upfrontCents !== wish.item.upfrontCents;
+        const noPriceYet = wish.details.noPriceYet;
+        const changedPrice = noPriceYet || upfrontCents !== wish.item.upfrontCents;
         if (!changedName && !changedPrice) return;
         const res = await api(`/wishes/${wish.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            manualEdit: { name: wish.name, upfrontCents: wish.item.upfrontCents },
+            manualEdit: { name: wish.name, upfrontCents: wish.item.upfrontCents, ...(noPriceYet ? { noPriceYet } : {}) },
             ...(changedName ? { name: nextName } : {}),
             ...(changedPrice ? { upfrontCents } : {}),
           }),
         }).catch(() => null);
         if (!res?.ok) throw await failure(res, "Couldn't save the wish.");
         const saved = fromServer(((await res.json()) as { wish: ServerWish }).wish);
-        setWishes((ws) => ws.map((x) => x.id === wish.id ? { ...x, name: saved.name, item: { ...x.item, upfrontCents: saved.item.upfrontCents } } : x));
+        setWishes((ws) => ws.map((x) => {
+          if (x.id !== wish.id) return x;
+          const details = { ...x.details };
+          if (!saved.details.noPriceYet) delete details.noPriceYet;
+          return { ...x, name: saved.name, item: { ...x.item, upfrontCents: saved.item.upfrontCents }, details };
+        }));
       },
     }),
     [wishes, status, error, reload, api, setWishes, scope],
