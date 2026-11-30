@@ -265,19 +265,40 @@ export async function fetchPool(signal?: AbortSignal): Promise<PoolItem[]> {
   }
 }
 
+const PREVIEW_OFFLINE = "Couldn't reach Dandelist. Check your connection.";
+const PREVIEW_UNAVAILABLE = "That couldn't start just now. Try again in a moment.";
+const PREVIEW_REFUSALS = new Map([
+  ["Check your picks and try again.", 400],
+  ["Pick something first.", 400],
+  ["That's too much to send at once.", 413],
+  ["That's a lot of lists for one hour. Try again soon.", 429],
+  ["The agent is resting until tomorrow.", 429],
+]);
+
+class PreviewError extends Error {}
+
+export function previewErrorMessage(error: unknown): string {
+  return error instanceof PreviewError ? error.message : PREVIEW_UNAVAILABLE;
+}
+
 /** Reads a server-sent event stream, one JSON event at a time. Phones use Expo's fetch, which can read a stream. */
 async function readEvents<T>(path: string, body: unknown, onEvent: (e: T) => void, signal?: AbortSignal): Promise<void> {
   const doFetch = (Platform.OS === "web" ? fetch : streamingFetch) as typeof fetch;
-  const res = await doFetch(`${API_URL}${path}`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify(body), signal });
+  const connectionFailed = (error: unknown): never => {
+    if (signal?.aborted) throw error;
+    throw new PreviewError(PREVIEW_OFFLINE);
+  };
+  const res = await doFetch(`${API_URL}${path}`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify(body), signal }).catch(connectionFailed);
   if (!res.ok || !res.body) {
-    const b = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(b?.error ?? "That couldn't start just now. Try again in a moment.");
+    const b = (await res.json().catch(() => null)) as { error?: unknown } | null;
+    const refusal = b?.error;
+    throw new PreviewError(typeof refusal === "string" && PREVIEW_REFUSALS.get(refusal) === res.status ? refusal : PREVIEW_UNAVAILABLE);
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   for (;;) {
-    const { value, done } = await reader.read();
+    const { value, done } = await reader.read().catch(connectionFailed);
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     let cut: number;

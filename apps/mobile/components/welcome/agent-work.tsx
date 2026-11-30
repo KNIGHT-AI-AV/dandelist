@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Animated, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { ease, native } from "../../lib/motion";
 import { fonts, layout, type, usePalette, useType } from "../../lib/theme";
-import { streamPreview, type PreviewEvent, type WelcomeState } from "../../lib/welcome";
+import { previewErrorMessage, streamPreview, type PreviewEvent, type WelcomeState } from "../../lib/welcome";
 import { DandyAvatar } from "../dandy-avatar";
 import { AgentDot, EdgeFade, Eyebrow, Glass, Icon } from "../lux";
 import { DandyFields, useDandyDraft } from "../settings/dandy-editor";
@@ -74,11 +74,12 @@ export function AgentWork({ state, ready, waiting, onResult, onRestart }: { stat
       }
       draining = false;
     };
-    // fetch() rejects with a TypeError ("Failed to fetch") when the network is down; say that in plain words.
     streamPreview(state, (e) => {
       queue.current.push(e);
       void drain();
-    }, ctrl.signal).catch((e: Error) => !ctrl.signal.aborted && setError(e instanceof TypeError ? "Couldn't reach Dandelist. Check your connection." : e.message));
+    }, ctrl.signal).catch((error: unknown) => {
+      if (!ctrl.signal.aborted) setError(previewErrorMessage(error));
+    });
     return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt, ready]);
