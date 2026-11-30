@@ -94,9 +94,45 @@ it("requires an explicit Play review opt-in and a separate service account", () 
   const secret = JSON.stringify(account);
   const binding = { BILLING_REVIEW_GOOGLE_SERVICE_ACCOUNT_JSON: secret };
   const enabled = { ...source, ...binding, BILLING_REVIEW_GOOGLE_ENABLED: "1" };
-  expect(readReviewBillingEnv(live, { ...source, ...binding }, now.getTime())?.playAccount).toBeUndefined();
+  expect(readReviewBillingEnv(live, { ...source, ...binding }, now.getTime())?.playIdentity).toBeUndefined();
   expect(readReviewBillingEnv(live, { ...enabled, BILLING_REVIEW_ENABLED: "0" }, now.getTime())).toBeUndefined();
-  expect(readReviewBillingEnv(live, enabled, now.getTime())?.playAccount).toEqual(account);
+  expect(readReviewBillingEnv(live, enabled, now.getTime())?.playIdentity).toEqual({ kind: "pem", binding: account });
   expect(() => readReviewBillingEnv(live, { ...enabled, BILLING_REVIEW_GOOGLE_SERVICE_ACCOUNT_JSON: "malformed" }, now.getTime())).toThrow(/dedicated service account/);
   expect(() => readReviewBillingEnv({ ...live, BILLING_GOOGLE_SERVICE_ACCOUNT_JSON: secret }, enabled, now.getTime())).toThrow(/separate from production/);
+});
+
+const workload = {
+  client_email: "dandelist-review@fixture-project.iam.gserviceaccount.com",
+  audience: "//iam.googleapis.com/projects/1234567890/locations/global/workloadIdentityPools/review-pool/providers/aws-review",
+  aws_region: "us-east-1",
+  aws_role_arn: "arn:aws:iam::000000000001:role/dandelist-review-fixture",
+};
+const enabledWorkload = {
+  ...source,
+  BILLING_REVIEW_GOOGLE_ENABLED: "1",
+  BILLING_REVIEW_GOOGLE_WORKLOAD_IDENTITY_JSON: JSON.stringify(workload),
+};
+
+it("selects the dedicated keyless service account only in enabled Play review", () => {
+  expect(readReviewBillingEnv(live, enabledWorkload, now.getTime())?.playIdentity).toEqual({ kind: "workload", binding: workload });
+  expect(readReviewBillingEnv(live, { ...enabledWorkload, BILLING_REVIEW_GOOGLE_ENABLED: "0" }, now.getTime())?.playIdentity).toBeUndefined();
+  expect(readReviewBillingEnv(live, { ...enabledWorkload, BILLING_REVIEW_ENABLED: "0" }, now.getTime())).toBeUndefined();
+  expect(() => readReviewBillingEnv({
+    ...live,
+    BILLING_GOOGLE_SERVICE_ACCOUNT_JSON: JSON.stringify({ client_email: workload.client_email.toUpperCase() }),
+  }, enabledWorkload, now.getTime())).toThrow(/separate from production billing/);
+});
+
+it.each([
+  { BILLING_REVIEW_GOOGLE_SERVICE_ACCOUNT_JSON: "{}" },
+  { BILLING_REVIEW_GOOGLE_WORKLOAD_IDENTITY_JSON: undefined },
+  { BILLING_REVIEW_GOOGLE_WORKLOAD_IDENTITY_JSON: "invalid" },
+  { BILLING_REVIEW_GOOGLE_WORKLOAD_IDENTITY_JSON: JSON.stringify({ ...workload, private_key: "forbidden" }) },
+  { BILLING_REVIEW_GOOGLE_WORKLOAD_IDENTITY_JSON: JSON.stringify({ ...workload, token_url: "https://example.invalid" }) },
+  { BILLING_REVIEW_GOOGLE_WORKLOAD_IDENTITY_JSON: JSON.stringify({ ...workload, audience: "https://example.invalid" }) },
+  { BILLING_REVIEW_GOOGLE_WORKLOAD_IDENTITY_JSON: JSON.stringify({ ...workload, aws_role_arn: "arn:aws:iam::000000000001:user/wrong" }) },
+  { BILLING_REVIEW_GOOGLE_WORKLOAD_IDENTITY_JSON: JSON.stringify({ ...workload, aws_region: "https://example.invalid" }) },
+  { BILLING_REVIEW_GOOGLE_WORKLOAD_IDENTITY_JSON: JSON.stringify({ ...workload, client_email: "anyone@example.invalid" }) },
+])("rejects ambiguous, missing or out-of-scope Play workload bindings", patch => {
+  expect(() => readReviewBillingEnv(live, { ...enabledWorkload, ...patch }, now.getTime())).toThrow(/dedicated service account/);
 });

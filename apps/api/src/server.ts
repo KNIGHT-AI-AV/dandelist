@@ -15,6 +15,7 @@ import { createReviewHandler } from "./billing/review";
 import { readReviewBillingEnv } from "./billing/review-env";
 import { googlePlayAccessToken } from "./billing/google-auth";
 import { PlaySubscriptionClient } from "./billing/play-client";
+import { reviewPlayWorkloadAccessToken } from "./billing/play-review-workload";
 
 const env = readEnv();
 const review = readReviewBillingEnv(env, process.env, Date.now());
@@ -74,7 +75,12 @@ if (env.BILLING_SANDBOX_ENABLED && !env.ENTITLEMENTS_ENABLED) {
 }
 const reviewDb = review && await openDb(review.databaseUrl);
 if (reviewDb) await migrate(reviewDb);
-const reviewPlay = review?.playAccount && new PlaySubscriptionClient(googlePlayAccessToken(review.playAccount));
+const reviewIdentity = review?.playIdentity;
+const reviewPlay = reviewIdentity && new PlaySubscriptionClient(
+  reviewIdentity.kind === "workload"
+    ? reviewPlayWorkloadAccessToken(reviewIdentity.binding)
+    : googlePlayAccessToken(reviewIdentity.binding),
+);
 const app = review && reviewDb
   ? createReviewHandler(deps, { db: reviewDb, jwtSecret: review.jwtSecret, codePepper: review.codePepper, reviewLogin: review.reviewLogin, inference: {
       ...review.inference,
