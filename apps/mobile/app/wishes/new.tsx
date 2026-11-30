@@ -15,7 +15,7 @@ import { RefinePanel } from "../../components/refine";
 import { AddAnotherDock } from "../../components/add-another";
 import { AskNote } from "../../components/ask";
 import { endTask, startTask } from "../../lib/activity";
-import { useAuth } from "../../lib/auth";
+import { currentSignIn, useAuth } from "../../lib/auth";
 import { fonts, layout, radius, space, type, usePalette, useType } from "../../lib/theme";
 import { MAIN } from "../../lib/landmark";
 import { useWishes, type WishTier } from "../../lib/wishes";
@@ -38,6 +38,7 @@ import { LimitNotice } from "../../components/membership/limit-sheet";
 import { LastResearchNote,AfterSuccessCard } from "../../components/membership/inline-surfaces";
 import { useMembershipUI,useMembershipTask,type PendingResearch } from "../../lib/membership/ui";
 import { takeWish } from "../../lib/membership/continuation";
+import { handOffManualWish } from "../../lib/manual-wish-handoff";
 
 /** The research hero's height, and its shape as the aspect the shuffle picks catalogue crops for. */
 const HERO_HEIGHT = 440;
@@ -74,6 +75,7 @@ const TITLE_OVER = 150;
 
 export default function NewWish() {
   const { api,user } = useAuth();
+  const signIn = currentSignIn();
   const membership=useMembershipUI();
   const [typing,setTyping]=useState(false);
   useMembershipTask("typing",typing);
@@ -177,12 +179,18 @@ export default function NewWish() {
   const resumed=useRef(false);
   useEffect(()=>{if(handedParams.membershipResume==="1"&&!resumed.current&&membership.value&&membership.value.tier!=="free"){resumed.current=true;router.setParams({membershipResume:undefined});const request=takeWish(user?.id??"");if(request)void hunt(request,true);else void read();}},[membership.value]);
 
+  function enterManually() {
+    if (currentSignIn() !== signIn) return;
+    const destination = text.trim() ? handOffManualWish({ signIn, text }) : "/wishes/manual";
+    router.push(destination);
+  }
+
   // The hunt starts from the words at once (owner, 2026-10-29: no button to find the price after sending, no questions
   // first). The agent picks the likely answer to each question; "Refine it" changes them and hunts again.
   async function hunt(wish: { text: string; price?: boolean } | { draft: Draft; answers: Answer[] },verifiedResume=false) {
     if(!alive.current||reading||working)return;
     field.current?.blur();setTyping(false);
-    const action:PendingResearch={kind:"hunt",title:text.trim()||("draft" in wish?wish.draft.title:""),resume:()=>void hunt(wish,true),free:()=>router.push({pathname:"/wishes/manual",params:{name:text.trim()}}),intent:{type:"wish",text:text.trim(),request:wish}};
+    const action:PendingResearch={kind:"hunt",title:text.trim()||("draft" in wish?wish.draft.title:""),resume:()=>void hunt(wish,true),free:enterManually,intent:{type:"wish",text:text.trim(),request:wish}};
     if(!verifiedResume&&membership.value?.allowances.hunt.left===0){await membership.open("S4",action);return;}
     setError(null);
     setReading(true);
@@ -356,7 +364,7 @@ export default function NewWish() {
             <ErrorLine>{error}</ErrorLine>
             <AllowanceMeter/>
             <LimitNotice/>
-            <QuietButton label="Enter it yourself" onPress={() => router.push("/wishes/manual")} style={{ alignSelf: "flex-start" }} />
+            <QuietButton label="Enter it yourself" onPress={enterManually} style={{ alignSelf: "flex-start" }} />
         </KeyboardScroll>
         <KeyboardDock onHeight={setAskDock}>
           <LastResearchNote/>
@@ -439,6 +447,7 @@ export default function NewWish() {
             <Glass style={{ padding: layout.cardPad, gap: 12 }}>
               <ErrorLine>{run.error}</ErrorLine>
               <PrimaryButton label="Try again" onPress={retry} />
+              <QuietButton label="Enter it yourself" onPress={enterManually} />
             </Glass>
           ) : null}
 
@@ -529,7 +538,7 @@ export default function NewWish() {
           ) : result && !result.options.length ? (
             <Glass style={{ padding: layout.cardPad, gap: 12 }}>
               <Text style={[type.callout, { color: p.ink }]}>No price we could stand behind turned up for this one. You can add it with your own price.</Text>
-              <PrimaryButton label="Enter it yourself" onPress={() => router.push("/wishes/manual")} />
+              <PrimaryButton label="Enter it yourself" onPress={enterManually} />
             </Glass>
           ) : null}
         </View>
