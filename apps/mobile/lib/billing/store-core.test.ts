@@ -89,6 +89,15 @@ describe("account-bound store lifecycle", () => {
   it("an empty restore does not claim entitlement", async () => {
     const f = fixture(); vi.mocked(f.bridge.restore).mockResolvedValueOnce([]); await f.controller.restore(); expect(f.events.at(-1)).toEqual({ status: "idle" }); expect(f.verify).not.toHaveBeenCalled();
   });
+  it("an explicit restore can refresh a previously verified transaction without finishing it again", async () => {
+    const f = fixture();
+    await f.controller.list(); f.emit(purchase()); await flush();
+    const paidThrough = { state: "active", expiresAt: "2026-12-30T00:00:00Z", hasPremiumEntitlement: true } as const;
+    f.verify.mockResolvedValueOnce({ verified: true, userId, access: paidThrough });
+    await f.controller.restore();
+    expect(f.verify).toHaveBeenCalledTimes(2); expect(f.bridge.finish).toHaveBeenCalledTimes(1);
+    expect(f.events.at(-1)).toEqual({ status: "complete", access: paidThrough });
+  });
 });
 
 describe("billing HTTP response boundary", () => {

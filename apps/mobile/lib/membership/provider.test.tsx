@@ -4,8 +4,15 @@ import { afterEach,beforeEach,expect,it,vi } from "vitest";
 import type { Membership } from "./state";
 import type { UI,PendingResearch } from "./ui";
 import type { SurfaceId } from "./schedule";
+import { STORE_PRODUCTS } from "../billing/store-core";
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 const h=vi.hoisted(()=>({owner:"a" as string|null,session:1,consent:"accepted",route:"/wishes/new",platform:"web",status:200,api:vi.fn(),link:vi.fn(),replace:vi.fn(),help:false,eventWait:null as Promise<Response>|null,billing:"trial",value:null as Membership|null,tasks:[] as object[],appState:null as ((s:string)=>void)|null,probe:null as SurfaceId|null,notBefore:0,identity:"",consume:false,eventStatus:204}));
+const sdk=vi.hoisted(()=>({initConnection:vi.fn(),endConnection:vi.fn(),fetchProducts:vi.fn(),isEligibleForIntroOfferIOS:vi.fn(),requestPurchase:vi.fn(),finishTransaction:vi.fn(),getAvailablePurchases:vi.fn(),syncIOS:vi.fn(),showManageSubscriptionsIOS:vi.fn(),purchase:null as ((value:unknown)=>void)|null,error:null as ((value:unknown)=>void)|null}));
+vi.mock("expo-crypto",()=>({CryptoDigestAlgorithm:{SHA256:"SHA-256"},digestStringAsync:async()=>"a".repeat(64)}));
+vi.mock("expo-iap",()=>({...sdk,ErrorCode:{UserCancelled:"user-cancelled"},
+  purchaseUpdatedListener:(fn:typeof sdk.purchase)=>{sdk.purchase=fn;return {remove:()=>{sdk.purchase=null;}};},
+  purchaseErrorListener:(fn:typeof sdk.error)=>{sdk.error=fn;return {remove:()=>{sdk.error=null;}};},
+}));
 vi.mock("react-native",()=>({Platform:{get OS(){return h.platform;}},Linking:{openURL:(url:string)=>h.link(url)},AppState:{addEventListener:(_n:string,fn:(s:string)=>void)=>{h.appState=fn;return {remove(){}};}}}));
 vi.mock("expo-router",()=>({usePathname:()=>h.route,useFocusEffect:(fn:()=>void)=>useEffect(fn,[fn]),router:{replace:(url:unknown)=>h.replace(url)}}));
 vi.mock("../auth",()=>({currentSignIn:()=>h.session,bindToSignIn:(api:unknown)=>api,useAuth:()=>({status:h.owner?"signedIn":"signedOut",user:h.owner?{id:h.owner}:null,api:h.api})}));
@@ -47,7 +54,7 @@ beforeEach(()=>{
     throw Error("unexpected local request");
   });
 });
-afterEach(async()=>{await act(async()=>root?.unmount());root=null;vi.useRealTimers();vi.unstubAllGlobals();});
+afterEach(async()=>{await act(async()=>root?.unmount());root=null;vi.useRealTimers();vi.unstubAllGlobals();vi.unstubAllEnvs();});
 it.each(["composer","research","settings","chrome","membership","return"])("200 gate suppresses every connected %s entry on 404",async _place=>{h.status=404;await mount();expect(ui.value).toBeNull();await act(async()=>{expect(await ui.open()).toBe(false);});expect(sheets()).toHaveLength(0);expect(h.api.mock.calls.filter(([p])=>String(p).includes("billing"))).toHaveLength(0);});
 it.each(["required","checking","failed","none"])("consent %s performs no membership, event or billing work",async consent=>{h.consent=consent;await mount();expect(ui.value).toBeNull();expect(h.api).not.toHaveBeenCalled();});
 it("signed out has no new surface or network work",async()=>{h.owner=null;await mount();expect(ui.value).toBeNull();expect(h.api).not.toHaveBeenCalled();});
@@ -76,6 +83,135 @@ it("S4 second attempt becomes compact inline facts",async()=>{await mount();cons
 it("S4 transport limit preserves the authoritative reset and a pool pause stays information only",async()=>{await mount();const action=pending(),resetAt="2026-12-02T00:00:00Z";await act(async()=>{expect(await ui.handle({status:429,code:"allowance_pool",resetAt},action)).toBe(true);});expect(sheets()[0]!.props.display.pending).toMatchObject({title:action.title,resetAt,information:true});await act(async()=>ui.purchase("yearly",true));expect(h.api.mock.calls.some(([p])=>p.includes("billing"))).toBe(false);});
 it.each(["ios","android"])("native %s never invokes trial, checkout or portal",async platform=>{h.platform=platform;await mount();await act(async()=>{await ui.open();});await act(async()=>{await ui.purchase("yearly",true);await ui.purchase("monthly");await ui.portal();});expect(h.api.mock.calls.some(([p])=>p.includes("billing"))).toBe(false);expect(h.link).not.toHaveBeenCalled();});
 it("native member cannot open web management even when billed by Stripe",async()=>{h.platform="ios";h.value={...base(),tier:"member",state:"active",surfaces:[],billing:{...base().billing!,platform:"web",plan:"monthly"}};await mount();await act(async()=>ui.portal());expect(h.link).not.toHaveBeenCalled();expect(h.api.mock.calls.some(([p])=>p.includes("billing"))).toBe(false);});
+
+const retailUser="11111111-2222-4333-8444-555555555555";
+const retailExpiry="2026-12-30T00:00:00Z";
+const receipt=(patch:Record<string,unknown>={})=>({id:"synthetic-transaction",productId:STORE_PRODUCTS.annual,storeId:"apple",purchaseState:"purchased",purchaseToken:"synthetic-jws",...patch});
+function retailFixture(platform:"ios"|"android"="ios",verifier=true,reply?:()=>Promise<Response>){
+  vi.stubEnv("EXPO_PUBLIC_NATIVE_MEMBERSHIP","1");vi.stubEnv("EXPO_PUBLIC_BILLING_SANDBOX","0");
+  Object.assign(h,{owner:retailUser,platform,route:"/wishes"});
+  sdk.initConnection.mockResolvedValue(true);sdk.requestPurchase.mockResolvedValue(null);sdk.endConnection.mockResolvedValue(undefined);
+  sdk.isEligibleForIntroOfferIOS.mockResolvedValue(true);sdk.getAvailablePurchases.mockResolvedValue([]);
+  sdk.finishTransaction.mockResolvedValue(undefined);sdk.syncIOS.mockResolvedValue(undefined);
+  const playPhase={billingPeriod:"P1Y",formattedPrice:"49,99 €",priceAmountMicros:"49990000",recurrenceMode:1};
+  sdk.fetchProducts.mockResolvedValue(platform==="ios"?[{platform,type:"subs",id:STORE_PRODUCTS.annual,title:"Yearly",typeIOS:"auto-renewable-subscription",subscriptionGroupIdIOS:"real-shaped-group",subscriptionPeriodNumberIOS:"1",subscriptionPeriodUnitIOS:"year",displayPrice:"49,99 €",subscriptionOffers:[{type:"introductory",paymentMode:"free-trial",period:{unit:"week",value:2}}]}]:[
+    {platform,type:"subs",id:STORE_PRODUCTS.annual,title:"Yearly",displayPrice:"0,00 €",subscriptionOffers:[
+      {displayPrice:"0,00 €",offerTokenAndroid:"test-intro",basePlanIdAndroid:"annual",pricingPhasesAndroid:{pricingPhaseList:[{...playPhase,formattedPrice:"0,00 €",recurrenceMode:2},playPhase]}},
+      {displayPrice:"Other product-level price",offerTokenAndroid:"test-base",basePlanIdAndroid:"annual",pricingPhasesAndroid:{pricingPhaseList:[playPhase]}},
+    ]},
+  ]);
+  const original=h.api.getMockImplementation()!;
+  h.api.mockImplementation(async(path:string,init?:RequestInit)=>{
+    if(path==="/me/billing/")return verifier?Response.json({stores:{[platform]:true}}):Response.json({stores:{[platform]:false}});
+    if(path==="/me/billing/apple"||path==="/me/billing/google"){
+      if(reply)return reply();
+      h.value={...base(),tier:"member",state:"active",trialEligible:false,surfaces:[],billing:{platform,plan:"yearly",expiresAt:retailExpiry,trialEndsAt:null,cancelAtPeriodEnd:false}};
+      return Response.json({verified:true,userId:retailUser,access:{state:"active",expiresAt:retailExpiry,hasPremiumEntitlement:true}});
+    }
+    if(path==="/me/billing/trial"){
+      h.value={...base(),tier:"trial",state:"trialing",trialEligible:false,surfaces:[],billing:{platform,plan:null,expiresAt:retailExpiry,trialEndsAt:retailExpiry,cancelAtPeriodEnd:false}};
+      return Response.json({access:{state:"trialing",expiresAt:retailExpiry,hasPremiumEntitlement:true}});
+    }
+    return original(path,init);
+  });
+}
+const openRetail=async()=>{
+  await mount();await act(async()=>{expect(await ui.open()).toBe(true);});
+  if(ui.nativeStore)await vi.waitFor(async()=>{await act(async()=>{});expect(ui.nativeStore?.busy).toBe(false);});
+  return sheets()[0]!.props.nativeStore as NonNullable<UI["nativeStore"]>;
+};
+
+it("native Settings opens account-bound Apple purchase using the displayed local terms, waits through pending, and refreshes access after verification",async()=>{
+  retailFixture();const store=await openRetail();const plan=store.plans[0]!;
+  expect(plan).toEqual({plan:"yearly",price:"49,99 €",appleTrial:true});expect(sdk.isEligibleForIntroOfferIOS).toHaveBeenCalledWith("real-shaped-group");
+  await act(async()=>{await Promise.all([store.purchase(plan),store.purchase(plan)]);});
+  expect(sdk.requestPurchase).toHaveBeenCalledTimes(1);
+  expect(sdk.requestPurchase).toHaveBeenCalledWith({type:"subs",request:{apple:{sku:STORE_PRODUCTS.annual,appAccountToken:retailUser,andDangerouslyFinishTransactionAutomatically:false}}});
+  expect(ui.value?.tier).toBe("free");
+  await act(async()=>sdk.purchase?.(receipt({purchaseState:"pending",purchaseToken:null})));
+  expect(ui.nativeStore?.status).toBe("pending");expect(sdk.finishTransaction).not.toHaveBeenCalled();
+  await act(async()=>{await ui.dismiss();});
+  await act(async()=>sdk.purchase?.(receipt()));
+  expect(ui.value?.tier).toBe("member");expect(sdk.finishTransaction).toHaveBeenCalledTimes(1);
+  const verify=h.api.mock.calls.find(([path])=>path==="/me/billing/apple")!;
+  expect(JSON.parse(String(verify[1].body))).toEqual({signedTransaction:"synthetic-jws"});
+  expect(h.api.mock.calls.some(([path])=>path==="/me/billing/checkout")).toBe(false);
+});
+
+it.each(["app", "store"])("Apple only displays a trial when the %s and the other authority both agree",async source=>{
+  retailFixture();if(source==="app")h.value={...base(),trialEligible:false};else sdk.isEligibleForIntroOfferIOS.mockResolvedValue(false);
+  const store=await openRetail();expect(store.plans[0]?.appleTrial).toBe(false);
+});
+
+it("an Apple trial or local price change after display requires a fresh choice",async()=>{
+  retailFixture();const store=await openRetail();const plan=store.plans[0]!;
+  sdk.isEligibleForIntroOfferIOS.mockResolvedValue(false);
+  await act(async()=>store.purchase(plan));
+  expect(sdk.requestPurchase).not.toHaveBeenCalled();expect(ui.nativeStore?.plans[0]?.appleTrial).toBe(false);
+});
+
+it("unconfigured Play verification never loads native Billing while an unapproved build leaves the Settings surface unchanged",async()=>{
+  retailFixture("android",false);vi.stubEnv("EXPO_PUBLIC_NATIVE_MEMBERSHIP","0");
+  expect(await openRetail()).toBeUndefined();expect(sdk.initConnection).not.toHaveBeenCalled();
+  vi.stubEnv("EXPO_PUBLIC_NATIVE_MEMBERSHIP","1");await mount();
+  expect(ui.nativeStore?.status).toBe("unavailable");expect(sdk.initConnection).not.toHaveBeenCalled();
+});
+
+it.each(["off","consent"])("retail-enabled builds preserve the %s gate before any store read",async gate=>{
+  retailFixture();if(gate==="off")h.status=404;else h.consent="required";
+  await mount();await act(async()=>expect(await ui.open()).toBe(false));
+  expect(ui.nativeStore).toBeUndefined();expect(sdk.initConnection).not.toHaveBeenCalled();
+  expect(h.api.mock.calls.some(([path])=>String(path).startsWith("/me/billing"))).toBe(false);
+});
+
+it("Play uses the localized recurring base price and token, and a user cancellation never verifies or grants",async()=>{
+  retailFixture("android");const store=await openRetail();const plan=store.plans[0]!;
+  expect(plan).toEqual({plan:"yearly",price:"49,99 €",offerToken:"test-base",appleTrial:false});
+  sdk.requestPurchase.mockRejectedValueOnce({code:"user-cancelled"});
+  await act(async()=>store.purchase(plan));
+  expect(sdk.requestPurchase).toHaveBeenCalledWith({type:"subs",request:{google:{skus:[STORE_PRODUCTS.annual],obfuscatedAccountId:"a".repeat(64),subscriptionOffers:[{sku:STORE_PRODUCTS.annual,offerToken:"test-base"}]}}});
+  expect(ui.nativeStore?.status).toBe("cancelled");expect(ui.value?.tier).toBe("free");expect(sdk.finishTransaction).not.toHaveBeenCalled();
+});
+
+it("Play no-card trial begins only through its deliberate action and refreshes the saved account",async()=>{
+  retailFixture("android");const store=await openRetail();expect(ui.value?.tier).toBe("free");
+  await act(async()=>store.startTrial());expect(ui.value?.tier).toBe("trial");
+  expect(sdk.requestPurchase).not.toHaveBeenCalled();
+  const trial=h.api.mock.calls.find(([path])=>path==="/me/billing/trial")!;
+  expect(JSON.parse(String(trial[1].body))).toEqual({platform:"android"});
+});
+
+it("Settings restore handles a partial failure while reflecting any independently verified access",async()=>{
+  retailFixture();await mount();
+  sdk.getAvailablePurchases.mockResolvedValueOnce([receipt(),receipt({id:"bad",purchaseToken:null})]);
+  await act(async()=>ui.nativeStore!.restore());
+  expect(sdk.syncIOS).toHaveBeenCalledTimes(1);expect(sdk.finishTransaction).toHaveBeenCalledTimes(1);
+  expect(ui.value?.tier).toBe("member");expect(ui.nativeStore?.status).toBe("retry");
+});
+
+it("returning from native management refreshes the verified paid-through date in Settings",async()=>{
+  retailFixture();
+  const billing={platform:"ios",plan:"yearly",expiresAt:retailExpiry,trialEndsAt:null,cancelAtPeriodEnd:false} as const;
+  const active:Membership={...base(),tier:"member",state:"active",surfaces:[],billing};
+  h.value=active;sdk.showManageSubscriptionsIOS.mockImplementationOnce(async()=>{h.value={...active,billing:{...billing,cancelAtPeriodEnd:true}};});
+  await mount();await act(async()=>ui.nativeStore!.manage("ios","yearly"));
+  expect(sdk.showManageSubscriptionsIOS).toHaveBeenCalledTimes(1);
+  expect(ui.value?.billing).toMatchObject({cancelAtPeriodEnd:true,expiresAt:retailExpiry});expect(ui.value?.tier).toBe("member");
+  expect(h.link).not.toHaveBeenCalled();
+});
+
+it("a changed sign-in during authenticated restore never finishes or publishes the old purchase",async()=>{
+  let resolve!:(r:Response)=>void;
+  retailFixture("ios",true,()=>new Promise(r=>{resolve=r;}));await mount();
+  sdk.getAvailablePurchases.mockResolvedValueOnce([receipt()]);
+  let restoring!:Promise<void>;
+  await act(async()=>{restoring=ui.nativeStore!.restore();});
+  await vi.waitFor(()=>expect(resolve).toBeTypeOf("function"));
+  h.owner="66666666-2222-4333-8444-555555555555";h.session++;
+  await mount();
+  await act(async()=>{resolve(Response.json({verified:true,userId:retailUser,access:{state:"active",expiresAt:retailExpiry,hasPremiumEntitlement:true}}));await restoring;});
+  expect(sdk.finishTransaction).not.toHaveBeenCalled();expect(ui.value?.tier).toBe("free");
+});
 it("S17 waits through a task and acknowledges a verified purchase when the app becomes calm",async()=>{vi.useFakeTimers();h.value={...base(),tier:"member",state:"active",surfaces:["S17"]};await mount();const release=ui.begin("typing");await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});expect(sheets()).toHaveLength(0);release();await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});expect(sheets()[0]!.props.display.surface).toBe("S17");});
 it.each(["already_member","ai_unavailable"])("%s turns an open sales surface into information only",async code=>{await mount();await act(async()=>{await ui.open();});h.billing=code;await act(async()=>ui.purchase("yearly"));expect(sheets()[0]!.props.display.information).toBe(true);if(code==="already_member")expect(sheets()[0]!.props.display.billedBy).toBe("Apple");else expect(ui.message).toContain("unavailable");const n=h.api.mock.calls.length;await act(async()=>ui.purchase("monthly"));expect(h.api.mock.calls).toHaveLength(n);});
 

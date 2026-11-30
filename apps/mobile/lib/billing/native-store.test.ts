@@ -1,11 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { nativeStore } from "./native-store";
+import { manageStoreSubscriptions, nativeStore } from "./native-store";
 import { STORE_PRODUCTS } from "./store-core";
 const h = vi.hoisted(() => ({
   purchase: undefined as ((p: unknown) => void) | undefined,
   error: undefined as ((e: unknown) => void) | undefined,
-  remove: vi.fn(), initConnection: vi.fn(), fetchProducts: vi.fn(), requestPurchase: vi.fn(), finishTransaction: vi.fn(), getAvailablePurchases: vi.fn(), syncIOS: vi.fn(), endConnection: vi.fn(), isEligibleForIntroOfferIOS: vi.fn(),
+  remove: vi.fn(), initConnection: vi.fn(), fetchProducts: vi.fn(), requestPurchase: vi.fn(), finishTransaction: vi.fn(), getAvailablePurchases: vi.fn(), syncIOS: vi.fn(), endConnection: vi.fn(), isEligibleForIntroOfferIOS: vi.fn(), showManageSubscriptionsIOS: vi.fn(), openURL: vi.fn(),
 }));
+vi.mock("react-native", () => ({ Linking: { openURL: h.openURL } }));
 vi.mock("expo-iap", () => ({ ...h, ErrorCode: { UserCancelled: "user-cancelled" }, purchaseUpdatedListener: (listener: typeof h.purchase) => { h.purchase = listener; return { remove: h.remove }; }, purchaseErrorListener: (listener: typeof h.error) => { h.error = listener; return { remove: h.remove }; } }));
 beforeEach(() => { vi.clearAllMocks(); h.fetchProducts.mockResolvedValue([]); h.initConnection.mockResolvedValue(true); h.requestPurchase.mockResolvedValue(null); h.finishTransaction.mockResolvedValue(true); h.endConnection.mockResolvedValue(true); h.isEligibleForIntroOfferIOS.mockResolvedValue(true); });
 const raw = { id: "fixture-tx", productId: STORE_PRODUCTS.monthly, storeId: "apple", purchaseState: "purchased", purchaseToken: "fixture-jws" };
@@ -65,4 +66,14 @@ it("never calls Apple's eligibility helper for Android products", async () => {
 it("drops cached group metadata when the native connection closes", async () => {
   h.fetchProducts.mockResolvedValue([{ id: STORE_PRODUCTS.monthly, type: "subs", platform: "ios", subscriptionGroupIdIOS: "fixture-group" }]);
   const store = await nativeStore("ios"); await store.products(); await store.close(); expect(await store.eligibleForTrial(STORE_PRODUCTS.monthly)).toBe(false); expect(h.isEligibleForIntroOfferIOS).not.toHaveBeenCalled();
+});
+it("opens the correct store's subscription management for the account's verified billing source", async () => {
+  await manageStoreSubscriptions("ios", "ios", STORE_PRODUCTS.monthly);
+  expect(h.showManageSubscriptionsIOS).toHaveBeenCalledTimes(1); expect(h.openURL).not.toHaveBeenCalled();
+  await manageStoreSubscriptions("android", "android", STORE_PRODUCTS.annual);
+  expect(h.openURL).toHaveBeenLastCalledWith(`https://play.google.com/store/account/subscriptions?sku=${STORE_PRODUCTS.annual}&package=com.knightaiav.dandelist`);
+  await manageStoreSubscriptions("ios", "android");
+  expect(h.openURL).toHaveBeenLastCalledWith("https://apps.apple.com/account/subscriptions");
+  await manageStoreSubscriptions("android", "android", "unsupported-sku");
+  expect(h.openURL).toHaveBeenLastCalledWith("https://play.google.com/store/account/subscriptions");
 });

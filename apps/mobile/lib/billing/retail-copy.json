@@ -1,0 +1,20 @@
+{
+  "status": "CLEANED",
+  "monthlyPrice": "{price} per month",
+  "yearlyPrice": "{price} per year",
+  "appleTrial": "14 days free, then {price}. Cancel at least 24 hours before the trial ends to avoid being charged.",
+  "appleRenewal": "Renews through Apple until cancelled. Cancel in Apple subscriptions at least 24 hours before renewal.",
+  "playRenewal": "Renews through Google Play until cancelled. Manage or cancel in Google Play subscriptions.",
+  "continueApple": "Review purchase in the App Store",
+  "continuePlay": "Review purchase in Google Play",
+  "restore": "Restore purchases",
+  "restoreEmpty": "No purchases were found for this store account.",
+  "pending": "Your store purchase is pending. Membership updates after the store confirms it.",
+  "verifying": "Checking your purchase with the store.",
+  "cancelled": "Purchase cancelled.",
+  "retry": "We couldn't confirm every purchase. Try Restore purchases again.",
+  "unavailable": "Store purchases are unavailable right now.",
+  "deletion": "Deleting your Dandelist account does not cancel a store subscription. Cancel in the store that bills you.",
+  "manageApple": "Open Apple subscriptions",
+  "managePlay": "Open Google Play subscriptions"
+}

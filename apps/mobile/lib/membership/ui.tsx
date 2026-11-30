@@ -3,11 +3,13 @@ import type { Membership,MembershipStatus } from "./state";
 import type { Continuation } from "./continuation";
 import type { Plan } from "./checkout";
 import type { Suppression,SurfaceId } from "./schedule";
+import type { NativeMembership } from "../billing/retail";
 export type Kind=keyof Membership["allowances"];
 export interface PendingResearch {kind:Kind;title:string;resume():void;free():void;intent?:Continuation;resetAt?:string;information?:boolean}
 export interface Display {surface:SurfaceId;pending?:PendingResearch;focus?:Kind;information?:boolean;billedBy?:string}
 export interface UI {
   value:Membership|null;checkedAt:number;status?:MembershipStatus;revalidating?:boolean;display:Display|null;inline:PendingResearch|null;busy:boolean;message:string|null;
+  nativeStore?:NativeMembership;
   refresh():Promise<Membership|null>;open(surface?:SurfaceId,pending?:PendingResearch,focus?:Kind):Promise<boolean>;
   scope?:string;permits?(surface:SurfaceId,acknowledged?:boolean):boolean;
   retryAt?(surface:SurfaceId):number;

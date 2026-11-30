@@ -30,3 +30,11 @@ Play access uses the current `offerPhase` reported by the Developer API, includi
 6. Reviewed server/client rollout with paid-access admission and independent launch authorization.
 
 Fixture tests, a successful native build or draft console products do not satisfy these device and live-store checks. No real purchase or live entitlement enablement is claimed here.
+
+## Retail membership (Job 7)
+
+The retail build switch `EXPO_PUBLIC_NATIVE_MEMBERSHIP=1` is opt-in. The existing EAS profiles leave it absent. The retail path stays unavailable in the internal lab build. The SDK is already included by the existing Expo IAP plugin, including the Android Play target.
+
+On a retail-enabled build, accepted account consent and an authoritative membership response precede the Settings and limit-sheet controls. The authenticated billing service must then advertise that platform's verifier before the app connects to its store. Do not enable production membership or change the store catalogue on the strength of fixture tests.
+
+For isolated device QA, use a reviewed build and test backend with the same SKUs. The App Store needs one subscription group and both recurring plans, with the approved two-week introduction tested on eligible and ineligible accounts. Play needs one available paid, auto-renewing base plan per SKU at the approved period. On Android, the separate no-card trial still uses the authenticated API and starts only when requested. Verify both stores' real localized terms, cancellations, pending purchases, restore and subscription management. Confirm verified notifications and that a cancelled subscription retains access through its paid date, then transitions to free. Use the existing StoreKit/Play signing and provider lanes.

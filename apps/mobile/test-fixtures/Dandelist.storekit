@@ -24,7 +24,7 @@
           "referenceName": "Fixture Monthly", "subscriptionGroupID": "425438F5-6D41-4E28-BBC9-C73747DD8045", "type": "RecurringSubscription"
         },
         {
-          "adHocOffers": [], "codeOffers": [], "displayPrice": "79.99", "familyShareable": false, "groupNumber": 1,
+          "adHocOffers": [], "codeOffers": [], "displayPrice": "59.99", "familyShareable": false, "groupNumber": 1,
           "internalID": "1C912F66-3857-4601-A5EC-810F08E301E7",
           "introductoryOffer": { "internalID": "C109B6E9-456A-4F12-9EA7-863757B7FC16", "paymentMode": "free", "subscriptionPeriod": "P2W" },
           "localizations": [{ "description": "Internal test fixture only", "displayName": "Fixture Annual", "locale": "en_US" }],

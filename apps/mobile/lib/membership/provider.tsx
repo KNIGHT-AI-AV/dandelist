@@ -6,6 +6,7 @@ import { bindToSignIn,currentSignIn,useAuth } from "../auth";
 import { useTasks } from "../activity";
 import { useHelpSheet } from "../help-sheet";
 import { billingService } from "../billing/service";
+import { useNativeMembership } from "../billing/retail";
 import { MembershipOverlay } from "../../components/membership/membership-sheet";
 import { MembershipSchedule,type Suppression,type SurfaceId } from "./schedule";
 import { useMembership,type Membership } from "./state";
@@ -46,6 +47,10 @@ export function MembershipProvider({children}:{children:ReactNode}){
   const context=()=>({signedIn:!!latest.current.owner,consented:!!latest.current.owner,route:latest.current.route,protectedScreen:!!latest.current.help||protectedCount.current>0});
   const permitted=()=>schedule.canPresent(context());
   const current=()=>latest.current.owner&&currentSignIn()===latest.current.session?latest.current.membership.read():{value:null,checkedAt:0,revalidating:false,status:"off" as const};
+  const nativeStore=useNativeMembership({owner,session,api:bound,membership,
+    salesOpen:!!display&&["S4","S8"].includes(display.surface)&&!display.information&&!display.pending?.information&&!!membership.value&&canSell(membership.value),
+    canAct:()=>permitted()&&current().status==="valid",
+  });
   const begin=useMemo(()=>(kind:Suppression)=>{const release=schedule.begin(kind);tick(n=>n+1);let active=true;return()=>{if(!active)return;active=false;release();tick(n=>n+1);if(kind==="hunt"||kind==="reveal"){const timer=setTimeout(()=>{settleTimers.current.delete(timer);tick(n=>n+1);},2000);settleTimers.current.add(timer);}};},[schedule]);
   const protect=useMemo(()=>()=>{protectedCount.current++;setProtection(protectedCount.current);let active=true;return()=>{if(active){active=false;protectedCount.current--;setProtection(protectedCount.current);}};},[]);
   useEffect(()=>{
@@ -142,11 +147,12 @@ export function MembershipProvider({children}:{children:ReactNode}){
   };
   useEffect(()=>{
     if(!membership.value||membership.value.tier==="free"||(!membership.value.surfaces.includes("S17")&&!pending.current))return;
-    if(permitted()&&!purchase.current&&!welcome.current&&!membership.revalidating)void confirmed();
-  },[membership.checkedAt,membership.revalidating,busy,tasks.length,route,protection,help,gateRevision]);
+    if(permitted()&&!purchase.current&&!nativeStore?.busy&&!welcome.current&&!membership.revalidating)void confirmed();
+  },[membership.checkedAt,membership.revalidating,busy,nativeStore?.busy,tasks.length,route,protection,help,gateRevision]);
   const dismiss=()=>{
     const shown=display??(inline?{surface:"S4" as const}:null);setDisplay(null);setInline(null);setMessage(null);
     if(shown?.surface==="S17")resume();
+    if(nativeStore&&shown?.surface==="S4")pending.current=null;
     if(shown)void membership.record(shown.surface,"dismissed");
     if(route==="/membership")router.replace("/wishes");
   };
@@ -193,7 +199,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
   // G3 suppresses sheets, but never hides the informational allowance meter during an ordinary task.
   const visible=owner&&!help&&!protection&&!/(?:^|\/)(legal|terms|privacy|export|delete|sign-out|help|report)(?:\/|$)/.test(route)?membership.value:null;
   const taskApi=useMemo(()=>({begin,protect,key:()=>current().value?actionKey():undefined}),[begin,protect]);
-  const ui=useMemo<UI>(()=>({value:visible,checkedAt:membership.checkedAt,status:owner?membership.status:"off",revalidating:membership.revalidating,display,inline,busy,message,scope:`${owner}:${session}:${route}:${presentation}`,permits:(id,ack)=>!display&&allowed(id,ack),claim:claimSurface,retryAt:id=>refusedAt.current.get(id)??0,dismissSurface:id=>{void membership.record(id,"dismissed");},refresh:membership.refresh,open,...taskApi,handle,purchase:buy,portal,dismiss,confirmed}),[visible,membership.checkedAt,membership.status,membership.revalidating,display,inline,busy,message,owner,session,route,presentation,gateRevision,protection,help,taskApi]);
-  return <MembershipTaskContext.Provider value={taskApi}><MembershipContext.Provider value={ui}>{children}{value&&display?<MembershipOverlay membership={value} display={display} photo={mostWantedPhoto(wishes)} busy={busy} message={message} onClose={dismiss} onPurchase={buy} onPortal={portal} onContinue={continueWelcome}/>:null}</MembershipContext.Provider></MembershipTaskContext.Provider>;
+  const ui=useMemo<UI>(()=>({value:visible,checkedAt:membership.checkedAt,status:owner?membership.status:"off",revalidating:membership.revalidating,display,inline,busy,message,nativeStore,scope:`${owner}:${session}:${route}:${presentation}`,permits:(id,ack)=>!display&&allowed(id,ack),claim:claimSurface,retryAt:id=>refusedAt.current.get(id)??0,dismissSurface:id=>{void membership.record(id,"dismissed");},refresh:membership.refresh,open,...taskApi,handle,purchase:buy,portal,dismiss,confirmed}),[visible,membership.checkedAt,membership.status,membership.revalidating,display,inline,busy,message,nativeStore,owner,session,route,presentation,gateRevision,protection,help,taskApi]);
+  return <MembershipTaskContext.Provider value={taskApi}><MembershipContext.Provider value={ui}>{children}{value&&display?<MembershipOverlay membership={value} display={display} nativeStore={nativeStore} photo={mostWantedPhoto(wishes)} busy={busy} message={message} onClose={dismiss} onPurchase={buy} onPortal={portal} onContinue={continueWelcome}/>:null}</MembershipContext.Provider></MembershipTaskContext.Provider>;
 }
 

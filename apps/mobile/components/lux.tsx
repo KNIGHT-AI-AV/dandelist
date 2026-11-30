@@ -352,11 +352,11 @@ export function PrimaryButton({ label, busyLabel, onPress, busy = false, disable
 }
 
 /** Quiet text action with a 44 pt target. */
-export function QuietButton({ label, onPress, style, color }: { label: string; onPress(): void; style?: StyleProp<ViewStyle>; color?: string }) {
+export function QuietButton({ label, onPress, style, color, disabled = false }: { label: string; onPress(): void; style?: StyleProp<ViewStyle>; color?: string; disabled?: boolean }) {
   const p = usePalette();
   const press = usePress(0.97);
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} onPressIn={press.onPressIn} onPressOut={press.onPressOut} hitSlop={6} style={style}>
+    <Pressable accessibilityRole="button" accessibilityState={disabled ? { disabled } : undefined} disabled={disabled} onPress={onPress} onPressIn={press.onPressIn} onPressOut={press.onPressOut} hitSlop={6} style={style}>
       <Animated.View style={{ minHeight: 44, alignItems: "center", justifyContent: "center", transform: [{ scale: press.scale }] }}>
         <Text style={[type.label, { color: color ?? p.ink2 }]}>{label}</Text>
       </Animated.View>

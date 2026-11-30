@@ -6,6 +6,8 @@ import type { Wish } from "../../lib/wishes";
 import type { Membership } from "../../lib/membership/state";
 import type { SurfaceId } from "../../lib/membership/schedule";
 import { copy,localDate } from "../../lib/membership/words";
+import retailCopy from "../../lib/billing/retail-copy.json";
+import type { NativeMembership } from "../../lib/billing/retail";
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 const h=vi.hoisted(()=>({wishes:[] as Wish[],past:vi.fn(),api:vi.fn(),picksRequest:vi.fn(),platform:"web",zoom:1,reduced:false,fontScale:1,theme:"emerald",page:"list",route:"/wishes",ui:{value:null as Membership|null,inline:null as unknown,open:vi.fn(),portal:vi.fn(),scope:"owner:session",checkedAt:0,permits:vi.fn(),claim:vi.fn(),dismissSurface:vi.fn(),dismiss:vi.fn()},close:vi.fn(),buy:vi.fn(),portal:vi.fn(),next:vi.fn()}));
 vi.mock("react-native",()=>({Platform:{get OS(){return h.platform;}},PanResponder:{create:(p:object)=>({panHandlers:p})},useWindowDimensions:()=>({fontScale:h.fontScale,height:844}),Text:"Text",View:"View",Pressable:"Pressable",ScrollView:"ScrollView",Modal:"Modal",StyleSheet:{absoluteFill:{},flatten:(s:unknown)=>s},Animated:{View:"AnimatedView",Value:class{constructor(public value:number){}setValue(n:number){this.value=n;}interpolate(v:{outputRange:number[]}){return v.outputRange.at(-1);}},timing:()=>({start(){},stop(){}}),spring:()=>({start(){},stop(){}})}}));
@@ -66,6 +68,37 @@ it("billed prices are the largest rendered price text and are read in full",asyn
 });
 it("G7 retains web management but removes the yearly offer while AI is unavailable",async()=>{await render(createElement(MemberCardView,{membership:{...base(),available:false,tier:"member",state:"active",billing:{...base().billing!,platform:"web",plan:"monthly"}},onPortal:h.portal}));expect(text()).toContain(copy.manage);expect(text()).not.toContain(copy.switchYearly);});
 it("store trials show their end date without a no-charge promise",async()=>{await render(createElement(MemberCardView,{membership:{...base(),tier:"trial",state:"trialing",billing:{...base().billing!,platform:"ios",trialEndsAt:"2026-12-12T20:00:00Z"}}}));expect(text()).toContain(localDate("2026-12-12T20:00:00Z"));expect(text()).not.toContain("Nothing will be charged");});
+function retailStore(platform:"ios"|"android"="ios"):NativeMembership{
+  return {platform,plans:[{plan:"yearly",price:"49,99 €",appleTrial:platform==="ios"},{plan:"monthly",price:"8,99 €",appleTrial:false}],status:"ready",busy:false,
+    load:vi.fn(),purchase:vi.fn(),startTrial:vi.fn(),restore:vi.fn(),manage:vi.fn()};
+}
+it("native membership lists the localized billed terms before the App Store action, plus restore and a free exit",async()=>{
+  h.platform="ios";const store=retailStore();
+  await render(createElement(MembershipSheet,{membership:base(),display:{surface:"S8"},nativeStore:store,onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));
+  const shown=text();
+  expect(shown.indexOf("49,99 € per year")).toBeLessThan(shown.indexOf(retailCopy.continueApple));
+  expect(shown).toContain("14 days free, then 49,99 € per year");
+  for(const value of [copy.terms,copy.privacy,copy.notNow,copy.freePath,retailCopy.restore])expect(shown).toContain(value);
+  expect(shown).not.toContain(copy.yearPrice);expect(shown).not.toContain(copy.renewal);
+  await act(async()=>{buttons().find(item=>item.props.label===retailCopy.continueApple)!.props.onPress();});
+  expect(store.purchase).toHaveBeenCalledWith(store.plans[0]);expect(h.buy).not.toHaveBeenCalled();
+});
+it("native Settings offers restore and opens only the verified store management destination, with paid-through access after cancel",async()=>{
+  h.platform="android";const store=retailStore("android");const expiresAt="2026-12-12T20:00:00Z";
+  const m={...base(),tier:"member",state:"active",billing:{...base().billing!,platform:"android",plan:"yearly",expiresAt,cancelAtPeriodEnd:true}} as const;
+  await render(createElement(MemberCardView,{membership:m,nativeStore:store,onOpen:h.next,onPortal:h.portal}));
+  expect(text()).toContain(`Access until ${localDate(expiresAt)}`);
+  expect(buttons().map(item=>item.props.label)).toEqual([copy.manage,retailCopy.restore]);
+  await act(async()=>{for(const button of buttons())button.props.onPress();});
+  expect(store.manage).toHaveBeenCalledWith("android","yearly");expect(store.restore).toHaveBeenCalledTimes(1);expect(h.portal).not.toHaveBeenCalled();
+});
+it("a recovering native purchase cannot resubmit while pending",async()=>{
+  h.platform="android";const store={...retailStore("android"),status:"pending" as const};
+  await render(createElement(MembershipSheet,{membership:base(),display:{surface:"S8"},nativeStore:store,onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));
+  expect(text()).toContain(retailCopy.pending);expect(text()).not.toContain(retailCopy.continueApple);
+  expect(buttons().find(button=>button.props.label===retailCopy.continuePlay)!.props.disabled).toBe(true);
+  expect(buttons().find(button=>button.props.label===retailCopy.restore)!.props.disabled).toBe(false);
+});
 it("trial belongs to the selected plan, states no card and no automatic charge, and changes its price in words",async()=>{
   await sheet();expect(text()).toContain(copy.trialTerms.replace("{price}",copy.yearPrice));
   await act(async()=>root.root.findAll(n=>n.props.accessibilityRole==="radio")[1]!.props.onPress());

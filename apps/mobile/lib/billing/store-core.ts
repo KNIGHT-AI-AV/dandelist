@@ -10,7 +10,8 @@ export interface StoreProduct {
   title: string;
   displayPrice: string;
   trialDays: number | null;
-  offers: { token: string; basePlanId: string; displayPrice: string }[];
+  retailPrice?: string;
+  offers: { token: string; basePlanId: string; displayPrice: string; retailPrice?: string }[];
 }
 export interface StorePurchase {
   id: string;
@@ -41,6 +42,7 @@ export interface StoreBridge {
   close(): Promise<void>;
 }
 export type StoreState = { status: "idle" | "pending" | "verifying" | "complete" | "cancelled" | "retry"; access?: BillingAccess };
+export class StoreRequestCancelled extends Error {}
 export interface StoreControllerOptions {
   enabled: boolean;
   userId: string;
@@ -57,9 +59,10 @@ export interface StoreControllerOptions {
 export class StoreController {
   private bridge?: StoreBridge;
   private preparation?: Promise<void>;
+  private shutdown?: Promise<void>;
   private catalogue: StoreProduct[] = [];
   private closed = false;
-  private buying = false;
+  private buying: string | null = null;
   private pending = new Map<string, Promise<void>>();
   private completed = new Set<string>();
   constructor(private options: StoreControllerOptions) {}
@@ -72,9 +75,9 @@ export class StoreController {
   private async prepare() {
     this.guard();
     if (!this.preparation) this.preparation = this.initialize().catch(async (error) => {
-      this.preparation = undefined;
       const bridge = this.bridge; this.bridge = undefined;
       await bridge?.close().catch(() => undefined);
+      this.preparation = undefined;
       throw error;
     });
     await this.preparation; this.guard();
@@ -84,25 +87,40 @@ export class StoreController {
     try { this.guard(); } catch (error) { await bridge.close(); throw error; }
     this.bridge = bridge;
     await bridge.connect((purchase) => { void this.process(purchase).catch(() => this.publish({ status: "retry" })); }, (cancelled) => {
-      this.buying = false;
+      this.buying = null;
       this.publish({ status: cancelled ? "cancelled" : "retry" });
     });
     this.guard();
     this.catalogue = (await bridge.products()).filter(p => products.has(p.id));
     this.guard();
   }
-  async list(): Promise<StoreProduct[]> { await this.prepare(); return this.catalogue.map(p => ({ ...p, offers: p.offers.map(o => ({ ...o })) })); }
-  async buy(productId: string, mode: "trial" | "subscribe", offerToken?: string): Promise<void> {
+  async list(refresh = false): Promise<StoreProduct[]> {
+    await this.prepare();
+    if (refresh) {
+      const found = await this.bridge!.products();
+      this.guard();
+      this.catalogue = found.filter(p => products.has(p.id));
+    }
+    return this.catalogue.map(p => ({ ...p, offers: p.offers.map(o => ({ ...o })) }));
+  }
+  async eligibleForTrial(productId: string): Promise<boolean> {
+    await this.prepare();
+    if (this.options.platform !== "ios" || !this.catalogue.some(p => p.id === productId && p.trialDays === 14)) return false;
+    const eligible = await this.bridge!.eligibleForTrial(productId);
+    this.guard();
+    return eligible;
+  }
+  async buy(productId: string, mode: "trial" | "subscribe", offerToken?: string, canDispatch = () => true): Promise<void> {
     this.guard();
     // Set before any await so two rapid taps cannot dispatch two store sheets.
     if (this.buying) throw new Error("A store request is already in progress");
-    this.buying = true;
+    this.buying = productId;
     try {
       await this.prepare();
       const product = this.catalogue.find(p => p.id === productId);
       if (!product) throw new Error("Product unavailable");
       if (mode === "trial") {
-        if (this.options.platform !== "ios" || product.trialDays !== 14 || !await this.bridge!.eligibleForTrial(productId)) {
+        if (!await this.eligibleForTrial(productId)) {
           throw new Error("Introductory trial unavailable");
         }
       }
@@ -111,35 +129,44 @@ export class StoreController {
       }
       const accountHash = await this.options.accountHash(this.options.userId);
       this.guard();
+      if (!canDispatch()) throw new Error("Store offer changed");
       if (!/^[a-f0-9]{64}$/.test(accountHash)) throw new Error("Invalid store account binding");
       this.publish({ status: "pending" });
       // No automatic retry: a dispatch error may occur after the store accepted the purchase.
-      await this.bridge!.buy(productId, this.options.userId, accountHash, offerToken);
-    } catch (error) { this.buying = false; throw error; }
+      try { await this.bridge!.buy(productId, this.options.userId, accountHash, offerToken); }
+      catch (error) {
+        this.buying = null;
+        this.publish({ status: error instanceof StoreRequestCancelled ? "cancelled" : "retry" });
+      }
+    } catch (error) { this.buying = null; throw error; }
   }
-  private async process(purchase: StorePurchase): Promise<void> {
+  private async process(purchase: StorePurchase, restoring = false): Promise<void> {
     this.guard();
     if (purchase.platform !== this.options.platform || !products.has(purchase.productId)) throw new Error("Unexpected store purchase");
-    if (purchase.state === "pending") { this.publish({ status: "pending" }); return; }
+    if (purchase.state === "pending") {
+      this.buying ??= purchase.productId;
+      this.publish({ status: "pending" });
+      return;
+    }
     if (purchase.state !== "purchased" || !purchase.id || !purchase.token) throw new Error("Store purchase is incomplete");
     const key = `${purchase.platform}:${purchase.id}`;
-    if (this.completed.has(key)) return;
+    if (this.completed.has(key) && !restoring) return;
     const running = this.pending.get(key);
     if (running) return running;
-    const promise = this.verifyAndFinish(purchase).finally(() => this.pending.delete(key));
+    const promise = this.verifyAndFinish(purchase, key).finally(() => this.pending.delete(key));
     this.pending.set(key, promise);
     return promise;
   }
-  private async verifyAndFinish(purchase: StorePurchase) {
+  private async verifyAndFinish(purchase: StorePurchase, key: string) {
     this.publish({ status: "verifying" });
     const result = await this.options.verify({ platform: purchase.platform, productId: purchase.productId, token: purchase.token });
     this.guard();
     if (result.verified !== true || result.userId !== this.options.userId) throw new Error("Purchase was not verified for this account");
     // The service has persisted its decision before the store transaction is acknowledged.
-    await this.bridge!.finish(purchase);
+    if (!this.completed.has(key)) await this.bridge!.finish(purchase);
     this.guard();
-    this.completed.add(`${purchase.platform}:${purchase.id}`);
-    this.buying = false;
+    this.completed.add(key);
+    if (this.buying === purchase.productId) this.buying = null;
     this.publish({ status: "complete", access: result.access });
   }
   async restore(): Promise<void> {
@@ -147,15 +174,21 @@ export class StoreController {
     const purchases = await this.bridge!.restore();
     this.guard();
     // Each purchase must independently pass account-bound server verification.
-    const results = await Promise.allSettled(purchases.map(purchase => this.process(purchase)));
+    const results = await Promise.allSettled(purchases.map(purchase => this.process(purchase, true)));
     if (results.some(r => r.status === "rejected")) { this.publish({ status: "retry" }); throw new Error("Some store purchases could not be verified"); }
-    if (!purchases.length) this.publish({ status: "idle" });
+    if (!purchases.length && !this.buying) this.publish({ status: "idle" });
+    else if (this.buying) this.publish({ status: "pending" });
   }
-  async close() {
+  close() {
+    if (this.shutdown) return this.shutdown;
     this.closed = true;
     this.catalogue = [];
     this.completed.clear();
-    const bridge = this.bridge; this.bridge = undefined;
-    await bridge?.close();
+    this.shutdown = (async () => {
+      await this.preparation?.catch(() => undefined);
+      const bridge = this.bridge; this.bridge = undefined;
+      await bridge?.close();
+    })();
+    return this.shutdown;
   }
 }

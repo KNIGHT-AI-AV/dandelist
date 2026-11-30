@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { useAuth } from "../../lib/auth";
+import { manageStoreSubscriptions } from "../../lib/billing/native-store";
+import { retailEnabled, type StorePlatform } from "../../lib/billing/retail";
+import storeCopy from "../../lib/billing/retail-copy.json";
 import { haptic } from "../../lib/motion";
 import { deleteAccount } from "../../lib/profile";
 import { layout, radius, type, usePalette } from "../../lib/theme";
@@ -21,7 +24,14 @@ export function DeleteAccount({ onCancel }: { onCancel(): void }) {
   const [word, setWord] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [storeError, setStoreError] = useState(false);
   const ready = word.trim().toUpperCase() === DELETE_WORD;
+
+  const openSubscriptions = async (store: StorePlatform) => {
+    setStoreError(false);
+    try { await manageStoreSubscriptions(store, Platform.OS); }
+    catch { setStoreError(true); }
+  };
 
   const confirm = async () => {
     if (!ready || busy) return;
@@ -46,6 +56,12 @@ export function DeleteAccount({ onCancel }: { onCancel(): void }) {
       <Text style={[type.callout, { color: p.ink2 }]}>
         This removes your account and everything on it: every wish, your conversations, your photo and your linked sign-in accounts. It can't be undone.
       </Text>
+      {retailEnabled() ? <>
+        <Text style={[type.callout, { color: p.ink2 }]}>{storeCopy.deletion}</Text>
+        <QuietButton label={storeCopy.manageApple} onPress={() => void openSubscriptions("ios")} />
+        <QuietButton label={storeCopy.managePlay} onPress={() => void openSubscriptions("android")} />
+        <ErrorLine>{storeError ? storeCopy.unavailable : null}</ErrorLine>
+      </> : null}
       <Field label={`Type ${DELETE_WORD} to confirm`} value={word} onChangeText={setWord} autoCapitalize="characters" autoCorrect={false} placeholder={DELETE_WORD} returnKeyType="done" onSubmitEditing={() => void confirm()} />
       <ErrorLine>{error}</ErrorLine>
       <Pressable

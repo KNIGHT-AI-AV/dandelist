@@ -1,0 +1,28 @@
+{
+  "date": "2026-11-30T01:44:07.853Z",
+  "source": "https://www.aitextclean.com/",
+  "method": "Literal Copy Output, Windows clipboard matched the output textarea",
+  "output": "apps/mobile/lib/billing/retail-copy.json",
+  "sha256": "a28183952817bf720242078c7b271cbadf9b1ac45c61f2608e23e680c8c31adc",
+  "clipboardSha256": "1a7d6499adfd53edf15b4e1cacedfba8b89e59ac2a17ee945f397ac86ed4b908",
+  "keys": [
+    "monthlyPrice",
+    "yearlyPrice",
+    "appleTrial",
+    "appleRenewal",
+    "playRenewal",
+    "continueApple",
+    "continuePlay",
+    "restore",
+    "restoreEmpty",
+    "pending",
+    "verifying",
+    "cancelled",
+    "retry",
+    "unavailable",
+    "deletion",
+    "manageApple",
+    "managePlay"
+  ],
+  "scope": "Job 7 consumer native membership copy"
+}
