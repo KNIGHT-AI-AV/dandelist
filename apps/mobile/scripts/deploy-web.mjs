@@ -47,7 +47,7 @@ const first = `<meta name="theme-color" content="${BG.emerald}"><style>html,body
 copyFileSync(new URL("../assets/apple-touch-icon.png", import.meta.url), new URL("../dist/apple-touch-icon.png", import.meta.url));
 const touch = `<link rel="apple-touch-icon" href="/apple-touch-icon.png">`;
 // What search results and link previews show (passed aitextclean.com, 2026-10-29).
-const SUMMARY = "List the things you want. An AI agent looks up their real prices, and Dandelist shows what they cost and what it takes to keep them.";
+const SUMMARY = "Save wishes, estimate prices or enter your own, and see how running costs affect what you can afford. Free on the web.";
 const description = `<meta name="description" content="${SUMMARY}">`;
 // The card a shared link opens into: the glass D at 1200x630 (public/og.jpg, which the export copies to the root).
 const SITE = "https://dandelist.knightaiav.com";

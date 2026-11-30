@@ -105,6 +105,9 @@ export function NativeFirstLanding() {
               Keep the things you want in one place. Explore what they might cost and decide what to work toward first.
             </p>
             <StoreOptions appearance="landing" />
+            <a href="/film/" style={{ display: "inline-block", color: muted, paddingBlock: space[12] }}>
+              Original hackathon demo
+            </a>
           </div>
           <img src="/og.jpg" alt="" width={1200} height={630} style={{
             width: "100%",
