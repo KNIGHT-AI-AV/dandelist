@@ -64,10 +64,16 @@ const AuthContext = createContext<Auth | null>(null);
  */
 let signIn = { account: null as string | null, at: 0 };
 let analyticsAccount: string | null = null;
+let prepareReviewAnalytics: (() => Promise<void>) | undefined;
 const SIGN_IN = Symbol("sign-in");
 export const currentSignIn = (): number => signIn.at;
 /** Synchronous gate for telemetry callbacks that can run before React commits the new session. */
 export const currentAnalyticsAccount = (): string | null => analyticsAccount;
+/** The native app must confirm its recorder is stopped before exposing an enrolled review session. */
+export function registerReviewAnalyticsBoundary(prepare: () => Promise<void>): () => void {
+  prepareReviewAnalytics = prepare;
+  return () => { if (prepareReviewAnalytics === prepare) prepareReviewAnalytics = undefined; };
+}
 /** Whose bearer the app holds from now on; the same account again (a refresh, a second sign-in) changes nothing. */
 function bearerOf(user: User | null): void {
   const account = user?.id ?? null;
@@ -290,6 +296,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const adopt = useCallback(
     async (owner: number, t: { accessToken: string; refreshToken: string; user: User }) => {
       if (!latest(owner)) return false;
+      if (t.user.analyticsOptOut === true && prepareReviewAnalytics) {
+        analyticsAccount = null;
+        await prepareReviewAnalytics();
+        if (!latest(owner)) return false;
+      }
       session.current = owner;
       keeper.current++;
       // The account marker moves before the new bearer can be sent.
@@ -401,8 +412,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         me = r?.ok ? (((await r.json().catch(() => null)) as { user?: User } | null)?.user ?? null) : null;
       }
       if (me && tokens && latest(owner)) {
-        await adopt(owner, { ...tokens, user: me });
-        return;
+        try {
+          await adopt(owner, { ...tokens, user: me });
+          return;
+        } catch (error) {
+          // On an unconfirmed native review transition, keep the rotated token but expose no signed-in state.
+          if (me.analyticsOptOut !== true || session.current === owner) throw error;
+          if (!latest(owner)) return;
+        }
       }
       // Not put in place: a newer sign-in or a sign-out started meanwhile, the account didn't load, or the refresh didn't
       // go through. A renewed token is kept for next time all the same, since the server has taken the stored one. The

@@ -24,8 +24,8 @@ vi.mock("expo-crypto", () => ({}));
 vi.mock("expo-linking", () => ({}));
 vi.mock("expo-web-browser", () => ({}));
 
-const { API_URL, AuthProvider, currentSignIn, useAuth } = await import("./auth");
-type User = { id: string; email: string };
+const { API_URL, AuthProvider, currentAnalyticsAccount, currentSignIn, registerReviewAnalyticsBoundary, useAuth } = await import("./auth");
+type User = { id: string; email: string; analyticsOptOut?: true };
 type Session = { user: User; accessToken: string; refreshToken: string; expiresIn: number };
 type Outcome<T> = { kind: "fulfilled"; value: T } | { kind: "rejected"; error: unknown };
 type RequestLog = { method: string; path: string; bearer: string | null };
@@ -228,6 +228,37 @@ afterEach(async () => {
 });
 
 describe("actual AuthProvider keeps the current authentication intent when older responses arrive", () => {
+  it("does not publish a review session or write its token until the native analytics barrier resolves", async () => {
+    const normal = session("buyer");
+    const review = session("review");
+    review.user.analyticsOptOut = true;
+    await signIn(normal);
+    expect(currentAnalyticsAccount()).toBe(normal.user.id);
+    const enteredBoundary = deferred<void>();
+    const stopped = deferred<void>();
+    const unregister = registerReviewAnalyticsBoundary(() => {
+      enteredBoundary.resolve(undefined);
+      return stopped.promise;
+    });
+    try {
+      let pending!: Promise<Outcome<void>>;
+      await act(async () => {
+        pending = track(currentAuth().verifyEmail(review.user.email, "123456"));
+        await enteredBoundary.promise;
+      });
+      expect(currentAnalyticsAccount()).toBeNull();
+      expect(currentAuth().user?.id).toBe(normal.user.id);
+      expect(store.get(REFRESH_KEY)).toBe(normal.refreshToken);
+      await act(async () => { stopped.resolve(undefined); await pending; });
+      expect(currentAuth().user?.id).toBe(review.user.id);
+      expect(currentAnalyticsAccount()).toBeNull();
+      expect(store.get(REFRESH_KEY)).toBe(review.refreshToken);
+    } finally {
+      stopped.resolve(undefined);
+      unregister();
+    }
+  });
+
   it("does not replace a newer completed sign-in with an older email-verification response", async () => {
     const a = session("older");
     const b = session("newer");

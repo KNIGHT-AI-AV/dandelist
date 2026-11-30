@@ -5,22 +5,20 @@ import { fixturePolicy } from "./fixture-app";
 
 const now = new Date("2026-11-29T18:00:00Z");
 const host = "fixture.instance.us-east-1.rds.amazonaws.com:5432";
-const policy = fixturePolicy(now, { dailyUsd: 0.2, totalUsd: 1 });
+const policy = fixturePolicy(now, { dailyUsd: 0.8, totalUsd: 5 });
 policy.limits.callUsd = 0.05;
 const source = {
   BILLING_REVIEW_ENABLED: "1",
   BILLING_REVIEW_DATABASE_URL: `postgresql://dandelist_sandbox_app:synthetic@${host}/dandelist_sandbox`,
   BILLING_REVIEW_JWT_SECRET: "synthetic-review-session-key-length-32",
   BILLING_REVIEW_CODE_PEPPER: "synthetic-review-pepper",
-  BILLING_REVIEW_ANTHROPIC_API_KEY: "synthetic-review-ai",
-  BILLING_REVIEW_INFERENCE_FUNDING_POLICY: JSON.stringify(policy),
-  BILLING_REVIEW_INFERENCE_KEY_ORG_VERIFIED: "1",
+  BILLING_REVIEW_INFERENCE_LIMITS: JSON.stringify({ dailyUsd: 0.2, totalUsd: 1 }),
 };
 const live = readEnv({
   DATABASE_URL: `postgresql://live_app:synthetic@${host}/dandelist`,
   JWT_SECRET: "synthetic-production-session-key-length-32", CODE_PEPPER: "synthetic-production-pepper",
   JUDGE_EMAIL: "reviewer@fixture.invalid", JUDGE_CODE: "123456", ANTHROPIC_API_KEY: "synthetic-live-ai",
-  INFERENCE_FUNDING_POLICY: JSON.stringify({ billingAccountId: "synthetic-live-account" }),
+  INFERENCE_KEY_ORG_VERIFIED: "1", INFERENCE_FUNDING_POLICY: JSON.stringify(policy),
 });
 
 it("leaves ordinary deployments off and permits the exact isolated runtime binding when explicitly enabled", () => {
@@ -28,7 +26,10 @@ it("leaves ordinary deployments off and permits the exact isolated runtime bindi
   expect(readReviewBillingEnv(live, source, now.getTime())).toMatchObject({
     databaseUrl: source.BILLING_REVIEW_DATABASE_URL, jwtSecret: source.BILLING_REVIEW_JWT_SECRET,
     reviewLogin: { email: "reviewer@fixture.invalid" },
-    inference: { keyOrganizationVerified: true },
+    inference: { apiKey: live.ANTHROPIC_API_KEY, keyOrganizationVerified: true, policy: {
+      billingAccountId: policy.billingAccountId, limits: { dailyUsd: 0.2, totalUsd: 1 },
+    } },
+    primaryLimits: { dailyUsd: 0.8, totalUsd: 5 },
   });
 });
 
@@ -38,13 +39,23 @@ it.each([
   { BILLING_REVIEW_DATABASE_URL: source.BILLING_REVIEW_DATABASE_URL + "?search_path=public" },
   { BILLING_REVIEW_JWT_SECRET: live.JWT_SECRET },
   { BILLING_REVIEW_CODE_PEPPER: live.CODE_PEPPER },
-  { BILLING_REVIEW_ANTHROPIC_API_KEY: live.ANTHROPIC_API_KEY },
-])("rejects overlapping or unapproved storage, signing and provider bindings", patch => {
+])("rejects overlapping or unapproved storage and signing bindings", patch => {
   expect(() => readReviewBillingEnv(live, { ...source, ...patch }, now.getTime())).toThrow(/isolated/);
 });
 
-it("refuses an expired funding attestation or an attribution account shared with production", () => {
-  expect(() => readReviewBillingEnv(live, source, now.getTime() + 3_600_001)).toThrow(/separately funded/);
-  const shared = { ...live, INFERENCE_FUNDING_POLICY: source.BILLING_REVIEW_INFERENCE_FUNDING_POLICY };
-  expect(() => readReviewBillingEnv(shared, source, now.getTime())).toThrow(/separately funded/);
+it("refuses expired or unverified funding and an allocation outside the approved ceiling", () => {
+  expect(() => readReviewBillingEnv(live, source, now.getTime() + 3_600_001)).toThrow(/current verified/);
+  expect(() => readReviewBillingEnv({ ...live, INFERENCE_KEY_ORG_VERIFIED: false }, source, now.getTime())).toThrow(/current verified/);
+  const tooLarge = { ...source, BILLING_REVIEW_INFERENCE_LIMITS: JSON.stringify({ dailyUsd: 0.8, totalUsd: 5 }) };
+  expect(() => readReviewBillingEnv(live, tooLarge, now.getTime())).toThrow(/smaller allocation/);
+});
+
+it("requires a smaller monthly allocation when the verified production policy uses one", () => {
+  const creditOnly = structuredClone(policy);
+  Object.assign(creditOnly.limits, { monthlyUsd: 4 });
+  Object.assign(creditOnly.funding, { paymentMethodOnFile: false, workspaceMonthlyCapUsd: 4, keyExpiresAtMs: now.getTime() + 7_200_000 });
+  const funded = { ...live, INFERENCE_FUNDING_POLICY: JSON.stringify(creditOnly) };
+  expect(() => readReviewBillingEnv(funded, source, now.getTime())).toThrow(/smaller allocation/);
+  const withMonth = { ...source, BILLING_REVIEW_INFERENCE_LIMITS: JSON.stringify({ dailyUsd: 0.2, totalUsd: 1, monthlyUsd: 0.8 }) };
+  expect(readReviewBillingEnv(funded, withMonth, now.getTime())?.inference.policy.limits.monthlyUsd).toBe(0.8);
 });

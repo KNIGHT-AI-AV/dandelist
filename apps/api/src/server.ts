@@ -73,7 +73,9 @@ if (env.BILLING_SANDBOX_ENABLED && !env.ENTITLEMENTS_ENABLED) {
 const reviewDb = review && await openDb(review.databaseUrl);
 if (reviewDb) await migrate(reviewDb);
 const app = review && reviewDb
-  ? createReviewHandler(deps, { ...review, db: reviewDb }, new AppleVerifier({
+  ? createReviewHandler(deps, { ...review, db: reviewDb, inference: {
+      ...review.inference, sharedReviewBudget: { db, limits: review.primaryLimits },
+    } }, new AppleVerifier({
       bundleId: "com.knightaiav.dandelist", environment: Environment.SANDBOX,
     }))
   : createApp(deps);
