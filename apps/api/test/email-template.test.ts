@@ -37,3 +37,8 @@ it("Resend sign-in send carries HTML, text and the Reply-To", async () => {
   expect(body).toMatchObject({ from: "Dandelist <signin@fixture.invalid>", to: ["person@fixture.invalid"], subject: "Your Dandelist sign-in code", reply_to: "help@fixture.invalid" });
   expect(body.html).toContain("246810"); expect(body.text.split("\n")).toContain("246810");
 });
+it("membership notices show a readable date", async () => {
+  const { readableDate } = await import("../src/billing/emails");
+  expect(readableDate("2026-12-14T00:00:00Z")).toBe("December 14, 2026");
+  expect(readableDate(new Date("2027-01-02T23:30:00Z"))).toBe("January 2, 2027");
+});

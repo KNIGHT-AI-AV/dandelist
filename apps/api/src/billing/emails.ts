@@ -19,7 +19,7 @@ export class BillingEmails {
       try {
         if (!this.mailer.sendMembership) throw new Error("membership_mailer_missing");
         const copy = MEMBERSHIP_EMAIL_COPY[row.kind];
-        await this.mailer.sendMembership(row.email, { subject: copy.subject, text: copy.body(new Date(row.date).toISOString().slice(0, 10), price ?? ""), key: `membership:${row.user_id}:${row.event_key}` });
+        await this.mailer.sendMembership(row.email, { subject: copy.subject, text: copy.body(readableDate(row.date), price ?? ""), key: `membership:${row.user_id}:${row.event_key}` });
         await this.db.query("update billing_email_events set outcome='sent' where user_id=$1 and event_key=$2", [row.user_id, row.event_key]);
         sent++;
       } catch {
@@ -64,3 +64,7 @@ export class BillingEmails {
     return { sent: await this.deliver(rows.rows, membershipPriceText(notice.amountCents, notice.plan)) };
   }
 }
+
+/** "December 14, 2026" rather than an ISO stamp in customer email (owner, 2026-11-30: no weird formatting). */
+export const readableDate = (value: string | Date) =>
+  new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(value));
