@@ -103,10 +103,11 @@ const ledger = async (kind: string) => (await db.query<{ n: string | number }>("
 // ---------------------------------------------------------------- describe
 
 describe("POST /wishes/describe", () => {
-  it("leaves manually saved seller links out of automatic model work", async () => {
+  it("leaves typed wishes and manually saved seller links out of automatic model work", async () => {
     const token = await signIn("ada@example.com");
     const id = await addWish(token, "Camera", "buy", undefined, { sellerUrl: "https://merchant.example/camera" });
-    const res = await call("POST", "/wishes/describe", token, { ids: [id] });
+    const typed = await addWish(token, "Typed bicycle", "buy", { manualEntry: true });
+    const res = await call("POST", "/wishes/describe", token, { ids: [id, typed] });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ wishes: [] });
     expect(metaCalls).toHaveLength(0);
@@ -151,7 +152,7 @@ describe("POST /wishes/describe", () => {
   it("keeps what else the wish holds and makes no call when nothing needs describing", async () => {
     const ada = await signIn("ada@example.com");
     const agent = { runId: "r1", seller: "Mercedes", url: "https://www.mercedes-benz.com/g", status: "verified", checkedAt: "2026-10-27T00:00:00Z", explanation: "", source: { currency: "USD", price: 1000, rate: 1, rateDate: "2026-10-27" } };
-    const car = await addWish(ada, "Mercedes G-Wagon", "buy", { agent });
+    const car = await addWish(ada, "Mercedes G-Wagon", "buy", { agent, manualEntry: true });
     await call("POST", "/wishes/describe", ada, { ids: [car] });
     const saved = (await list(ada))[0]!;
     expect(saved.details).toMatchObject({ agent, about: "Mercedes G-Wagon, something they want.", comfort: { category: "thing", share: 0.08, tier: "nice" } });
