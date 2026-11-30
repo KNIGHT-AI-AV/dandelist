@@ -159,6 +159,23 @@ describe("New wish research status recovery", () => {
     expect(buttons("Check research status")).toHaveLength(0);
   });
 
+  it("offers the same-run status check after stalled reads even if the transport ignores abort", async () => {
+    const stalled = Promise.withResolvers<Response>();
+    mock.api.mockReturnValueOnce(stalled.promise).mockReturnValueOnce(stalled.promise).mockReturnValueOnce(stalled.promise);
+    mock.api.mockResolvedValueOnce(response(done));
+    await start();
+    await elapse(55_500); // Three 15-second deadlines, plus the initial wait and two backoffs.
+    expect(requestPaths()).toEqual(["POST /agent/runs", ...Array(3).fill("GET /agent/runs/run-1")]);
+    expect(mock.api.mock.calls.slice(1).map(([, init]) => init.signal.aborted)).toEqual([true, true, true]);
+    expect(buttons("Check research status")).toHaveLength(1);
+    await press("Check research status");
+    await elapse(1500);
+    await act(async () => stalled.resolve(response({ ...run, status: "error", error: "Stale result." })));
+    expect(buttons("Add to my list")).toHaveLength(1);
+    expect(buttons("Try again")).toHaveLength(0);
+    expect(requestPaths()).toEqual(["POST /agent/runs", ...Array(4).fill("GET /agent/runs/run-1")]);
+  });
+
   it("does not apply an in-flight completion after sign-out, even before the route rerenders", async () => {
     const read = Promise.withResolvers<Response>();
     mock.api.mockReturnValueOnce(read.promise);
@@ -190,13 +207,22 @@ describe("New wish research status recovery", () => {
     expect(requestPaths()).toEqual(["POST /agent/runs"]);
   });
 
-  it("does not schedule a retry after the route unmounts with a read in flight", async () => {
+  it.each(["unmount", "sign-out"])("aborts an in-flight status read on %s and does not retry", async (end) => {
     const read = Promise.withResolvers<Response>();
     mock.api.mockReturnValueOnce(read.promise);
     await start();
     await elapse(1500);
-    await act(async () => root!.unmount());
-    root = undefined;
+    const signal = mock.api.mock.calls[1]?.[1]?.signal as AbortSignal | undefined;
+    expect(signal?.aborted).toBe(false);
+    if (end === "unmount") {
+      await act(async () => root!.unmount());
+      root = undefined;
+    } else {
+      mock.signIn++;
+      await act(async () => root!.update(createElement(NewWish)));
+    }
+    expect(signal?.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
     await act(async () => read.reject(new TypeError("Connection dropped")));
     await elapse(30_000);
     expect(requestPaths()).toEqual(["POST /agent/runs", "GET /agent/runs/run-1"]);

@@ -47,6 +47,7 @@ const PRICE_SLOT = 132;
 /** When the answer lands, its parts rise in as the photo comes into focus: top to bottom, 80 ms apart. */
 const LAND_AT = { seller: 380, statement: 460, options: 540, take: 620, rest: 700 } as const;
 const POLL_DELAY = 1500;
+const POLL_TIMEOUT = 15_000;
 const RETRY_DELAYS = [3000, 6000];
 
 const EXAMPLES = ["A week at Amanzoe for two", "A Leica Q3", "Learning to surf in Bali", "A Porsche 911 Carrera"];
@@ -182,12 +183,21 @@ function WishComposer({ auth: { api, user }, signIn, allowHandoff }: {
     let active = true;
     const isCurrent = () => active && currentSignIn() === signIn;
     let failures = 0;
+    let inFlight: AbortController | undefined;
     let timer = setTimeout(poll, POLL_DELAY);
 
     async function poll() {
       if (!isCurrent()) return;
+      const controller = new AbortController();
+      inFlight = controller;
+      const deadline = setTimeout(() => controller.abort(), POLL_TIMEOUT);
+      // Stop waiting even if the transport or response body fails to settle on abort.
+      const canceled = new Promise<never>((_resolve, reject) => {
+        controller.signal.addEventListener("abort", () => reject(new Error("Research status read canceled.")), { once: true });
+      });
+      const read = (path: string) => signedApi(path, { signal: controller.signal });
       try {
-        const next = await getRun(signedApi, runId);
+        const next = await Promise.race([getRun(read, runId), canceled]);
         if (!isCurrent()) return;
         setRun((current) => current?.id === runId ? next : current);
         failures = 0;
@@ -198,12 +208,16 @@ function WishComposer({ auth: { api, user }, signIn, allowHandoff }: {
         failures += 1;
         if (delay === undefined) setPollPaused(true);
         else timer = setTimeout(poll, delay);
+      } finally {
+        clearTimeout(deadline);
+        inFlight = undefined;
       }
     }
 
     return () => {
       active = false;
       clearTimeout(timer);
+      inFlight?.abort();
     };
   }, [api, pollPaused, runningId, signIn]);
 
