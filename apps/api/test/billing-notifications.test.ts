@@ -41,7 +41,7 @@ function notification(patch: Record<string, unknown> = {}) {
   return certs.jws({ notificationType: "SUBSCRIBED", notificationUUID: "fixture_notification", version: "2.0", signedDate: instant,
     data: { bundleId: "com.knightaiav.dandelist", environment: "Sandbox", signedTransactionInfo: transaction }, ...patch });
 }
-const envelope = () => ({ message: { messageId: "fixture-message", data: Buffer.from(JSON.stringify({ packageName: "com.knightaiav.dandelist", eventTimeMillis: String(instant), subscriptionNotification: { purchaseToken: "fixture_purchase", notificationType: 2 } })).toString("base64") } });
+const envelope = (eventTime = instant) => ({ message: { messageId: "fixture-message", data: Buffer.from(JSON.stringify({ packageName: "com.knightaiav.dandelist", eventTimeMillis: String(eventTime), subscriptionNotification: { purchaseToken: "fixture_purchase", notificationType: 2 } })).toString("base64") } });
 const appleTestData = { bundleId: "com.knightaiav.dandelist", appAppleId: 123456789, environment: "Sandbox" };
 const appleTest = (data = appleTestData) => notification({ notificationType: "TEST", data });
 const googleTest = (patch: Record<string, unknown> = {}) => ({ message: {
@@ -116,6 +116,20 @@ it("mounted Google endpoint accepts verified OIDC and decodes the Pub/Sub envelo
   await service.linkGooglePurchase(user, "fixture_purchase"); getSubscription.mockClear();
   expect((await post("/billing/google/rtdn", envelope(), "Bearer " + await makeToken())).status).toBe(200);
   expect(getSubscription).toHaveBeenCalledTimes(1); expect((await service.read(user)).state).toBe("active");
+});
+it("rejects a test-marked lookup on public RTDN and accepts the real renewal without losing its event", async () => {
+  const originalExpiry = google.lineItems[0]!.expiryTime;
+  await service.linkGooglePurchase(user, "fixture_purchase");
+  const futureExpiry = new Date(instant + 60 * 86400000).toISOString();
+  google.lineItems[0]!.expiryTime = futureExpiry;
+  google.testPurchase = {};
+  const auth = "Bearer " + await makeToken();
+  const event = envelope(Date.now() + 1000);
+  expect((await post("/billing/google/rtdn", event, auth)).status).toBe(401);
+  expect(new Date((await service.read(user)).expires_at!).toISOString()).toBe(originalExpiry);
+  delete google.testPurchase;
+  expect((await post("/billing/google/rtdn", event, auth)).status).toBe(200);
+  expect(new Date((await service.read(user)).expires_at!).toISOString()).toBe(futureExpiry);
 });
 it("Google endpoint rejects a missing token before any Play call", async () => {
   expect((await post("/billing/google/rtdn", envelope())).status).toBe(401); expect(getSubscription).not.toHaveBeenCalled();

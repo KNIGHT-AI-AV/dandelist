@@ -15,7 +15,7 @@ export interface MembershipAllowance {tier:MembershipTier;state:EntitlementState
 export type EntitlementState="none"|"trialing"|"active"|"grace"|"expired"|"revoked";
 export interface Entitlement {user_id:string;state:EntitlementState;platform:"web"|"android"|"ios"|null;product:string|null;original_transaction_id:string|null;expires_at:string|Date|null;trial_started_at:string|Date|null;trial_ends_at:string|Date|null;cancel_at_period_end:boolean}
 interface Purchase {platform:"ios"|"android";key:string;original:string;product:string;state:EntitlementState;expires:Date;eventAt:Date;cancel?:boolean;trialStart?:Date;trialEnd?:Date}
-export interface EntitlementOptions {enabled?:boolean;apple?:AppleVerifier;appleReviewEmail?:string;google?:GooglePlayClient;googlePush?:GooglePushAuthenticator;packageName?:string;judge?:{email:string}}
+export interface EntitlementOptions {enabled?:boolean;apple?:AppleVerifier;appleReviewEmail?:string;google?:GooglePlayClient;googlePush?:GooglePushAuthenticator;googleTestOnly?:true;packageName?:string;judge?:{email:string}}
 const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
 export const googleAccountId=(userId:string)=>hash(userId);
 const allowedProducts=new Set<string>(Object.values(PRODUCTS));
@@ -106,6 +106,13 @@ export class EntitlementService {
   private async googlePurchase(userId:string,token:string,eventAt:Date):Promise<Purchase>{
     if(!this.opts.google||!this.opts.packageName)throw new Error("Play client unavailable");
     const g=await this.opts.google.getSubscription(this.opts.packageName,token);
+    // Google includes this marker only on test purchases. The isolated review router explicitly opts in to those.
+    if(this.opts.googleTestOnly){
+      const marker=g.testPurchase;
+      if(!marker||typeof marker!=="object"||Array.isArray(marker))throw new Error("Play purchase is not a test purchase");
+    }else if(Object.hasOwn(g,"testPurchase")){
+      throw new Error("Play purchase is not a production purchase");
+    }
     if(g.externalAccountIdentifiers?.obfuscatedExternalAccountId!==googleAccountId(userId))throw new Error("Play account binding mismatch");
     if(g.linkedPurchaseToken){const old=(await this.db.query<{user_id:string}>("select user_id from entitlement_purchases where platform='android' and external_key=$1",[hash(g.linkedPurchaseToken)])).rows[0];if(old&&old.user_id!==userId)throw new Error("Linked Play purchase belongs to another account");}
     if(g.lineItems.length!==1||!g.latestOrderId)throw new Error("Unsupported Play subscription shape");

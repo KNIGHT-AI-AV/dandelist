@@ -249,3 +249,43 @@ it("discovers, verifies and restores Play test purchases only for the authentica
   expect((await reviewDb.query("select * from entitlement_purchases where platform='android'")).rows).toHaveLength(1);
   expect((await productionDb.query("select * from entitlement_purchases")).rows).toHaveLength(0);
 });
+
+it("keeps ordinary Play purchases and restores separate from license-test receipts when public billing is enabled", async () => {
+  const getSubscription = vi.fn(async (_packageName: string, _token: string): Promise<GoogleSubscription> => {
+    throw new Error("Unexpected Play fixture read");
+  });
+  const billing = {
+    ...productionDeps.billing!, google: true,
+    service: new EntitlementService(productionDb, { enabled: true, google: { getSubscription }, packageName: bundleId }),
+  };
+  app = createReviewHandler({ ...productionDeps, billing }, reviewDeps, sandboxApple);
+  const email = "paid-play-customer@fixture.invalid";
+  await request("/auth/email/start", { email });
+  const buyer = await (await request("/auth/email/verify", { email, code: mail.mock.lastCall?.[1] })).json() as Session;
+  expect((await request("/me/consent", { version: AI_CONSENT_VERSION }, buyer.accessToken)).status).toBe(200);
+  expect(await (await request("/me/billing/", undefined, buyer.accessToken)).json()).toMatchObject({ stores: { android: true } });
+
+  const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+  const subscription: GoogleSubscription = {
+    subscriptionState: "SUBSCRIPTION_STATE_ACTIVE", latestOrderId: "GPA.synthetic-production-order",
+    externalAccountIdentifiers: { obfuscatedExternalAccountId: googleAccountId(buyer.user.id) },
+    lineItems: [{ productId: PRODUCTS.monthly, expiryTime: expiresAt, offerPhase: { basePrice: {} } }],
+  };
+  const purchaseToken = "synthetic-production-play-purchase";
+  const verify = (accessToken: string) => request("/me/billing/google", { purchaseToken }, accessToken);
+  getSubscription.mockResolvedValueOnce({ ...subscription, testPurchase: {} }).mockResolvedValueOnce({ ...subscription, testPurchase: null });
+  expect((await verify(buyer.accessToken)).status).toBe(422);
+  expect((await verify(buyer.accessToken)).status).toBe(422);
+  expect(await (await request("/me/membership", undefined, buyer.accessToken)).json()).toMatchObject({ tier: "free" });
+  expect((await productionDb.query("select * from entitlement_purchases where user_id=$1", [buyer.user.id])).rows).toHaveLength(0);
+
+  getSubscription.mockResolvedValue(subscription);
+  const purchased = await verify(buyer.accessToken);
+  expect(purchased.status).toBe(200);
+  expect(await purchased.json()).toMatchObject({ verified: true, userId: buyer.user.id, access: { state: "active", expiresAt, hasPremiumEntitlement: true } });
+  const restored = await (await request("/auth/refresh", { refreshToken: buyer.refreshToken })).json() as Session;
+  expect((await verify(restored.accessToken)).status).toBe(200);
+  expect(await (await request("/me/membership", undefined, restored.accessToken)).json()).toMatchObject({ tier: "member", billing: { platform: "android", plan: "monthly", expiresAt } });
+  expect((await productionDb.query("select * from entitlement_purchases where user_id=$1", [buyer.user.id])).rows).toHaveLength(1);
+  expect((await reviewDb.query("select * from entitlement_purchases where user_id=$1", [buyer.user.id])).rows).toHaveLength(0);
+});
