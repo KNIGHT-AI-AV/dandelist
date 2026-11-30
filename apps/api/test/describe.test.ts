@@ -103,6 +103,16 @@ const ledger = async (kind: string) => (await db.query<{ n: string | number }>("
 // ---------------------------------------------------------------- describe
 
 describe("POST /wishes/describe", () => {
+  it("leaves manually saved seller links out of automatic model work", async () => {
+    const token = await signIn("ada@example.com");
+    const id = await addWish(token, "Camera", "buy", undefined, { sellerUrl: "https://merchant.example/camera" });
+    const res = await call("POST", "/wishes/describe", token, { ids: [id] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ wishes: [] });
+    expect(metaCalls).toHaveLength(0);
+    expect(Number(await ledger("describe"))).toBe(0);
+  });
+
   it("leaves new manual wishes out of automatic model work", async () => {
     const ada = await signIn("ada@example.com");
     const wish = await addWish(ada, "Typed bicycle", "buy", { manualEntry: true });

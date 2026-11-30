@@ -149,3 +149,4 @@ export const pairs: [string, string][] = [
 export function toItem(e: Entry): Item {
   return { id: e.id, upfrontCents: e.upfrontCents, recurring: e.recurring.map(({ amountCents, period, label }) => ({ amountCents, period, label })) };
 }
+export type { SellerLink, SellerLinkPreview } from "./seller-link";

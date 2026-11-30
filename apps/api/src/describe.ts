@@ -246,7 +246,8 @@ export function describeRoutes(deps: DescribeDeps) {
     const { rows } = await db.query<DescribeRow>(
       `select id, name, kind, tier, upfront_cents, recurring, details->>'worth' as worth, coalesce(details->>'about', '') <> '' as described from wishes
        where user_id = $1 and id = any($2::uuid[])
-         and (details->>'manualEntry' is distinct from 'true' or details->'agent'->>'runId' is not null)
+         and ((details->>'manualEntry' is distinct from 'true' and details->'sellerLink' is null)
+           or details->'agent'->>'runId' is not null)
          and (coalesce(details->>'about', '') = '' or details->'comfort'->>'tier' is distinct from tier)
        order by created_at`,
       [userId, [...new Set(body.data.ids)]],

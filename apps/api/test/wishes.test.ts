@@ -93,7 +93,7 @@ describe("wishes", () => {
     expect((await call("PATCH", `/wishes/${wish.id}`, ada, { ...edit, name: "Stale title" })).status).toBe(409);
 
     for (const ineligible of [
-      { details: { ...details, sellerLink: { url: "https://seller.example/membership" } } },
+      { sellerUrl: "https://seller.example/membership" },
       { details: { ...details, agent: { runId: "researched" } } },
       { details: { ...details, noPriceYet: true }, upfrontCents: 0 },
       { details: {} },
