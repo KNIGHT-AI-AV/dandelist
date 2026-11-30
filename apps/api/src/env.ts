@@ -22,6 +22,7 @@ const schema = z.object({
   SPEND_TOTAL_USD: z.coerce.number().positive().default(120),
   MODEL_HISTORY_ENABLED: flag,
   ENTITLEMENTS_ENABLED: flag,
+  BILLING_NATIVE_ONLY: flag,
   STRIPE_SECRET_KEY: optional,
   STRIPE_WEBHOOK_SECRET: optional,
   STRIPE_MONTHLY_PRICE_ID: optional,
@@ -33,10 +34,15 @@ const schema = z.object({
   BILLING_APPLE_BUNDLE_ID: optional,
   BILLING_APPLE_ENVIRONMENT: optional,
   BILLING_APPLE_APP_ID: optional,
+  BILLING_APPLE_RECOVERY_ENABLED: flag,
+  BILLING_APPLE_IAP_ISSUER_ID: optional,
+  BILLING_APPLE_IAP_KEY_ID: optional,
+  BILLING_APPLE_IAP_PRIVATE_KEY: optional,
   BILLING_GOOGLE_PACKAGE_NAME: optional,
   BILLING_GOOGLE_PUSH_AUDIENCE: optional,
   BILLING_GOOGLE_PUSH_EMAIL: optional,
   BILLING_GOOGLE_SERVICE_ACCOUNT_JSON: optional,
+  BILLING_GOOGLE_RECOVERY_ENABLED: flag,
   // Local development verifier only; production refuses this separate opt-in.
   BILLING_SANDBOX_ENABLED: flag,
   // Direct Haiku is unavailable without both a current funding policy and verified dedicated-key binding.
@@ -85,9 +91,27 @@ export function readEnv(source: Record<string, string | undefined> = process.env
   if (production && env.BILLING_SANDBOX_ENABLED) {
     throw new Error("Billing sandbox transport is development-only");
   }
+  if (env.BILLING_APPLE_RECOVERY_ENABLED) {
+    if (!env.ENTITLEMENTS_ENABLED || !env.BILLING_INTERNAL_TOKEN || env.BILLING_APPLE_ENVIRONMENT !== "Production" ||
+        env.BILLING_APPLE_BUNDLE_ID !== "com.knightaiav.dandelist" || !/^[1-9]\d*$/.test(env.BILLING_APPLE_APP_ID ?? "")) {
+      throw new Error("Apple recovery requires membership, the internal billing scheduler and Dandelist's production verifier");
+    }
+    try {
+      const pem = env.BILLING_APPLE_IAP_PRIVATE_KEY!;
+      const key = createPrivateKey(pem);
+      if (!/^[a-z0-9]{10}$/i.test(env.BILLING_APPLE_IAP_KEY_ID ?? "") ||
+          !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(env.BILLING_APPLE_IAP_ISSUER_ID ?? "") ||
+          !pem.includes("BEGIN PRIVATE KEY") || key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") throw Error();
+    } catch { throw new Error("Invalid Apple In-App Purchase API key configuration"); }
+  }
+  if (env.BILLING_GOOGLE_RECOVERY_ENABLED && (!env.ENTITLEMENTS_ENABLED || !env.BILLING_INTERNAL_TOKEN ||
+    env.BILLING_GOOGLE_PACKAGE_NAME !== "com.knightaiav.dandelist" || !env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON)) {
+    throw new Error("Google recovery requires membership, the internal billing scheduler and Dandelist's Play verifier");
+  }
   if (env.ENTITLEMENTS_ENABLED) {
     const stripe = [env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET, env.STRIPE_MONTHLY_PRICE_ID, env.STRIPE_YEARLY_PRICE_ID, env.STRIPE_PORTAL_CONFIGURATION_ID, env.BILLING_WEB_ORIGIN];
-    if ((production || stripe.some(Boolean)) && !stripe.every(Boolean)) throw new Error("Stripe settings required with membership enabled");
+    if (env.BILLING_NATIVE_ONLY && (stripe.some(Boolean) || env.STRIPE_MANAGED_PAYMENTS)) throw new Error("Native-only billing cannot include Stripe settings");
+    if (((production && !env.BILLING_NATIVE_ONLY) || stripe.some(Boolean)) && !stripe.every(Boolean)) throw new Error("Stripe settings required with membership enabled");
     if (stripe.every(Boolean)) {
       if (!/^rk_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_SECRET_KEY!) || !/^whsec_[a-zA-Z0-9]+$/.test(env.STRIPE_WEBHOOK_SECRET!) ||
         !/^price_[a-zA-Z0-9]+$/.test(env.STRIPE_MONTHLY_PRICE_ID!) || !/^price_[a-zA-Z0-9]+$/.test(env.STRIPE_YEARLY_PRICE_ID!) ||
@@ -97,6 +121,7 @@ export function readEnv(source: Record<string, string | undefined> = process.env
     }
     if (env.BILLING_INTERNAL_TOKEN && env.BILLING_INTERNAL_TOKEN.length < 32) throw new Error("Billing internal token must have at least 32 characters");
     const apple = [env.BILLING_APPLE_BUNDLE_ID, env.BILLING_APPLE_ENVIRONMENT];
+    if (env.BILLING_NATIVE_ONLY && apple.some(Boolean) && env.BILLING_APPLE_BUNDLE_ID !== "com.knightaiav.dandelist") throw new Error("Invalid Apple billing configuration");
     if (apple.some(Boolean) && (!apple.every(Boolean) || !["Sandbox", "Production"].includes(env.BILLING_APPLE_ENVIRONMENT!) ||
       (production && env.BILLING_APPLE_ENVIRONMENT !== "Production") || (env.BILLING_APPLE_ENVIRONMENT === "Production" && !/^[1-9]\d*$/.test(env.BILLING_APPLE_APP_ID ?? "")))) throw new Error("Invalid Apple billing configuration");
     const google = [env.BILLING_GOOGLE_PACKAGE_NAME, env.BILLING_GOOGLE_PUSH_AUDIENCE, env.BILLING_GOOGLE_PUSH_EMAIL, env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON];
@@ -106,6 +131,7 @@ export function readEnv(source: Record<string, string | undefined> = process.env
       try { account = JSON.parse(env.BILLING_GOOGLE_SERVICE_ACCOUNT_JSON!); } catch { throw new Error("Invalid Google billing identity"); }
       if (!account?.client_email || !account.private_key?.includes("BEGIN PRIVATE KEY")) throw new Error("Invalid Google billing identity");
     }
+    if (env.BILLING_NATIVE_ONLY && !apple.every(Boolean) && !google.every(Boolean)) throw new Error("Native-only billing requires a configured Apple or Google store");
   }
   if (production && !env.RESEND_API_KEY) {
     throw new Error("RESEND_API_KEY is required in production; sign-in codes would never arrive");

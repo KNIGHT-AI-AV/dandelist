@@ -7,8 +7,9 @@ import { bindMembershipAdmission } from "./membership-lifecycle";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { SURFACES, eligibleSurfaces, recordUpsell, scheduleSnapshot } from "./membership-schedule";
+import { isBrowserRequest } from "./billing/browser-request";
 
-export interface MembershipDeps extends AuthDeps {entitlementsEnabled?:boolean; available?:()=>boolean}
+export interface MembershipDeps extends AuthDeps {entitlementsEnabled?:boolean; nativeOnlyBilling?:boolean; available?:()=>boolean}
 export const membershipService=(deps:{db:AuthDeps["db"];entitlementsEnabled?:boolean;judge?:{email:string}})=>new EntitlementService(deps.db,{enabled:deps.entitlementsEnabled===true,judge:deps.judge});
 // Stable even when clients reorder JSON object keys; hashes never leave the server.
 function canonical(value:unknown):unknown {
@@ -63,9 +64,19 @@ export function membershipRoutes(deps:MembershipDeps){
     const allowance=await membershipService(deps).allowance(c.get("userId"));
     const snapshot=await scheduleSnapshot(deps.db,c.get("userId"),allowance);
     const available=deps.available?.()===true, e=snapshot.entitlement;
-    return c.json({...allowance,available,billing:{platform:e.platform,plan:e.product===PRODUCTS.monthly?"monthly":e.product===PRODUCTS.annual?"yearly":null,
-      expiresAt:e.expires_at?new Date(e.expires_at).toISOString():null,trialEndsAt:e.trial_ends_at?new Date(e.trial_ends_at).toISOString():null,cancelAtPeriodEnd:e.cancel_at_period_end},
-      surfaces:eligibleSurfaces(snapshot,deps.now().getTime(),available)});
+    // An expired entitlement can still have a renewed subscription on the customer's store.
+    // Only previously verified native member history can invite the device to check.
+    const recoveryPlatforms=allowance.tier==="free"&&allowance.state==="expired"
+      ? (["ios","android"] as const).filter(platform=>snapshot.purchases.some(p=>p.platform===platform&&p.state!=="revoked"&&
+        (p.upsell_paid||p.state==="active"||p.state==="grace")))
+      : [];
+    const surfaces=eligibleSurfaces(snapshot,deps.now().getTime(),available);
+    // Already-open web clients read the original surfaces array. Keep their account notices.
+    const legacyWeb=deps.nativeOnlyBilling && isBrowserRequest(c.req.raw.headers);
+    return c.json({...allowance,available,...(deps.nativeOnlyBilling ? {webCheckoutAvailable:false} : {}),billing:{platform:e.platform,plan:e.product===PRODUCTS.monthly?"monthly":e.product===PRODUCTS.annual?"yearly":null,
+      expiresAt:e.expires_at?new Date(e.expires_at).toISOString():null,trialEndsAt:e.trial_ends_at?new Date(e.trial_ends_at).toISOString():null,
+      cancelAtPeriodEnd:e.cancel_at_period_end,...(recoveryPlatforms.length?{recoveryPlatforms}:{})},
+      surfaces:legacyWeb ? surfaces.filter(surface=>surface==="S16" || surface==="S17") : surfaces});
   });
   const eventBody=z.union([
     z.object({action:z.literal("app_open"),at:z.string().datetime().optional()}).strict(),

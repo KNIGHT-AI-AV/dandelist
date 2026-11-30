@@ -37,6 +37,7 @@ export const TOO_BIG = "That's too much to send at once.";
 
 export interface AppDeps extends AgentDeps {
   webOrigins: string[];
+  nativeOnlyBilling?: boolean;
   /** The digest of each address that may read /admin (admin.ts adminDigest); its ADMIN_DIGESTS when missing. */
   admins?: ReadonlySet<string>;
   billing?: BillingRoutesOptions;
@@ -126,7 +127,7 @@ export function createApp(deps: AppDeps) {
   // Separate, explicitly configured transport; absent from ordinary deployments by default.
   if (deps.billing) {
     // Keep MG-0177's separate development sandbox behavior; production web sales require the launch switch.
-    const billing = { ...deps.billing, membership:deps.entitlementsEnabled===true, stripe: deps.entitlementsEnabled ? deps.billing.stripe : undefined, available: () => inferenceAvailable(deps) };
+    const billing = { ...deps.billing, nativeOnlyBilling:deps.nativeOnlyBilling, membership:deps.entitlementsEnabled===true, stripe: deps.entitlementsEnabled && !deps.nativeOnlyBilling ? deps.billing.stripe : undefined, available: () => inferenceAvailable(deps) };
     app.route("/me/billing", billingRoutes(deps, billing));
     if (deps.entitlementsEnabled && billing.enabled) {
       app.route("/billing", notificationRoutes(billing));

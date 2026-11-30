@@ -14,6 +14,27 @@ it("only explicit development opt-in mounts the sandbox transport", () => {
   expect(readEnv({ ...fixture, BILLING_SANDBOX_ENABLED: "0" }).BILLING_SANDBOX_ENABLED).toBe(false);
 });
 const stripe = { STRIPE_SECRET_KEY: "rk_test_synthetic", STRIPE_WEBHOOK_SECRET: "whsec_synthetic", STRIPE_MONTHLY_PRICE_ID: "price_month", STRIPE_YEARLY_PRICE_ID: "price_year", STRIPE_PORTAL_CONFIGURATION_ID: "bpc_dandelist", BILLING_WEB_ORIGIN: "https://web.fixture.invalid" };
+const nativeOnly = { ...fixture, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1", BILLING_NATIVE_ONLY: "1" };
+const apple = { BILLING_APPLE_BUNDLE_ID: "com.knightaiav.dandelist", BILLING_APPLE_ENVIRONMENT: "Production", BILLING_APPLE_APP_ID: "6827360772" };
+const google = {
+  BILLING_GOOGLE_PACKAGE_NAME: "com.knightaiav.dandelist", BILLING_GOOGLE_PUSH_AUDIENCE: "https://push.fixture.invalid",
+  BILLING_GOOGLE_PUSH_EMAIL: "push@fixture.iam.gserviceaccount.com",
+  BILLING_GOOGLE_SERVICE_ACCOUNT_JSON: JSON.stringify({client_email:"reader@fixture.iam.gserviceaccount.com",private_key:"-----BEGIN PRIVATE KEY-----synthetic-unused"}),
+};
+it.each([[apple,true,false],[google,false,true],[{...apple,...google},true,true]] as const)("native-only production constructs exactly its configured verifiers", (settings,ios,android) => {
+  const {billing} = configureBilling(readEnv({...nativeOnly,...settings}), {} as never, {} as never);
+  expect(billing).toMatchObject({apple:ios,google:android});
+  expect(billing?.stripe).toBeUndefined();
+});
+it.each([{}, {...apple,BILLING_APPLE_ENVIRONMENT:"Sandbox"}, {...apple,BILLING_APPLE_BUNDLE_ID:"com.example.other"},
+  {...apple,BILLING_GOOGLE_PACKAGE_NAME:"com.knightaiav.dandelist"}, {...google,STRIPE_WEBHOOK_SECRET:"whsec_test"},
+  {...apple,...stripe}, {...apple,STRIPE_MANAGED_PAYMENTS:"1"}])("native-only mode rejects unusable or conflicting configuration", settings => {
+  expect(()=>readEnv({...nativeOnly,...settings})).toThrow();
+});
+it("production requires explicit native-only opt-in to omit web billing",()=>{
+  expect(()=>readEnv({...nativeOnly,...apple,BILLING_NATIVE_ONLY:"0"})).toThrow("Stripe settings required");
+  expect(configureBilling(readEnv({...nativeOnly,ENTITLEMENTS_ENABLED:"0"}),{} as never,{} as never)).toEqual({});
+});
 it.each(Object.keys(stripe))("membership production fails closed without %s", key => {
   const source: Record<string, string | undefined> = { ...fixture, ...stripe, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1" }; delete source[key];
   expect(() => readEnv(source)).toThrow("Stripe settings required");
@@ -51,6 +72,25 @@ it.each([
 it("Apple production configuration builds the offline verifier without store credentials", () => {
   const env = readEnv({ ...fixture, ...stripe, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1", BILLING_APPLE_BUNDLE_ID: "com.knightaiav.dandelist", BILLING_APPLE_ENVIRONMENT: "Production", BILLING_APPLE_APP_ID: "123456789" });
   const configured = configureBilling(env, {} as never, {} as never); expect(configured.billing?.apple).toBe(true);
+});
+it("keeps Google recovery off with ordinary Play billing and the scheduler token configured", () => {
+  const source = {
+    ...fixture, ...stripe, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1",
+    BILLING_INTERNAL_TOKEN: "synthetic-32-character-sweep-token",
+    BILLING_GOOGLE_PACKAGE_NAME: "com.knightaiav.dandelist",
+    BILLING_GOOGLE_PUSH_AUDIENCE: "https://api.fixture.invalid/billing/google/notifications",
+    BILLING_GOOGLE_PUSH_EMAIL: "push@fixture.iam.gserviceaccount.com",
+    BILLING_GOOGLE_SERVICE_ACCOUNT_JSON: JSON.stringify({
+      client_email: "billing@fixture.iam.gserviceaccount.com", private_key: "-----BEGIN PRIVATE KEY-----",
+    }),
+  };
+  const defaultBilling = configureBilling(readEnv(source), {} as never, {} as never);
+  expect(defaultBilling.billing?.google).toBe(true);
+  expect(defaultBilling.billingJobs?.nativeRecovery).toBeUndefined();
+  const enabled = readEnv({ ...source, BILLING_GOOGLE_RECOVERY_ENABLED: "1" });
+  expect(configureBilling(enabled, {} as never, {} as never).billingJobs?.nativeRecovery).toBeDefined();
+  expect(() => readEnv({ ...source, BILLING_GOOGLE_RECOVERY_ENABLED: "1", BILLING_INTERNAL_TOKEN: undefined }))
+    .toThrow(/Google recovery requires/);
 });
 it.each([undefined, "", "0", "true", "on", "yes", "TRUE", " 1", "1 ", "01", "1"])("Managed Payments requires exactly 1: %s", value => {
   const env = readEnv({ ...fixture, ...stripe, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1", STRIPE_MANAGED_PAYMENTS: value });

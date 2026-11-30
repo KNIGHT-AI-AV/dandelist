@@ -67,6 +67,23 @@ it("refuses a synthetic iPhone server trial", async () => {
   const a = await account(); expect((await call("POST", "/me/billing/trial", a.token, { platform: "ios" })).status).toBe(400);
   expect((await db.query("select * from entitlements")).rows).toHaveLength(0);
 });
+it("native-only billing omits web checkout, portal and trial and admits a configured Android trial", async () => {
+  const a = await account();
+  const configure = (google:boolean) => createApp({...deps(),nativeOnlyBilling:true,billing:{enabled:true,service,apple:true,google}});
+  app = configure(false);
+  for(const route of ["checkout","portal"]) expect((await call("POST","/me/billing/"+route,a.token,{})).status).toBe(404);
+  for(const platform of ["web","android"]) expect((await call("POST","/me/billing/trial",a.token,{platform})).status).toBe(404);
+  expect((await db.query("select * from entitlements")).rows).toHaveLength(0);
+  app = configure(true);
+  for(const browserHeader of [{Origin:"http://localhost:8081"},{"Sec-Fetch-Mode":"same-origin"}] as Record<string,string>[]){
+    const denied=await app.request("/me/billing/trial",{method:"POST",headers:{...browserHeader,Authorization:`Bearer ${a.token}`,"Content-Type":"application/json"},body:JSON.stringify({platform:"android"})});
+    expect(denied.status).toBe(404);
+  }
+  expect((await db.query("select * from entitlements")).rows).toHaveLength(0);
+  const allowed = await call("POST","/me/billing/trial",a.token,{platform:"android"});
+  expect(allowed.status).toBe(200);
+  expect(await allowed.json()).toMatchObject({access:{state:"trialing"}});
+});
 it("verifies an account-bound Apple receipt before reporting completion and deduplicates its replay", async () => {
   const a = await account(); const signedTransaction = transaction(a.id);
   const first = await call("POST", "/me/billing/apple", a.token, { signedTransaction }); expect(first.status).toBe(200);
@@ -97,4 +114,53 @@ it("rejects oversized proofs before store verification", async () => {
 it("fails closed when a verifier is unconfigured", async () => {
   const a = await account(); app = createApp({ ...deps(), billing: { enabled: true, service, apple: false, google: false } });
   expect((await call("POST", "/me/billing/google", a.token, { purchaseToken: "fixture" })).status).toBe(503); expect(getSubscription).not.toHaveBeenCalled();
+});
+
+it.each(["ios", "android"] as const)("repairs a stale paid %s expiration on native-only billing without a notification", async platform => {
+  app = createApp({ ...deps(), entitlementsEnabled: true, nativeOnlyBilling: true,
+    billing: { enabled: true, service, apple: platform === "ios", google: platform === "android" } });
+  const a = await account();
+  const b = await account();
+  expect(await (await call("GET", "/me/billing", a.token)).json()).toMatchObject({
+    stores: { ios: platform === "ios", android: platform === "android" },
+  });
+  const endpoint = platform === "ios" ? "apple" : "google";
+  const proof = "fixture-private-play-purchase";
+  const before = Date.now() - 7 * 86_400_000;
+  const expired = Date.now() - 10_000;
+  if (platform === "android") {
+    play(a.id);
+    google.lineItems[0]!.expiryTime = new Date(expired).toISOString();
+  }
+  const initial = platform === "ios"
+    ? { signedTransaction: transaction(a.id, { expiresDate: expired, purchaseDate: before, originalPurchaseDate: before, offerType: undefined, offerDiscountType: undefined }) }
+    : { purchaseToken: proof };
+  expect((await call("POST", "/me/billing/" + endpoint, a.token, initial)).status).toBe(200);
+  const stale = await (await call("GET", "/me/membership", a.token)).json();
+  expect(stale).toMatchObject({ tier: "free", state: "expired", webCheckoutAvailable: false, billing: { recoveryPlatforms: [platform] } });
+  expect(JSON.stringify(stale)).not.toMatch(/fixture-original|fixture-transaction|fixture-private-play-purchase/);
+  expect(await (await call("GET", "/me/membership", b.token)).json()).not.toHaveProperty("billing.recoveryPlatforms");
+
+  const renewal = Date.now() + 30 * 86_400_000;
+  if (platform === "android") google.lineItems[0]!.expiryTime = new Date(renewal).toISOString();
+  const renewed = platform === "ios"
+    ? { signedTransaction: transaction(a.id, { transactionId: "fixture-renewal", expiresDate: renewal, originalPurchaseDate: before, offerType: undefined, offerDiscountType: undefined }) }
+    : { purchaseToken: proof };
+  expect((await call("POST", "/me/billing/" + endpoint, b.token, renewed)).status).toBe(422);
+  expect((await call("POST", "/me/billing/" + endpoint, a.token, renewed)).status).toBe(200);
+  const after = await (await call("GET", "/me/membership", a.token)).json();
+  expect(after).toMatchObject({ tier: "member", state: "active", billing: { expiresAt: new Date(renewal).toISOString() } });
+  expect(after).not.toHaveProperty("billing.recoveryPlatforms");
+  expect((await db.query("select * from entitlement_purchases")).rows).toHaveLength(1);
+  expect(JSON.stringify((await db.query("select * from entitlement_purchases")).rows)).not.toContain(proof);
+});
+
+it("does not nominate an expired Apple introductory trial for prior-member recovery", async () => {
+  app = createApp({ ...deps(), entitlementsEnabled: true, billing: { enabled: true, service, apple: true, google: true } });
+  const a = await account();
+  const signedTransaction = transaction(a.id, { purchaseDate: Date.now() - 60_000, expiresDate: Date.now() - 5000 });
+  expect((await call("POST", "/me/billing/apple", a.token, { signedTransaction })).status).toBe(200);
+  const stale = await (await call("GET", "/me/membership", a.token)).json();
+  expect(stale).toMatchObject({ tier: "free", state: "expired" });
+  expect(stale).not.toHaveProperty("billing.recoveryPlatforms");
 });

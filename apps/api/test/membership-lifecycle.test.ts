@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { HAIKU_MODEL } from "@dandelist/meta";
 import { createApp } from "../src/app";
 import { migrate, type Db } from "../src/db";
-import { EntitlementService, type AllowanceKind } from "../src/entitlements";
+import { EntitlementService, PRODUCTS, type AllowanceKind } from "../src/entitlements";
 import { inferenceAvailable, type InferenceSetup } from "../src/inference";
 import { reserve, type BudgetPolicy } from "../src/spend-reservations";
 import { fixturePolicy } from "./fixture-app";
@@ -27,9 +27,9 @@ const paths = [
 ] as const;
 const call = async (path: string, body: unknown, key?: string) => app.request(path, { method: "POST",
   headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {}) }, body: JSON.stringify(body) });
-function rebuild() {
-  app = createApp({ db, now: () => clock, entitlementsEnabled: enabled, inference: setup,
-    jwtSecret: "synthetic-secret-that-is-32-characters", codePepper: "synthetic-pepper-16", webOrigins: [],
+function rebuild(nativeOnlyBilling = false) {
+  app = createApp({ db, now: () => clock, entitlementsEnabled: enabled, inference: setup, nativeOnlyBilling,
+    jwtSecret: "synthetic-secret-that-is-32-characters", codePepper: "synthetic-pepper-16", webOrigins: ["https://web.example.invalid"],
     mailer: { sendCode: async () => {} }, archive: null,
     alive: { noteOrigin() {}, keep<T>(p: Promise<T>) { background.push(p); return p; } } as unknown as Alive,
     webFetch: (async () => new Response("", { status: 404 })) as typeof fetch });
@@ -67,6 +67,27 @@ beforeEach(async () => {
   await db.query("insert into wishes(user_id,name,kind,upfront_cents)values($1,'A bike','buy',100)", [userId]);
 });
 afterAll(async () => { await pg.close(); });
+
+it.each(["ios", "android"] as const)("keeps AI, allowances and %s renewal recovery available while removing browser sales", async platform => {
+  rebuild(true);
+  await db.query(`select entitlement_apply_event($1,$2,'fixture-purchase','fixture-event','fixture-original',$3,'active',$4,$5,false,null,null)`,
+    [userId, platform, PRODUCTS.monthly, new Date(clock.getTime()-1000), new Date(clock.getTime()-86_400_000)]);
+  const auth = {Authorization: `Bearer ${token}`};
+  const path = "/me/membership";
+  expect((await app.request(path)).status).toBe(401);
+  const browser = await app.request(path,{headers:{...auth,Origin:"https://web.example.invalid"}});
+  const sameOriginBrowser = await app.request(path,{headers:{...auth,"Sec-Fetch-Mode":"same-origin"}});
+  const native = await app.request(path,{headers:auth});
+  expect([browser.status,sameOriginBrowser.status,native.status]).toEqual([200,200,200]);
+  const web = await browser.json();
+  const store = await native.json() as {surfaces:string[];allowances:unknown};
+  const membership = {available:true,webCheckoutAvailable:false,tier:"free",state:"expired",billing:{recoveryPlatforms:[platform]}};
+  expect(web).toMatchObject({...membership,surfaces:[],allowances:store.allowances});
+  expect(await sameOriginBrowser.json()).toEqual(web);
+  expect(store).toMatchObject(membership);
+  expect(store.surfaces).toContain("S8");
+  expect((await app.request("/me",{headers:{...auth,Origin:"https://web.example.invalid"}})).status).toBe(200);
+});
 
 describe("F1 pre-dispatch refusals", () => {
   for (const [kind, path, body] of paths) {
