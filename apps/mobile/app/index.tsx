@@ -1,5 +1,6 @@
-import { Redirect, router } from "expo-router";
+import { router } from "expo-router";
 import { View } from "react-native";
+import { NativeFirstLanding } from "../components/native-first";
 import { WelcomeBack } from "../components/welcome-back";
 import { useAuth } from "../lib/auth";
 import { usePalette } from "../lib/theme";
@@ -12,5 +13,5 @@ export default function Index() {
   // Someone signed in is welcomed back before their list, on every return and right after signing in (owner,
   // 2026-11-02: "it shouldn't just take them to the straight homepage").
   if (status === "signedIn") return <WelcomeBack onDone={() => router.replace("/wishes")} />;
-  return <Redirect href="/welcome" />;
+  return <NativeFirstLanding />;
 }

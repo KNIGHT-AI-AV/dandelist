@@ -39,6 +39,7 @@ import { useHomeRemovals } from "./removals";
 import { usePageSize } from "../../lib/page-size";
 import { useMembershipUI } from "../../lib/membership/ui";
 import { BillingBanner,YearlyInvitation } from "../membership/inline-surfaces";
+import { ContinueOnPhone } from "../native-first";
 import { TrialBanner } from "../membership/trial-timeline";
 
 type Api = ReturnType<typeof useAuth>["api"];
@@ -266,6 +267,7 @@ export function ListPage() {
           <TrialBanner/>
           <BillingBanner/>
           <YearlyInvitation/>
+          {auth.status === "signedIn" && status === "ready" && visible.length > 0 ? <ContinueOnPhone key={auth.user?.id} /> : null}
           <Presence show={visible.length > 1} appear={0}>
             <SortBar sort={sort} />
           </Presence>
