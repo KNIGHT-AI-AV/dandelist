@@ -37,7 +37,7 @@ const deps: Parameters<typeof createApp>[0] = {
   jwtSecret: env.JWT_SECRET,
   codePepper: env.CODE_PEPPER,
   cohortExcludedEmails: cohortExclusions({ JUDGE_EMAIL: env.JUDGE_EMAIL, COHORT_EXCLUDED_EMAILS: process.env.COHORT_EXCLUDED_EMAILS }),
-  judge: !review && env.JUDGE_EMAIL && env.JUDGE_CODE ? { email: env.JUDGE_EMAIL, code: env.JUDGE_CODE } : undefined,
+  judge: env.JUDGE_EMAIL && env.JUDGE_CODE ? { email: env.JUDGE_EMAIL, code: env.JUDGE_CODE } : undefined,
   now: () => new Date(),
   remember: true,
   modelHistory: env.MODEL_HISTORY_ENABLED,

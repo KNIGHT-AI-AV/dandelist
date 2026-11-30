@@ -1,8 +1,11 @@
 import { z } from "zod";
 import type { Env } from "../env";
 import { admittedInferencePolicy } from "../inference";
+import { normalizeEmail } from "../tokens";
 
 const connection = z.object({
+  BILLING_REVIEW_EMAIL: z.string().trim().email().max(254),
+  BILLING_REVIEW_CODE: z.string().regex(/^\d{6}$/),
   BILLING_REVIEW_DATABASE_URL: z.string().url(),
   BILLING_REVIEW_JWT_SECRET: z.string().min(32),
   BILLING_REVIEW_CODE_PEPPER: z.string().min(16),
@@ -34,10 +37,14 @@ function readReviewPlayAccount(env: Env, source: Record<string, string | undefin
 export function readReviewBillingEnv(env: Env, source: Record<string, string | undefined>, now: number) {
   if (source.BILLING_REVIEW_ENABLED !== "1") return undefined;
   const parsed = connection.safeParse(source);
-  if (!parsed.success || !env.JUDGE_EMAIL || !env.JUDGE_CODE || env.BILLING_SANDBOX_ENABLED) {
-    throw new Error("Apple review requires the enrolled login, isolated database and session keys, and an inference allocation");
+  if (!parsed.success || env.BILLING_SANDBOX_ENABLED) {
+    throw new Error("Billing review requires its own email and code, isolated database and session keys, and an inference allocation");
   }
   const settings = parsed.data;
+  const email = normalizeEmail(settings.BILLING_REVIEW_EMAIL);
+  if ((env.JUDGE_EMAIL && email === normalizeEmail(env.JUDGE_EMAIL)) || settings.BILLING_REVIEW_CODE === env.JUDGE_CODE) {
+    throw new Error("Billing review email and code must differ from the free App Review login");
+  }
   const liveDb = new URL(env.DATABASE_URL);
   const testDb = new URL(settings.BILLING_REVIEW_DATABASE_URL);
   if (testDb.protocol !== "postgresql:" || testDb.host !== liveDb.host || testDb.pathname !== "/dandelist_sandbox" ||
@@ -72,7 +79,7 @@ export function readReviewBillingEnv(env: Env, source: Record<string, string | u
     databaseUrl: settings.BILLING_REVIEW_DATABASE_URL,
     jwtSecret: settings.BILLING_REVIEW_JWT_SECRET,
     codePepper: settings.BILLING_REVIEW_CODE_PEPPER,
-    reviewLogin: { email: env.JUDGE_EMAIL, code: env.JUDGE_CODE },
+    reviewLogin: { email, code: settings.BILLING_REVIEW_CODE },
     playAccount: readReviewPlayAccount(env, source),
     inference: { apiKey: env.ANTHROPIC_API_KEY, keyOrganizationVerified: true, policy },
     primaryLimits,

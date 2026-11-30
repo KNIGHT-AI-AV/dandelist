@@ -29,6 +29,9 @@ export function createReviewHandler(
     throw new Error("Apple review requires an isolated account, database and signing keys");
   }
   const email = normalizeEmail(login.email);
+  if (production.judge && (email === normalizeEmail(production.judge.email) || login.code === production.judge.code)) {
+    throw new Error("Billing review email and code must differ from the free App Review login");
+  }
   const alive = production.alive ?? new Alive({ origin: production.oauth?.apiUrl });
   const primary = createApp({ ...production, alive });
   const google: GooglePlayClient | undefined = play && {

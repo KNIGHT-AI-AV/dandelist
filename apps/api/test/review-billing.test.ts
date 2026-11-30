@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { openDb, migrate } from "../src/db";
 import { AI_CONSENT_VERSION } from "../src/consent";
+import { createApp } from "../src/app";
 import { AppleVerifier, Environment } from "../src/billing/apple";
 import { APPLE_SANDBOX_NOTIFICATION_PATH, createReviewHandler } from "../src/billing/review";
 import type { GoogleSubscription } from "../src/billing/google";
@@ -11,6 +12,7 @@ import { fixturePolicy } from "./fixture-app";
 import { testCertificates } from "./store-certificates";
 
 const reviewer = { email: "reviewer@fixture.invalid", code: "123456" };
+const freeReviewer = { email: "free-reviewer@fixture.invalid", code: "654321" };
 const bundleId = "com.knightaiav.dandelist";
 const now = () => new Date();
 const certs = testCertificates();
@@ -34,6 +36,7 @@ beforeAll(async () => {
   policy.limits.callUsd = 0.05;
   productionDeps = {
     db: productionDb, now, jwtSecret: "synthetic-production-secret-length-32", codePepper: "synthetic-production-pepper",
+    judge: freeReviewer,
     mailer: { sendCode: mail }, webOrigins: [], entitlementsEnabled: true,
     billing: { enabled: true, apple: true, google: false, service: new EntitlementService(productionDb, { enabled: true, apple: productionApple }) },
   };
@@ -72,6 +75,57 @@ function notification(userId: string, type = "REFUND", environment = Environment
     data: { bundleId, environment, signedTransactionInfo: transaction(userId, patch) },
   });
 }
+
+it("keeps existing and new free-review sessions in the primary realm while retail review is available", async () => {
+  const deps = { ...productionDeps, entitlementsEnabled: false, billing: undefined };
+  const primary = createApp(deps);
+  const beforeEnablingReview = await primary.request("/auth/email/verify", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(freeReviewer),
+  });
+  expect(beforeEnablingReview.status).toBe(200);
+  const existing = await beforeEnablingReview.json() as Session;
+  app = createReviewHandler(deps, reviewDeps, sandboxApple);
+  try {
+    const sendCode = mail.mock.calls.length;
+    expect((await request("/auth/email/start", { email: freeReviewer.email })).status).toBe(204);
+    expect((await request("/auth/email/start", { email: reviewer.email })).status).toBe(204);
+    expect(mail.mock.calls).toHaveLength(sendCode);
+    expect((await request("/auth/email/verify", { ...freeReviewer, code: reviewer.code })).status).toBe(400);
+    expect((await request("/auth/email/verify", { ...reviewer, code: freeReviewer.code })).status).toBe(400);
+
+    const [freeResult, retailResult] = await Promise.all([
+      request("/auth/email/verify", freeReviewer), request("/auth/email/verify", reviewer),
+    ]);
+    expect(freeResult.status).toBe(200);
+    expect(retailResult.status).toBe(200);
+    const free = await freeResult.json() as Session;
+    const retail = await retailResult.json() as Session;
+    expect(free.user).toEqual(existing.user);
+    expect(free.user.analyticsOptOut).toBeUndefined();
+    expect(retail.user.analyticsOptOut).toBe(true);
+    expect(retail.user.id).not.toBe(free.user.id);
+    expect((await productionDb.query("select id from users where email=$1", [reviewer.email])).rows).toHaveLength(0);
+    expect((await reviewDb.query("select id from users where email=$1", [freeReviewer.email])).rows).toHaveLength(0);
+    expect((await request("/me", undefined, existing.accessToken)).status).toBe(200);
+    expect((await primary.request("/me", { headers: { Authorization: "Bearer " + retail.accessToken } })).status).toBe(401);
+
+    for (const session of [existing, retail]) {
+      const refreshed = await request("/auth/refresh", { refreshToken: session.refreshToken });
+      expect(refreshed.status).toBe(200);
+      const next = await refreshed.json() as Session;
+      expect(await (await request("/me", undefined, next.accessToken)).json()).toMatchObject({ user: session.user });
+      expect((await request("/auth/refresh", { refreshToken: session.refreshToken })).status).toBe(401);
+      expect((await request("/me", undefined, session.accessToken)).status).toBe(401);
+    }
+    expect((await request("/me/consent", { version: AI_CONSENT_VERSION }, free.accessToken)).status).toBe(200);
+    expect((await request("/me/membership", undefined, free.accessToken)).status).toBe(404);
+    expect((await request("/me/billing/", undefined, free.accessToken)).status).toBe(404);
+    expect(await (await request("/config/features")).json()).not.toHaveProperty("membership");
+    expect(() => createReviewHandler(deps, { ...reviewDeps, reviewLogin: freeReviewer }, sandboxApple)).toThrow(/must differ/);
+  } finally {
+    app = createReviewHandler(productionDeps, reviewDeps, sandboxApple);
+  }
+});
 
 it("isolates login, consent, purchase and Apple lifecycle for the exact same retail API paths", async () => {
   expect((await request("/auth/email/start", { email: reviewer.email.toUpperCase() })).status).toBe(204);
