@@ -37,8 +37,8 @@ export function MembershipSheet({membership:m,display,busy=false,message,photo,c
       {m.trialEligible?<MemberText style={type.footnote}>{copy.trialTerms.replace("{price}",plan==="yearly"?copy.yearPrice:copy.monthPrice)}</MemberText>:null}
       <MemberText muted style={type.footnote}>{copy.renewal}</MemberText>
       <PrimaryButton commit accent wrap label={m.trialEligible?copy.trialStart:plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} busyLabel={copy.busy} busy={busy} onPress={()=>onPurchase(plan,m.trialEligible)}/>
-      {m.trialEligible?<QuietButton label={plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} onPress={()=>{if(!busy)onPurchase(plan,false);}}/>:null}
       {display.surface!=="S4"?<SalesExit onClose={onClose}/>:null}
+      {m.trialEligible?<QuietButton label={plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} onPress={()=>{if(!busy)onPurchase(plan,false);}}/>:null}
       <View style={{flexDirection:"row",gap:24,justifyContent:"center"}}><QuietButton label={copy.terms} onPress={()=>router.push("/terms")}/><QuietButton label={copy.privacy} onPress={()=>router.push("/privacy")}/></View>
       <MemberText muted style={type.footnote}>{copy.fairUse}</MemberText>
       {display.surface!=="S4"?<><Hairline/><MemberText muted>{subtitle}</MemberText><BenefitRows focus={display.focus} weekly={display.surface==="S7"}/><MembershipHero photo={photo}/></>:null}
