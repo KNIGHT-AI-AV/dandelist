@@ -33,7 +33,7 @@ function Choice({ label, detail, selected, onPress }: { label: string; detail?: 
  * city (search the major ones, keep the country alone, or use exactly what they typed). `onSave` keeps it on the
  * account; the sheet stays open with the reason if that fails.
  */
-export function PlacePicker({ open, initial, onClose, onSave }: { open: boolean; initial: Place | null; onClose(): void; onSave(place: Place): Promise<void> }) {
+export function PlacePicker({ open, initial, onClose, onDismiss, onSave }: { open: boolean; initial: Place | null; onClose(): void; onDismiss?(): void; onSave(place: Place): Promise<void> }) {
   const p = usePalette();
   const t = useType();
   const insets = useSafeAreaInsets();
@@ -80,24 +80,36 @@ export function PlacePicker({ open, initial, onClose, onSave }: { open: boolean;
   };
 
   const name = country ? countryName(country) : "";
+  const backToCountries = () => {
+    setCountry(null);
+    setQuery("");
+    setError(null);
+  };
   return (
-    <Modal visible={open} animationType={Platform.OS === "web" ? "fade" : "slide"} presentationStyle={Platform.OS === "ios" ? "pageSheet" : undefined} onRequestClose={country ? () => setCountry(null) : onClose} statusBarTranslucent>
-      <View style={{ flex: 1, backgroundColor: p.bg, paddingTop: Platform.OS === "ios" ? 12 : insets.top, paddingHorizontal: gutter }}>
+    <Modal
+      visible={open}
+      animationType={Platform.OS === "web" ? "fade" : "slide"}
+      presentationStyle={Platform.OS === "ios" ? "pageSheet" : undefined}
+      onRequestClose={country ? backToCountries : onClose}
+      onDismiss={onDismiss}
+      statusBarTranslucent
+      {...(Platform.OS === "web" ? { "aria-label": "Where you'd live" } : undefined)}
+    >
+      <View accessibilityViewIsModal={Platform.OS !== "web"} style={{ flex: 1, backgroundColor: p.bg, paddingTop: Platform.OS === "ios" ? 12 : insets.top, paddingHorizontal: gutter }}>
         <View style={{ width: "100%", maxWidth: layout.list, alignSelf: "center", flex: 1, gap: layout.stack.base }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: layout.headerBar }}>
             {country ? (
               <IconButton
                 icon="back"
                 label="Choose another country"
-                onPress={() => {
-                  setCountry(null);
-                  setQuery("");
-                }}
+                onPress={backToCountries}
               />
             ) : (
               <View style={{ width: 44 }} />
             )}
-            <Eyebrow>{country ? name : "Where you'd live"}</Eyebrow>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Eyebrow style={{ textAlign: "center" }}>{country ? name : "Where you'd live"}</Eyebrow>
+            </View>
             <IconButton icon="close" label="Close" onPress={onClose} />
           </View>
           <Text accessibilityRole="header" style={[t.title2, { color: p.ink }]}>

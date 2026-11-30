@@ -1,10 +1,10 @@
 import { reportProblem } from "../help";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { ScrollView, Switch, Text, View } from "react-native";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { linkErrorMessage, useAuth, useSignInOptions, type LinkedIdentity } from "../../lib/auth";
-import { CURRENCIES, useMoney } from "../../lib/currency";
+import { CURRENCIES, useMoney, type CurrencyCode } from "../../lib/currency";
 import { personaOf, useDandy } from "../../lib/dandy";
 import { symbolOf } from "../../lib/fx";
 import { useMemories } from "../../lib/memory";
@@ -13,7 +13,7 @@ import { useSoundsOn } from "../../lib/sound";
 import { fetchFacts, fetchHome, fetchIdentities, fetchStats, newFacts, saveHome, useProfile, type Facts, type Home, type Stats } from "../../lib/profile";
 import { THEMES, layout, radius, space, type, usePalette, useTheme } from "../../lib/theme";
 import { DandyAvatar } from "../dandy-avatar";
-import { Chip, Glass, QuietButton } from "../lux";
+import { Glass, QuietButton } from "../lux";
 import { AgentKeys } from "../settings/agent-keys";
 import { DandyEditor } from "../settings/dandy-editor";
 import { DeleteAccount } from "../settings/delete-account";
@@ -52,11 +52,12 @@ export function SettingsPage() {
   const dandy = useDandy();
   const theme = useTheme();
   const [soundsOn, setSoundsOn] = useSoundsOn();
-  const money = useMoney();
+  const { code: currency } = useMoney();
   const options = useSignInOptions();
   const { profile } = useProfile();
   const params = useLocalSearchParams<{ linked?: string; linkError?: string }>();
   const scroll = useRef<ScrollView>(null);
+  const placeButton = useRef<View>(null);
 
   const [stats, setStats] = useState<Stats | null>(null);
   const [facts, setFacts] = useState<Facts | null>(null);
@@ -120,8 +121,14 @@ export function SettingsPage() {
   const savePlace = async (place: Place) => {
     const next: Home = { country: place.country, ...(place.city ? { city: place.city } : {}), label: placeLabel(place.country, place.city) };
     // The chosen currency goes with it, so moving country never switches it behind their back.
-    const life = await saveHome(auth.api, next, money.code);
+    const life = await saveHome(auth.api, next, currency);
     setHome(life.home);
+  };
+  const restorePlaceFocus = () => {
+    if (Platform.OS !== "web" || !here) return;
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) placeButton.current?.focus();
+    });
   };
 
   const persona = personaOf(dandy);
@@ -140,18 +147,9 @@ export function SettingsPage() {
         <Section title="About you" hint="Homes, staff and services are priced for where you'd live. Every price shows in your currency.">
           <NameField />
           <Card>
-            <Row first label="Where you'd live" value={home === undefined ? " " : (home?.label ?? "Choose a place")} onPress={() => setPlaceOpen(true)} hint="Opens a list of countries and cities" />
+            <Row first label="Where you'd live" value={home === undefined ? " " : (home?.label ?? "Choose a place")} buttonRef={placeButton} onPress={() => setPlaceOpen(true)} hint="Opens a list of countries and cities" />
             <RowRule />
-            <View style={{ paddingHorizontal: layout.cardPad, paddingVertical: 16, gap: 12 }}>
-              <Text style={[type.body, { color: p.ink }]}>Currency</Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }} accessibilityRole="radiogroup">
-                {CURRENCIES.map((c) => (
-                  <Chip key={c.code} label={`${symbolOf(c.code)} ${c.code}`} selected={money.code === c.code} onPress={() => money.choose(c.code)} style={{ flexBasis: "30%", flexGrow: 1 }} />
-                ))}
-              </View>
-              <Text style={[type.footnote, { color: p.ink3 }]}>{CURRENCIES.find((c) => c.code === money.code)?.name}</Text>
-              <Text style={[type.footnote, { color: p.ink3 }]}>{money.rateDescription}{money.code === "USD" ? "" : " For comparison; your payment provider may use a different rate."}</Text>
-            </View>
+            <CurrencySettings />
           </Card>
         </Section>
 
@@ -221,8 +219,72 @@ export function SettingsPage() {
           {deleting ? <DeleteAccount onCancel={() => setDeleting(false)} /> : null}
         </Section>
       </ScrollView>
-      <PlacePicker open={placeOpen} initial={home ? { country: home.country, city: home.city ?? null } : null} onClose={() => setPlaceOpen(false)} onSave={savePlace} />
+      <PlacePicker open={placeOpen} initial={home ? { country: home.country, city: home.city ?? null } : null} onClose={() => setPlaceOpen(false)} onDismiss={restorePlaceFocus} onSave={savePlace} />
     </>
+  );
+}
+
+function CurrencySettings() {
+  const p = usePalette();
+  const money = useMoney();
+  const radios = useRef<Partial<Record<CurrencyCode, View | null>>>({});
+  const choose = (code: CurrencyCode) => {
+    haptic.select();
+    money.choose(code);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
+    const last = CURRENCIES.length - 1;
+    const destinations: Partial<Record<string, number>> = {
+      ArrowLeft: index === 0 ? last : index - 1,
+      ArrowUp: index === 0 ? last : index - 1,
+      ArrowRight: index === last ? 0 : index + 1,
+      ArrowDown: index === last ? 0 : index + 1,
+      Home: 0,
+      End: last,
+    };
+    const next = destinations[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    // The home pager also handles ArrowLeft and ArrowRight at the window level.
+    event.stopPropagation();
+    const { code } = CURRENCIES[next]!;
+    choose(code);
+    radios.current[code]?.focus();
+  };
+  return (
+    <View style={{ paddingHorizontal: layout.cardPad, paddingVertical: 16, gap: 12 }}>
+      <Text style={[type.body, { color: p.ink }]}>Currency</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Currency">
+        {CURRENCIES.map((item, index) => {
+          const selected = money.code === item.code;
+          const label = `${symbolOf(item.code)} ${item.code}`;
+          return (
+            <Pressable
+              key={item.code}
+              ref={node => { radios.current[item.code] = node; }}
+              accessibilityRole="radio"
+              accessibilityLabel={`${label}, ${item.name}`}
+              aria-checked={selected}
+              accessibilityState={{ checked: selected }}
+              {...(Platform.OS === "web" ? { tabIndex: selected ? 0 : -1, onKeyDown: (event: KeyboardEvent<HTMLElement>) => onKeyDown(event, index) } : undefined)}
+              onPress={() => choose(item.code)}
+              style={({ pressed }) => ({
+                flexBasis: "30%", flexGrow: 1, minHeight: layout.control.chip, paddingHorizontal: 8,
+                alignItems: "center", justifyContent: "center", borderRadius: radius.control,
+                borderWidth: StyleSheet.hairlineWidth * 2,
+                borderColor: selected ? p.ink : `rgba(${p.inkRgb}, ${p.scheme === "dark" ? 0.16 : 0.2})`,
+                backgroundColor: selected ? p.ink : `rgba(${p.inkRgb}, ${p.scheme === "dark" ? 0.07 : 0.05})`,
+                opacity: pressed ? 0.75 : 1,
+              })}
+            >
+              <Text style={[type.label, { color: selected ? p.onAccent : p.ink, textAlign: "center" }]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Text style={[type.footnote, { color: p.ink3 }]}>{CURRENCIES.find((c) => c.code === money.code)?.name}</Text>
+      <Text style={[type.footnote, { color: p.ink3 }]}>{money.rateDescription}{money.code === "USD" ? "" : " For comparison; your payment provider may use a different rate."}</Text>
+    </View>
   );
 }
 
