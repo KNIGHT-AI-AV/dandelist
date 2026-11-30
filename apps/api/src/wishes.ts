@@ -62,10 +62,15 @@ const createBody = z.object({
     .optional(),
 });
 
-const manualEditGuard = z.object({ name: z.string().min(1).max(200), upfrontCents: z.number().int().min(0).max(MAX_CENTS) });
+const manualEditGuard = z.object({
+  name: z.string().min(1).max(200),
+  upfrontCents: z.number().int().min(0).max(MAX_CENTS),
+  noPriceYet: z.literal(true).optional(),
+});
 const patchBody = createBody.partial().extend({ manualEdit: manualEditGuard.optional() })
   .refine((b) => b.manualEdit
-    ? (b.name !== undefined || b.upfrontCents !== undefined) && Object.keys(b).every((k) => ["manualEdit", "name", "upfrontCents"].includes(k))
+    ? (b.upfrontCents !== undefined || (!b.manualEdit.noPriceYet && b.name !== undefined))
+      && Object.keys(b).every((k) => ["manualEdit", "name", "upfrontCents"].includes(k))
     : Object.keys(b).length > 0, "Nothing to change.");
 const idParam = z.string().uuid();
 
@@ -178,6 +183,7 @@ export function wishRoutes(deps: DescribeDeps) {
     if (p.recurring !== undefined) set("recurring", JSON.stringify(p.recurring), "::jsonb");
     if (p.resaleCents !== undefined) set("resale_cents", p.resaleCents);
     if (p.details !== undefined) set("details", JSON.stringify(p.details), "::jsonb");
+    if (p.manualEdit?.noPriceYet) sets.push("details = details - 'noPriceYet'");
     if (p.note !== undefined) {
       set("note", p.note);
       set("note_updated_at", p.note === null ? null : deps.now().toISOString());
@@ -188,10 +194,12 @@ export function wishRoutes(deps: DescribeDeps) {
     let manual = "";
     if (p.manualEdit) {
       vals.push(p.manualEdit.name, p.manualEdit.upfrontCents);
+      // The omitted marker on older clients still means this is an already priced wish.
+      const priceState = p.manualEdit.noPriceYet ? "is not distinct from" : "is distinct from";
       manual = ` and name = $${vals.length - 1} and upfront_cents = $${vals.length}
         and details->>'manualEntry' = 'true' and details->'sellerLink' is null
         and coalesce(details->'agent'->>'runId', '') = '' and details->>'worth' is null
-        and details->>'noPriceYet' is distinct from 'true'`;
+        and details->>'noPriceYet' ${priceState} 'true'`;
     }
     const { rows } = await db.query<Row>(
       `update wishes set ${sets.join(", ")} where ${owner}${manual} returning ${COLUMNS}`,

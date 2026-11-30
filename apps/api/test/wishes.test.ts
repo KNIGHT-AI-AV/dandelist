@@ -104,6 +104,32 @@ describe("wishes", () => {
     }
   });
 
+  it("sets the first upfront price and rejects a stale blank-price edit when that first amount is zero", async () => {
+    type WishResponse = { wish: { id: string; details: { noPriceYet?: true } } };
+    const ada = await signIn("ada@example.com");
+    const bo = await signIn("bo@example.com");
+    const note = "Keep the same note.";
+    const original = { ...gym, upfrontCents: 0, note, details: { manualEntry: true, noPriceYet: true } };
+    const save = await call("POST", "/wishes", ada, original);
+    expect(save.status).toBe(201);
+    const { wish } = (await save.json()) as WishResponse;
+    expect(wish.details.noPriceYet).toBe(true);
+    const path = `/wishes/${wish.id}`;
+    const known = { name: gym.name, upfrontCents: 0 };
+    const unknown = { ...known, noPriceYet: true };
+    expect((await call("PATCH", path, ada, { manualEdit: known, upfrontCents: 0 })).status).toBe(409);
+    expect((await call("PATCH", path, bo, { manualEdit: unknown, upfrontCents: 0 })).status).toBe(409);
+    expect((await call("PATCH", path, ada, { manualEdit: unknown, name: "Rename only" })).status).toBe(400);
+    const pricing = await call("PATCH", path, ada, { manualEdit: unknown, upfrontCents: 0 });
+    expect(pricing.status).toBe(200);
+    const priced = (await pricing.json()) as WishResponse;
+    expect(priced).toMatchObject({ wish: { id: wish.id, upfrontCents: 0, note, recurring: gym.recurring, details: { manualEntry: true } } });
+    expect(priced.wish.details).not.toHaveProperty("noPriceYet");
+    expect((await call("PATCH", path, ada, { manualEdit: unknown, upfrontCents: 2500 })).status).toBe(409);
+    expect((await call("PATCH", path, ada, { manualEdit: known, upfrontCents: 5400 })).status).toBe(200);
+    expect(await (await call("GET", "/wishes", ada)).json()).toMatchObject({ wishes: [{ id: wish.id, upfrontCents: 5400, note, recurring: gym.recurring }] });
+  });
+
   it("rejects bad input", async () => {
     const t = await signIn("ada@example.com");
     expect((await call("POST", "/wishes", t, { ...gym, upfrontCents: 12.5 })).status).toBe(400);
