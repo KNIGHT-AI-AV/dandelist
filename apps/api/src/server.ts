@@ -74,7 +74,8 @@ const reviewDb = review && await openDb(review.databaseUrl);
 if (reviewDb) await migrate(reviewDb);
 const app = review && reviewDb
   ? createReviewHandler(deps, { ...review, db: reviewDb, inference: {
-      ...review.inference, sharedReviewBudget: { db, limits: review.primaryLimits },
+      ...review.inference,
+      sharedReviewBudget: { db, limits: review.primaryLimits, allocation: review.inference.policy.limits },
     } }, new AppleVerifier({
       bundleId: "com.knightaiav.dandelist", environment: Environment.SANDBOX,
     }))
