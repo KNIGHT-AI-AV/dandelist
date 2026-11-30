@@ -236,7 +236,7 @@ export default function WishDetail() {
       setViewing((v) => v ?? { key: Date.now(), index, image, hero: frame, clip: trimBottom(frame, TITLE_OVERLAP) });
     });
   // A new figure (after "Use the new price") cross-fades the statement rather than snapping it.
-  const priceKey = [w.item.upfrontCents, ...w.item.recurring.map((rr) => `${rr.amountCents}/${rr.period}`)].join("|");
+  const priceKey = [w.details.noPriceYet ? "unknown" : w.item.upfrontCents, ...w.item.recurring.map((rr) => `${rr.amountCents}/${rr.period}`)].join("|");
 
   return (
     <View style={{ flex: 1 }} {...MAIN}>

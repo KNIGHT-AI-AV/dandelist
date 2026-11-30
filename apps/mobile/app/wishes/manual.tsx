@@ -89,7 +89,7 @@ function ManualWishForm({ handedName, editing }: { handedName?: string; editing?
   useEffect(()=>{if(editing||!membership.value||handed.current)return;handed.current=true;const kept=keptWishName(!!membership.value,handedName,name);if(kept!==null)setName(kept);},[editing,membership.value,handedName]);
   const [kind, setKind] = useState<WishKind>("buy");
   const [tier, setTier] = useState<WishTier>("nice");
-  const [upfrontCents, setUpfrontCents] = useState<number | null>(editing?.item.upfrontCents ?? null);
+  const [upfrontCents, setUpfrontCents] = useState<number | null>(editing?.details.noPriceYet ? null : editing?.item.upfrontCents ?? null);
   const [recurringCents, setRecurringCents] = useState<number | null>(null);
   const [period, setPeriod] = useState<Period>("month");
   const [horizon, setHorizon] = useState("5");

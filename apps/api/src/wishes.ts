@@ -66,10 +66,15 @@ const createBody = z.object({
     .optional(),
 });
 
-const manualEditGuard = z.object({ name: z.string().min(1).max(200), upfrontCents: z.number().int().min(0).max(MAX_CENTS) });
+const manualEditGuard = z.object({
+  name: z.string().min(1).max(200),
+  upfrontCents: z.number().int().min(0).max(MAX_CENTS),
+  noPriceYet: z.literal(true).optional(),
+});
 const patchBody = createBody.partial().extend({ manualEdit: manualEditGuard.optional() })
   .refine((b) => b.manualEdit
-    ? (b.name !== undefined || b.upfrontCents !== undefined) && Object.keys(b).every((k) => ["manualEdit", "name", "upfrontCents"].includes(k))
+    ? (b.upfrontCents !== undefined || (!b.manualEdit.noPriceYet && b.name !== undefined))
+      && Object.keys(b).every((k) => ["manualEdit", "name", "upfrontCents"].includes(k))
     : Object.keys(b).length > 0, "Nothing to change.");
 const linkPreviewBody = z.object({ url: sellerUrl });
 const confirmationToken = z.string().min(1).max(16_384);
@@ -286,10 +291,12 @@ export function wishRoutes(deps: DescribeDeps & { webFetch?: Fetcher }) {
     let manual = "";
     if (p.manualEdit) {
       vals.push(p.manualEdit.name, p.manualEdit.upfrontCents);
+      // Older clients omit the flag, so their edits still require an already priced wish.
+      const priceState = p.manualEdit.noPriceYet ? "is not distinct from" : "is distinct from";
       manual = ` and name = $${vals.length - 1} and upfront_cents = $${vals.length}
         and details->>'manualEntry' = 'true' and details->'sellerLink' is null
         and coalesce(details->'agent'->>'runId', '') = '' and details->>'worth' is null
-        and details->>'noPriceYet' is distinct from 'true'`;
+        and details->>'noPriceYet' ${priceState} 'true'`;
     }
     const { rows } = await db.query<Row>(
       `update wishes set ${sets.join(", ")} where ${owner}${manual} returning ${COLUMNS}`,
