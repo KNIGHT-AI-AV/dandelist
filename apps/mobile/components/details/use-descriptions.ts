@@ -31,7 +31,8 @@ export function useDescriptions() {
   const merge = useRef(mergeDetails);
   merge.current = mergeDetails;
   const waiting = useMemo(() => wishes.filter((w) =>
-    (!w.details.sellerLink || w.details.agent?.runId) && (!w.details.about || unjudged(w)) && !tried.current.has(triedKey(w))), [wishes, round]); // eslint-disable-line react-hooks/exhaustive-deps
+    ((!w.details.sellerLink && !w.details.manualEntry) || w.details.agent?.runId) &&
+    (!w.details.about || unjudged(w)) && !tried.current.has(triedKey(w))), [wishes, round]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = waiting.map(triedKey).join(",");
 
   useEffect(() => {

@@ -143,6 +143,7 @@ export default function ManualWish() {
     try {
       await add({
         name: selectedName, kind, tier, upfrontCents: upfront, recurringCents: recurring, period, note,
+        details: { manualEntry: true },
         sellerUrl: link.trim() || undefined,
         sellerConfirmation: selected?.confirmation,
         ...(selected && includeSellerPhoto ? { includeSellerPhoto: true } : {}),

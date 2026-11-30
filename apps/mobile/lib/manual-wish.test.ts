@@ -73,6 +73,7 @@ describe("manual wish link", () => {
     await press("PrimaryButton", "Save wish");
     expect(h.add).toHaveBeenCalledWith(expect.objectContaining({ name: "Field Camera 35 Black", sellerUrl: url, sellerConfirmation: "local-confirmation", upfrontCents: 29994, note: "For trips" }));
     expect(h.add.mock.calls[0]?.[0]).not.toHaveProperty("includeSellerPhoto");
+    expect(h.add.mock.calls[0]?.[0].details).toEqual({ manualEntry: true });
     expect(h.back).toHaveBeenCalledOnce();
   });
 

@@ -28,6 +28,7 @@ export interface Wish {
 }
 
 export interface WishDetails {
+  manualEntry?: true;
   sellerLink?: SellerLink;
   noPriceYet?: true;
   agent?: {
