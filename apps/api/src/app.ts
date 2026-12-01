@@ -13,6 +13,7 @@ import { consentRoutes } from "./consent";
 import { dreamRoutes } from "./dream/routes";
 import { fxRoutes } from "./fx";
 import { guestRoutes } from "./guest";
+import { santaOrigin, santaRoutes } from "./santa";
 import { dropHelpCopies, HELP_MAX_BYTES, helpRoutes } from "./help";
 import { pairRoutes } from "./pairs";
 import { poolSource, typicalSource } from "./pool";
@@ -57,7 +58,8 @@ export function createApp(deps: AppDeps) {
   const { db } = deps;
   app.use("*", membershipLifecycle(deps));
 
-  app.use("*", cors({ origin: deps.webOrigins, allowHeaders: ["Authorization", "Content-Type", ...(deps.entitlementsEnabled?["Idempotency-Key"]:[])], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE"] }));
+  // Santa's Hit List calls /santa/* from its own site; every other path keeps the Dandelist origins only.
+  app.use("*", cors({ origin: (origin, c) => ((c.req.path.startsWith("/santa/") ? santaOrigin(origin) : deps.webOrigins.includes(origin)) ? origin : null), allowHeaders: ["Authorization", "Content-Type", ...(deps.entitlementsEnabled?["Idempotency-Key"]:[])], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE"] }));
   // Before sign-in and before any route reads it: a body bigger than every upload is refused unread, so no one can fill
   // the instance's memory with one request (2026-11-06 audit: most JSON routes had no limit). Routes keep their own.
   app.use("*", bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: TOO_BIG }, 413) }));
@@ -116,6 +118,7 @@ export function createApp(deps: AppDeps) {
   const typicals = typicalSource(db, deps.now);
   app.route("/preview", previewRoutes({ ...deps, pool }));
   app.route("/guest", guestRoutes({ ...deps, pool, typicals }));
+  app.route("/santa", santaRoutes(deps));
   // This or that from a signed-in person's list and notes (pairs.ts), for the app's own this or that.
   app.route("/pairs", pairRoutes({ ...deps, pool, typicals }));
   app.route("/", dreamRoutes(deps));

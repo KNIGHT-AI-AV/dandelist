@@ -184,8 +184,9 @@ describe("nothing reaches a model before the yes", () => {
     expect(features.status).toBe(200);
     expect(await features.json()).toEqual({ chatContinuity: false, voiceWishes: false, generatedImages: false, webSearch: false });
     // Routes anyone may call without signing in: health, public images, rates, sign-in itself, the guest pool and
-    // closed guest routes, the preview, and MCP (its own key check, tested below).
-    const PUBLIC = [/^\/healthz$/, /^\/internal\/hold$/, /^\/media\//, /^\/fx/, /^\/auth\//, /^\/guest\//, /^\/preview$/, /^\/mcp$/];
+    // closed guest routes, the preview, MCP (its own key check, tested below), and Santa's Hit List pricing, which
+    // spends only as its own consented service account (santa.test.ts) and never reads or writes this account.
+    const PUBLIC = [/^\/healthz$/, /^\/internal\/hold$/, /^\/media\//, /^\/fx/, /^\/auth\//, /^\/guest\//, /^\/preview$/, /^\/mcp$/, /^\/santa\/price$/];
     const OPEN = new Set(["GET /me", "DELETE /me", "GET /me/consent", "POST /me/consent", "POST /auth/logout", "GET /config/features"]);
     const routes = [...new Map(app.routes.filter((r) => ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(r.method)).map((r) => [`${r.method} ${r.path}`, r])).values()];
     const fill = (path: string) => path.replace(/:id\b/g, "00000000-0000-4000-8000-000000000000").replace(/:provider\b/g, "github").replace(/:key\b/g, "x");
