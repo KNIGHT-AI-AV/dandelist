@@ -156,7 +156,7 @@ it.each([false,true])("MG182 legal membership facts remain visible with history=
     "Paid plans renew automatically at the billed price until cancelled.","You can cancel at any time.","Access continues to the end of the paid period",
     "Cancelling membership deletes nothing","Settings, then Manage membership","Apple's subscription settings","Google Play subscriptions",
     "Apple's refund process","Google Play's refund process","requests are reviewed case by case","EU or UK","within 14 days","through Help",
-    "7 to 30 days","automatically cancels a web subscription","processed by Stripe",
+    "7 to 30 days","automatically cancels a web subscription","If web checkout is offered, Stripe processes web payments.",
     "Dandelist is operated by Knight AI+AV LLC,","Knight AI+AV LLC isn't liable","app from Knight AI+AV LLC,",
     "at least 3 years","your account ID is replaced with a one-way hash of that ID","no automatic deletion","kept until you delete your account","income, comfort or savings",
   ])expect(visible).toContain(fact);

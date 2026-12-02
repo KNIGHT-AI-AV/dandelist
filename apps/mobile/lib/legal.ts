@@ -65,7 +65,7 @@ export const PRIVACY: LegalSection[] = [
     id: "membership-privacy",
     heading: "Membership and payment records",
     body: [
-      "Web payments are processed by Stripe. When store purchases launch, Apple will process iPhone purchases and Google will process Android purchases. Dandelist does not receive full card numbers.",
+      "Apple processes iPhone purchases and Google processes Android purchases. If web checkout is offered, Stripe processes web payments. Dandelist does not receive full card numbers.",
       "We keep purchase records to check membership and its renewal or cancellation. For web checkout, we also keep a consent record of the plan, the price shown in US dollars, the terms version and the time. These consent records are kept for at least 3 years, with no automatic deletion after that period.",
       "When you delete your account, its purchase records are deleted. Web purchase consent records remain: your account ID is replaced with a one-way hash of that ID. The plan, price, terms version and time remain. Consent records contain no email, name, address, Stripe customer ID or checkout session ID.",
       "We record when membership invitations are shown, opened, dismissed or chosen, and when you open the app, only to limit and space invitations. These events are kept until you delete your account, when they are deleted with it. There is no automatic earlier expiry.",
