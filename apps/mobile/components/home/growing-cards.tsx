@@ -1,8 +1,8 @@
 import { recurringBreakdown } from "@dandelist/cost";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Animated, Platform, Pressable, Text, View, type AccessibilityActionEvent } from "react-native";
 import { useMoney } from "../../lib/currency";
-import { ease, haptic, native, spring, usePress, useReducedMotion } from "../../lib/motion";
+import { ease, native, spring, usePress, useReducedMotion } from "../../lib/motion";
 import { isSimilarPhoto, SIMILAR, SIMILAR_SPOKEN } from "../../lib/photo-credit";
 import { layout, space, type, usePalette } from "../../lib/theme";
 import type { Wish } from "../../lib/wishes";
@@ -12,7 +12,7 @@ import type { Rect } from "../../lib/zoom";
 import { Money, Photo, Shade } from "../lux";
 import { CardLine } from "../list/card-line";
 import { savedGlyph } from "../worth";
-import { cardRanges, listHeight, type CardGeometry } from "./card-metrics";
+import { cardRanges, isReorder, listHeight, type CardGeometry } from "./card-metrics";
 import { useMembershipTasks } from "../../lib/membership/ui";
 
 const NO_SELECT = Platform.OS === "web" ? ({ userSelect: "none" } as object) : null;
@@ -20,6 +20,16 @@ const NO_SELECT = Platform.OS === "web" ? ({ userSelect: "none" } as object) : n
 const FOOT = 150;
 /** One more line in the foot, "A similar one" over a stand-in photo: its 18 pt line and the tight gap under it. */
 const SIMILAR_LINE = 26;
+/**
+ * How long a touch rests on a card before it counts as a press (iOS scroll views wait 150 ms). A touch that turns into a
+ * scroll inside this window never presses the card, so a scroll that starts on a photo doesn't make it dip and wobble.
+ * A quick tap still opens the card: the press lands as the finger lifts.
+ */
+export const PRESS_DELAY = 130;
+/** React Native names the wait `unstable_pressDelay`; React Native Web, `delayPressIn`. */
+const PRESS_WAIT = { unstable_pressDelay: PRESS_DELAY, delayPressIn: PRESS_DELAY } as object;
+/** The new order fading in after a re-sort. */
+const RESORT_FADE = 240;
 
 export interface CardHandlers {
   onOpen(w: Wish, at?: Rect): void;
@@ -37,6 +47,8 @@ interface CardProps extends CardHandlers {
   width: number;
   /** Arrived after the list first showed (a new wish, an undone removal): it fades in. */
   fresh: boolean;
+  /** Glide to a new slot when cards above arrive or leave; false for a re-sort, which the whole list fades through. */
+  glide: boolean;
 }
 
 /** What a screen reader says for a card. */
@@ -45,7 +57,7 @@ export function useCardLabel() {
   return (w: Wish) => `${w.name}, ${priceWords(w, money.format)}, ${TIER_LABEL[w.tier]}${isSimilarPhoto(w.details.agent?.media, w.details.agent?.imageUrl) ? `, ${SIMILAR_SPOKEN}` : ""}`;
 }
 
-function Card({ w, index, g, scrollY, listTop, focus, width, fresh, onOpen, onQuick, onRemove }: CardProps) {
+function Card({ w, index, g, scrollY, listTop, focus, width, fresh, glide, onOpen, onQuick, onRemove }: CardProps) {
   const begin=useMembershipTasks().begin;
   const p = usePalette();
   const money = useMoney();
@@ -68,15 +80,18 @@ function Card({ w, index, g, scrollY, listTop, focus, width, fresh, onOpen, onQu
     return { s, inverse: Animated.divide(1, s), top: Animated.multiply(Animated.add(open, -1), g.grow / 2), foot: Animated.add(g.rest - foot, Animated.multiply(open, g.grow)), middle: Animated.multiply(open, g.grow / 2) };
   }, [open, g, tall, foot]);
 
-  // When cards above leave or come back, this one glides to its new slot from where it was.
+  // When cards above leave or come back, this one glides to its new slot from where it was. After a re-sort it goes
+  // straight there: the list fades to the new order, so no card crosses another.
   const shift = useRef(new Animated.Value(0)).current;
   const was = useRef(index);
   useEffect(() => {
     if (was.current === index) return;
-    shift.setValue((was.current - index) * pitch);
+    const from = (was.current - index) * pitch;
     was.current = index;
+    if (!glide || reduced) return shift.setValue(0);
+    shift.setValue(from);
     Animated.spring(shift, { toValue: 0, ...spring.settle, useNativeDriver: native }).start();
-  }, [index, pitch, shift]);
+  }, [index, pitch, shift, glide, reduced]);
   const enter = useRef(new Animated.Value(fresh ? 0 : 1)).current;
   useEffect(() => {
     const release=begin("reveal");
@@ -85,9 +100,6 @@ function Card({ w, index, g, scrollY, listTop, focus, width, fresh, onOpen, onQu
     animation.start(({finished})=>{if(finished)release();});
     return()=>{animation.stop();release();};
   }, [fresh, enter,begin]);
-
-  // The card no longer moves sideways (owner, 2026-12-02: pages own the swipe); removing is press and hold, which asks.
-  const x = useRef(new Animated.Value(0)).current;
 
   const windowRef = useRef<View>(null);
   const measure = (then: (at?: Rect) => void) => {
@@ -101,20 +113,12 @@ function Card({ w, index, g, scrollY, listTop, focus, width, fresh, onOpen, onQu
   };
   const web = Platform.OS === "web" ? { onContextMenu: (e: { preventDefault(): void }) => (e.preventDefault(), quick()) } : null;
   const monthly = recurringBreakdown([w.item]).perMonth;
-  const reveal = (side: 1 | -1) => x.interpolate({ inputRange: side > 0 ? [0, 60] : [-60, 0], outputRange: side > 0 ? [0, 1] : [1, 0], extrapolate: "clamp" });
 
   return (
     // On the web a slow drag would start selecting the card's words, and a selection ends the gesture; cards don't select.
     <Animated.View style={[{ position: "absolute", top: index * pitch, left: 0, right: 0, height: tall, opacity: enter, transform: [{ translateY: shift }, { translateY: push }] }, NO_SELECT]}>
-      {/* Under the card: the word that says what letting go will do, on the side the card is leaving. */}
-      <Animated.View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, height: tall, backgroundColor: p.surface, transform: [{ translateY: shape.top }, { scaleY: shape.s }] }} />
-      <Animated.View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, height: g.rest, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: layout.cardPad, transform: [{ translateY: shape.middle }] }}>
-        <Animated.Text style={[type.label, { color: p.danger, opacity: reveal(1) }]}>Remove</Animated.Text>
-        <Animated.Text style={[type.label, { color: p.danger, opacity: reveal(-1) }]}>Remove</Animated.Text>
-      </Animated.View>
-      {/* No sideways swipe on a card: the swipe belongs to the pages (owner, 2026-12-02: "Pages own the swipe"). Press and
-          hold opens the card's sheet, with Remove; screen readers keep the Remove action. */}
-      <Animated.View style={{ flex: 1, transform: [{ translateX: x }] }}>
+      {/* One solid layer. No sideways swipe on a card: the swipe belongs to the pages (owner, 2026-12-02: "Pages own the
+          swipe"). Press and hold opens the card's sheet, with Remove; screen readers keep the Remove action. */}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={label(w)}
@@ -124,6 +128,7 @@ function Card({ w, index, g, scrollY, listTop, focus, width, fresh, onOpen, onQu
           onLongPress={quick}
           onPressIn={press.onPressIn}
           onPressOut={press.onPressOut}
+          {...PRESS_WAIT}
           style={{ flex: 1 }}
           {...web}
         >
@@ -152,7 +157,6 @@ function Card({ w, index, g, scrollY, listTop, focus, width, fresh, onOpen, onQu
             </Animated.View>
           </Animated.View>
         </Pressable>
-      </Animated.View>
     </Animated.View>
   );
 }
@@ -166,12 +170,27 @@ export function GrowingCards({ wishes, g, scrollY, listTop, focus, width, ...han
   // Cards on screen when the list first showed don't fade in; any that arrive later do.
   const first = useRef<Set<string> | null>(null);
   if (first.current === null && wishes.length) first.current = new Set(wishes.map((w) => w.id));
+  // A re-sort moves every card at once. Gliding them would slide each through its neighbours (measured: 240 px overlaps,
+  // up to 19 crossings), so the cards go straight to their new slots and the list fades in once, before it paints.
+  const reduced = useReducedMotion();
+  const ids = wishes.map((w) => w.id);
+  const order = ids.join(" ");
+  const shown = useRef(ids);
+  const resorted = isReorder(shown.current, ids);
+  const fade = useRef(new Animated.Value(1)).current;
+  useLayoutEffect(() => {
+    const before = shown.current;
+    shown.current = order ? order.split(" ") : [];
+    if (reduced || !isReorder(before, shown.current)) return;
+    fade.setValue(0);
+    Animated.timing(fade, { toValue: 1, duration: RESORT_FADE, easing: ease.out, useNativeDriver: native }).start();
+  }, [order, reduced, fade]);
   return (
-    <View style={{ height: listHeight(wishes.length, g), width: "100%" }}>
+    <Animated.View style={{ height: listHeight(wishes.length, g), width: "100%", opacity: fade }}>
       {wishes.map((w, i) => (
-        <Card key={w.id} w={w} index={i} g={g} scrollY={scrollY} listTop={listTop} focus={focus} width={width} fresh={!first.current?.has(w.id)} {...handlers} />
+        <Card key={w.id} w={w} index={i} g={g} scrollY={scrollY} listTop={listTop} focus={focus} width={width} fresh={!first.current?.has(w.id)} glide={!resorted} {...handlers} />
       ))}
-    </View>
+    </Animated.View>
   );
 }
 

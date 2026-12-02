@@ -77,3 +77,16 @@ export function revealAt(index: number, g: CardGeometry, listTop: number, focus:
 export function tailRoom(viewport: number, focus: number, g: CardGeometry, dockRoom: number): number {
   return Math.max(dockRoom, Math.ceil(viewport - focus - g.rest / 2 - g.grow + g.gap));
 }
+
+/**
+ * Whether going from `before` to `after` changed the order of the cards that are in both: a new sort, not a wish
+ * arriving or leaving. A re-sort can't glide, since every card would slide through its neighbours on the way to its new
+ * slot (owner, 2026-12-02: "things collide"), so the list fades to the new order instead.
+ */
+export function isReorder(before: readonly string[], after: readonly string[]): boolean {
+  const inAfter = new Set(after);
+  const was = before.filter((id) => inAfter.has(id));
+  const inBoth = new Set(was);
+  const now = after.filter((id) => inBoth.has(id));
+  return was.some((id, i) => id !== now[i]);
+}

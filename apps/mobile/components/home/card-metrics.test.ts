@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardRanges, geometry, revealAt, sample } from "./card-metrics";
+import { cardRanges, geometry, isReorder, revealAt, sample } from "./card-metrics";
 
 const g = geometry(393);
 const LIST_TOP = 420;
@@ -60,5 +60,21 @@ describe("showing a card from the chat", () => {
 
   it("never scrolls above the top of the list", () => {
     expect(revealAt(0, g, 0, FOCUS)).toBe(0);
+  });
+});
+
+describe("telling a re-sort from an arrival or a removal (owner, 2026-12-02: cards collide)", () => {
+  it("a new sort that changes the order of cards already there is a reorder", () => {
+    expect(isReorder(["a", "b", "c"], ["c", "a", "b"])).toBe(true);
+    expect(isReorder(["a", "b", "c"], ["b", "a", "c"])).toBe(true);
+  });
+  it("adding or removing cards without changing the others' order is not", () => {
+    expect(isReorder(["a", "b", "c"], ["a", "c"])).toBe(false);
+    expect(isReorder(["a", "b", "c"], ["x", "a", "b", "c"])).toBe(false);
+    expect(isReorder(["a", "b"], ["a", "b"])).toBe(false);
+    expect(isReorder([], ["a", "b"])).toBe(false);
+  });
+  it("a removal and a swap in the same change is still a reorder", () => {
+    expect(isReorder(["a", "b", "c", "d"], ["c", "b", "d"])).toBe(true);
   });
 });
