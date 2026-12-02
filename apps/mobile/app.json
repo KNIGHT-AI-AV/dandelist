@@ -8,7 +8,7 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "ios": {
-      "buildNumber": "61",
+      "buildNumber": "63",
       "supportsTablet": false,
       "bundleIdentifier": "com.knightaiav.dandelist",
       "usesAppleSignIn": true,
@@ -17,7 +17,7 @@
       }
     },
     "android": {
-      "versionCode": 44,
+      "versionCode": 46,
       "package": "com.knightaiav.dandelist",
       "adaptiveIcon": {
         "backgroundColor": "#03140D",
