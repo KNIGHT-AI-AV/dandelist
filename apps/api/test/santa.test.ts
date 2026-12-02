@@ -163,6 +163,15 @@ describe("POST /santa/price", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("does not fetch a shopping wrapper as a typed gift's retailer", async () => {
+    const wrapper = "https://www.google.com/search?ibp=oshop&q=Polishing+Cloth";
+    pages.set(wrapper, () => html(page("Polishing Cloth", "9", "USD", "USD 9.00")));
+    const app = makeApp(true, { funding: "credit-only", find: async () => [{ name: "Polishing Cloth", urls: [wrapper] }] });
+    modelReply = () => JSON.stringify({ items: [{ name: "Polishing Cloth", estimateCents: 0 }] });
+    expect((await priced(app, [{ text: "Polishing Cloth" }]))[0]).toMatchObject({ kind: "manual", priceCents: null });
+    expect(fetched).not.toContain(wrapper);
+  });
+
   it("(h) spends only through Claude, on the Santa service account", async () => {
     await priced(makeApp(), [{ text: "a red bicycle" }]);
     const { rows } = await db.query<{ user_id: string; model: string; kind: string }>("select user_id, model, kind from spend_ledger");

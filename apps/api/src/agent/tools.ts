@@ -235,43 +235,90 @@ function matchingPriceMicrodata(content: string, currency: string, amount: numbe
   return price && inStock;
 }
 
-function sellerRecord(html: string) {
+function sellerContent(html: string): string {
+  return html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(head|nav|footer|script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<([a-z][\w-]*)\b[^>]{0,2048}?(?:\shidden(?=\s|=|>)|\saria-hidden\s*=\s*["']true["']|\sstyle\s*=\s*["'][^"']{0,512}(?:display\s*:\s*none|visibility\s*:\s*hidden))[^>]*>[\s\S]*?<\/\1>/gi, " ");
+}
+
+/** Apple puts the complete accessible buy box for these US storefront pages inside a noscript block. */
+function appleListingContent(html: string, pageUrl?: URL): string | undefined {
+  if (pageUrl?.origin !== "https://www.apple.com" || pageUrl.search || pageUrl.hash ||
+      !/^\/shop\/product\/[\w-]+\/[\w-]+\/[\w-]+\/?$/i.test(pageUrl.pathname)) return;
+  const canonical = Array.from(html.matchAll(/<link\b[^>]*>/gi), ([tag]) => tag)
+    .filter((tag) => attr(tag, "rel")?.toLowerCase() === "canonical");
+  if (canonical.length !== 1 || !sameListing(attr(canonical[0]!, "href"), pageUrl)) return;
+  const boxes = Array.from(html.matchAll(/<noscript\b[^>]*>([\s\S]*?)<\/noscript>/gi), (match) => sellerContent(match[1]!))
+    .filter((box) => Array.from(box.matchAll(/<h1\b[^>]*>/gi), ([tag]) => tag)
+      .some((tag) => attr(tag, "data-autom") === "productTitle"));
+  return boxes.length === 1 ? boxes[0] : undefined;
+}
+
+function sellerRecord(html: string, pageUrl?: URL) {
+  const appleContent = appleListingContent(html, pageUrl);
+  const content = appleContent ?? sellerContent(html);
+  const headings = Array.from(content.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi), (m) => plain(m[1]!).toLowerCase());
+  const heading = headings[0];
+  if (!heading || headings.some((name) => name !== heading)) return;
   let product: Record<string, unknown> | undefined;
+  let productCount = 0;
   for (const node of structuredObjects(html)) {
     if (schemaType(node, "ProductGroup")) return;
     if (!schemaType(node, "Product")) continue;
+    productCount += 1;
+    if (typeof node.name !== "string" || plain(node.name).toLowerCase() !== heading) continue;
     if (product) return;
     product = node;
   }
   if (!product || ["hasVariant", "isVariantOf", "inProductGroupWithID", "variesBy"].some((key) => key in product)) return;
-  const name = typeof product.name === "string" ? plain(product.name) : "";
-  if (!name || name.length > 200) return;
-  const rawSku = product.sku;
+  const matchesPage = !!pageUrl && sameListing(product.url, pageUrl);
+  if ((pageUrl && product.url !== undefined && !matchesPage) || (productCount > 1 && !matchesPage)) return;
+  const name = plain(product.name as string);
+  if (name.length > 200) return;
+  const [offer, ...otherOffers] = [product.offers].flat() as (Record<string, unknown> | null | undefined)[];
+  const rawSku = product.sku ?? (appleContent && !otherOffers.length && offer && schemaType(offer, "Offer") ? offer.sku : undefined);
   const sku = typeof rawSku === "string" ? plain(rawSku) : Number.isSafeInteger(rawSku) ? String(rawSku) : "";
   const [image, ...otherImages] = [product.image].flat();
   const identity: SellerProduct = { name, ...(sku && sku.length <= 100 ? { sku } : {}),
     ...(typeof image === "string" && image.length <= 2048 && !otherImages.length ? { image } : {}) };
-  const content = html
-    .replace(/<(head|nav|footer|script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<([a-z][\w-]*)\b[^>]{0,2048}?(?:\shidden(?=\s|=|>)|\saria-hidden\s*=\s*["']true["']|\sstyle\s*=\s*["'][^"']{0,512}(?:display\s*:\s*none|visibility\s*:\s*hidden))[^>]*>[\s\S]*?<\/\1>/gi, " ");
-  const headings = Array.from(content.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi), (m) => plain(m[1]!).toLowerCase());
-  if (!headings.length || headings.some((heading) => heading !== name.toLowerCase())) return;
-  return { product, identity, content };
+  return { product, identity, content, appleStore: appleContent !== undefined, offer: otherOffers.length ? undefined : offer };
 }
 
 /** A product can show its identity and picture while its price is unavailable or ambiguous. */
-export const sellerProduct = (html: string): SellerProduct | undefined => sellerRecord(html)?.identity;
+export const sellerProduct = (html: string, pageUrl?: URL): SellerProduct | undefined => sellerRecord(html, pageUrl)?.identity;
+
+/** An enabled, SKU-bound order form confirms this specific offer is orderable without submitting it. */
+function appleOrderPrice(content: string, pageUrl: URL, sku: string, amount: number): boolean {
+  if (!/^[\w-]+\/[\w-]+$/.test(sku) || !pageUrl.pathname.toLowerCase().startsWith("/shop/product/" + sku.toLowerCase() + "/")) return false;
+  const prices = Array.from(content.matchAll(/(<div\b[^>]*>)\s*([^<]*)<\/div>/gi))
+    .filter(([, tag]) => attr(tag!, "class")?.split(/\s+/).includes("rf-pdp-currentprice"));
+  const printed = prices.length === 1 ? plain(prices[0]![2]!) : "";
+  if (!printed.startsWith("$") || !matchesPrice(printed.slice(1), amount)) return false;
+  const forms = Array.from(content.matchAll(/(<form\b[^>]*>)([\s\S]*?)<\/form>/gi))
+    .filter(([, tag]) => attr(tag!, "id") === "product-details-form");
+  if (forms.length !== 1) return false;
+  const [, tag, body] = forms[0]!;
+  if (attr(tag!, "method")?.toLowerCase() !== "post" || attr(tag!, "action") !== "/shop/pdpAddToBag/" + sku ||
+      attr(tag!, "data-part-number") !== sku) return false;
+  const fields = Array.from(body!.matchAll(/<input\b[^>]*>/gi), ([input]) => input).filter((input) => attr(input, "name") === "product");
+  const buttons = Array.from(body!.matchAll(/(<button\b[^>]*>)([\s\S]*?)<\/button>/gi));
+  const [button] = buttons;
+  return fields.length === 1 && attr(fields[0]!, "type") === "hidden" && attr(fields[0]!, "value") === sku &&
+    buttons.length === 1 && attr(button![1]!, "type") === "submit" && attr(button![1]!, "name") === "add-to-cart" &&
+    !/\sdisabled(?:\s|=|>)|\saria-disabled\s*=\s*["']true["']/i.test(button![1]!) &&
+    !/<fieldset\b[^>]*\sdisabled(?:\s|=|>)/i.test(body!) && plain(button![2]!) === "Add to Bag";
+}
 
 /** A single Product/Offer, an explicit currency, and a matching printed price. */
 export function sellerOffer(html: string, prices = structuredPrices(html), pageUrl?: URL, requireInStock = false): PageResult["sellerOffer"] {
-  const evidence = sellerRecord(html);
+  const evidence = sellerRecord(html, pageUrl);
   if (!evidence) return;
-  const { product, identity, content } = evidence;
+  const { offer, product, identity, content, appleStore } = evidence;
   const { name, sku } = identity;
-  const [offer, ...alternatives] = [product.offers].flat() as (Record<string, unknown> | null | undefined)[];
-  if (!offer || alternatives.length || !schemaType(offer, "Offer") || schemaType(offer, "AggregateOffer") || priceBasis(offer) !== "price") return;
+  if (!offer || !schemaType(offer, "Offer") || schemaType(offer, "AggregateOffer") || priceBasis(offer) !== "price") return;
+  if (pageUrl && offer.url !== undefined && !sameListing(offer.url, pageUrl)) return;
   if (offer.availability !== undefined && !schemaTerm(offer.availability, "InStock") && !schemaTerm(offer.availability, "LimitedAvailability")) return;
-  if (requireInStock && offer.availability === undefined) return;
   if (["includesObject", "eligibleQuantity", "priceValidUntil", "validFrom", "validThrough", "priceSpecification"].some((key) => key in offer)) return;
   const rawPrice = typeof offer.price === "number" || typeof offer.price === "string" ? String(offer.price) : "";
   const currency = typeof offer.priceCurrency === "string" ? offer.priceCurrency : "";
@@ -292,6 +339,16 @@ export function sellerOffer(html: string, prices = structuredPrices(html), pageU
   const lines = text.split("\n").map((line) => line.trim());
   const statements = lines.map((line) => shownPrice.exec(line)).filter((line) => line !== null);
   const otherPrice = /^(?:price\s*:?\s*)?(?:[A-Z]{3}\s*[$€£]?\s*[\d.,]+|[$€£]\s*[\d.,]+|[\d.,]+\s*[A-Z]{3})$/i;
+  if (appleStore) {
+    if (!pageUrl || currency !== "USD" || !sku || offer.sku !== sku || !sameListing(product.url, pageUrl) ||
+        !sameListing(product.mainEntityOfPage, pageUrl) || UNAVAILABLE.test(text)) return;
+    const applePrice = printed("(?:USD|US\\$|\\$)");
+    const renderedPrices = lines.filter((line) => otherPrice.test(line));
+    if (!renderedPrices.every((line) => forms.has(applePrice.exec(line)?.slice(1).find(Boolean) ?? "")) ||
+        !appleOrderPrice(content, pageUrl, sku, amount)) return;
+    return { ...identity, amount, currency };
+  }
+  if (requireInStock && offer.availability === undefined) return;
   const standalone = statements.length && statements.every((m) => forms.has((m[1] ?? m[2])!)) &&
     !lines.some((line) => otherPrice.test(line) && !shownPrice.test(line)) && (!requireInStock || !UNAVAILABLE.test(text));
   if (!standalone) {
@@ -473,7 +530,7 @@ export async function getPage(raw: string, fetcher: Fetcher = publicFetch, selle
     const seller = (requireInStock || sellerUrlAllowed?.(url)) && res.ok && !truncated && /(?:text\/html|application\/xhtml\+xml)/i.test(type)
       ? sellerOffer(html, prices, url, requireInStock) : undefined;
     const product = requireInStock && res.ok && !truncated && /(?:text\/html|application\/xhtml\+xml)/i.test(type)
-      ? seller ?? sellerProduct(html) : undefined;
+      ? seller ?? sellerProduct(html, url) : undefined;
     return {
       ok: res.ok,
       url: url.toString(),

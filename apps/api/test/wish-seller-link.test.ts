@@ -3,7 +3,7 @@ import type { SellerLink, SellerLinkPreview } from "@dandelist/catalogue";
 import { readFileSync } from "node:fs";
 import { PNG } from "pngjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sellerOffer } from "../src/agent/tools";
+import { sellerOffer, sellerProduct } from "../src/agent/tools";
 import { createApp } from "../src/app";
 import { migrate, type Db } from "../src/db";
 import { signAccess, verifyAccess } from "../src/tokens";
@@ -33,6 +33,46 @@ describe("seller price evidence", () => {
 
   it("matches a visible price with explicit currency in its own markup for an in-stock exact SKU", () => {
     expect(sellerOffer(scoped, undefined, scopedUrl)).toMatchObject({ name: "Bench Board 2040", sku: "4864", amount: 4, currency: "USD" });
+  });
+
+  const appleUrl = new URL("https://www.apple.com/shop/product/mlh74am/a/polishing-cloth");
+  const cloth = { "@type": "Product", name: "Polishing Cloth", url: appleUrl.href, mainEntityOfPage: appleUrl.href,
+    offers: [{ "@type": "Offer", price: 9, priceCurrency: "USD", sku: "MLH74AM/A" }] };
+  const related = { "@type": "Product", name: "Display", url: "https://www.apple.com/displays" };
+  const applePage = `<html><head><link rel="canonical" href="${appleUrl.href}">
+    <script type="application/ld+json">${JSON.stringify([related, cloth])}</script></head><body>
+    <noscript><h1 data-autom="productTitle">Polishing Cloth</h1>
+    <div class="rf-pdp-currentprice">$9.00</div>
+    <form id="product-details-form" method="post" action="/shop/pdpAddToBag/MLH74AM/A" data-part-number="MLH74AM/A">
+      <input type="hidden" name="product" value="MLH74AM/A">
+      <button type="submit" name="add-to-cart">Add to Bag</button>
+    </form></noscript></body></html>`;
+
+  it("matches the Apple Product in a mixed graph using the canonical page and the SKU-bound buy box", () => {
+    expect(sellerOffer(applePage, undefined, appleUrl, true)).toEqual({
+      name: "Polishing Cloth", sku: "MLH74AM/A", amount: 9, currency: "USD",
+    });
+  });
+
+  it.each([
+    ["a second record with the same product name", applePage.replace(JSON.stringify([related, cloth]), JSON.stringify([related, cloth, cloth]))],
+    ["a different structured product URL", applePage.replace(JSON.stringify(cloth), JSON.stringify({ ...cloth, url: "https://www.apple.com/displays" }))],
+    ["a variant group", applePage.replace(JSON.stringify([related, cloth]), JSON.stringify([{ ...related, "@type": "ProductGroup" }, cloth]))],
+    ["a different rendered heading", applePage.replace('>Polishing Cloth</h1>', '>Cleaning Kit</h1>')],
+    ["a disabled button", applePage.replace('<button type=', '<button disabled type=')],
+    ["a mismatched form SKU", applePage.replace('value="MLH74AM/A"', 'value="OTHER-ITEM"')],
+    ["a hidden price", applePage.replace('<div class="rf-pdp-currentprice">', '<div hidden class="rf-pdp-currentprice">')],
+    ["a mismatched visible amount", applePage.replace("$9.00", "$19.00")],
+    ["a second visible price", applePage.replace("$9.00</div>", '$9.00</div><div>$19.00</div>')],
+    ["a confusing payment term", applePage.replace("</form>", "<p>Monthly payment</p></form>")],
+    ["an explicit unavailable offer", applePage.replace('"sku":"MLH74AM/A"', '"sku":"MLH74AM/A","availability":"https://schema.org/OutOfStock"')],
+  ])("refuses the Apple offer with %s", (_case, page) => {
+    expect(sellerOffer(page, undefined, appleUrl, true)).toBeUndefined();
+  });
+
+  it("refuses an off-site Apple body and an unmatched Apple URL", () => {
+    expect(sellerOffer(applePage, undefined, new URL("https://merchant.example/camera"), true)).toBeUndefined();
+    expect(sellerProduct(applePage, new URL(appleUrl.href + "?variant=other"))).toBeUndefined();
   });
 
   it.each([

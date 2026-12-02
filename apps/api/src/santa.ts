@@ -138,6 +138,15 @@ function readEstimates(text: string, texts: string[]): SantaPrice[] {
   });
 }
 
+function directSellerUrl(raw: string): string | undefined {
+  const parsed = sellerUrl.safeParse(raw);
+  if (!parsed.success) return;
+  const url = new URL(parsed.data);
+  const host = url.hostname.replace(/\.$/, "");
+  if (url.protocol !== "https:" || url.hash || /(?:^|\.)(?:google\.com|googleadservices\.com|gstatic\.com)$/i.test(host)) return;
+  return url.href;
+}
+
 async function discoverProducts(texts: string[], deps: SantaDeps, signal: AbortSignal): Promise<(SantaPrice | null)[]> {
   const discovery = deps.santaDiscovery;
   if (discovery?.funding !== "credit-only") return texts.map(() => null);
@@ -146,15 +155,12 @@ async function discoverProducts(texts: string[], deps: SantaDeps, signal: AbortS
   return Promise.all(texts.map(async (said, i) => {
     const candidate = candidates[i];
     if (!candidate?.name || candidate.name.length > 200) return null;
-    const urls = [...new Set(candidate.urls.slice(0, 2).flatMap((url) => {
-      const result = sellerUrl.safeParse(url);
-      return result.success && !new URL(result.data).hash ? [result.data] : [];
-    }))];
+    const urls = [...new Set(candidate.urls.slice(0, 2).map(directSellerUrl).filter((url): url is string => !!url))];
     if (!urls.length) return null;
     try {
       const page = await quickFindProduct(said, candidate.name, urls, deps.webFetch ?? publicFetch);
       const identified = page?.sellerProduct;
-      if (!page || !identified || !sellerUrl.safeParse(page.url).success || new URL(page.url).hash) return null;
+      if (!page || !identified || !directSellerUrl(page.url)) return null;
       const offer = page.sellerOffer;
       const found = await product(page.url, page.siteName, identified.sku, identified.image, deps);
       if (!offer) return { ...manual(tidy(identified.name, 120)), product: found };

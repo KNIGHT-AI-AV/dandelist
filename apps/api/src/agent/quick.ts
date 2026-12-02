@@ -128,7 +128,7 @@ export async function readProduct(raw: string, fetcher: Fetcher, timeoutMs = PAG
     const share = absolute(metaContent(html, "og:image:secure_url") ?? metaContent(html, "og:image") ?? metaContent(html, "twitter:image"), base);
     const ogType = metaContent(html, "og:type") ?? "";
     const offer = requireInStock && !truncated ? sellerOffer(html, prices, url, true) : undefined;
-    const product = requireInStock && !truncated ? offer ?? sellerProduct(html) : undefined;
+    const product = requireInStock && !truncated ? offer ?? sellerProduct(html, url) : undefined;
     return {
       ok: true,
       url: base,
