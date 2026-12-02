@@ -7,8 +7,9 @@ vi.mock("node:dns/promises", async (importOriginal) => ({ ...(await importOrigin
 import { createApp } from "../src/app";
 import { AI_CONSENT_VERSION } from "../src/consent";
 import { migrate, type Db } from "../src/db";
-import { SANTA_USER_ID, ensureSantaUser } from "../src/santa";
+import { SANTA_USER_ID, ensureSantaUser, type SantaDiscovery } from "../src/santa";
 import { fixturePolicy } from "./fixture-app";
+import matrix from "./fixtures/santa-matrix.json";
 
 const clock = new Date("2026-12-05T12:00:00Z");
 const SANTA = "https://santas-hit-list.pages.dev";
@@ -18,21 +19,28 @@ let db: Db;
 let calls: Record<string, any>[];
 let fetched: string[];
 let modelReply: (body: Record<string, any>) => string;
+let pages: Map<string, () => Response>;
 
 /** A product page the strict seller reader accepts: one Offer, the name as the h1, and the price printed with its currency. */
-const page = (name: string, price: string, currency: string, printed: string) =>
-  `<html><head><title>${name}</title><script type="application/ld+json">{"@type":"Product","name":"${name}","offers":{"@type":"Offer","price":"${price}","priceCurrency":"${currency}","availability":"https://schema.org/InStock"}}</script></head><body><h1>${name}</h1><p>${printed}</p></body></html>`;
+const page = (name: string, price: string, currency: string, printed: string, sku?: string, image?: string, availability = "InStock") =>
+  `<html><head><title>${name}</title><script type="application/ld+json">${JSON.stringify({
+    "@type": "Product", name, sku, image, offers: { "@type": "Offer", price, priceCurrency: currency, availability: "https://schema.org/" + availability },
+  })}</script></head><body><h1>${name}</h1><p>${printed}</p></body></html>`;
 const html = (body: string) => new Response(body, { status: 200, headers: { "content-type": "text/html" } });
 const fakeWeb = (async (url: string | URL) => {
   const u = String(url);
   fetched.push(u);
+  if (pages.has(u)) return pages.get(u)!();
   if (u.startsWith("https://api.frankfurter.dev/")) return Response.json({ date: "2026-12-04", rates: { USD: 1.08 } });
   if (u === LEICA) return html(page("Leica Q3", "5995.00", "USD", "USD 5,995.00"));
   if (u === BERLIN) return html(page("Gluehwein Set", "49.90", "EUR", "€49.90"));
   return new Response("Not found", { status: 404 });
 }) as unknown as typeof fetch;
 
-function makeApp(withInference = true) {
+function makeApp(withInference = true, santaDiscovery?: SantaDiscovery, creditOnly = true) {
+  const policy = fixturePolicy(clock, { dailyUsd: 0.8, totalUsd: 120 });
+  Object.assign(policy.funding, { paymentMethodOnFile: !creditOnly, workspaceMonthlyCapUsd: 25, keyExpiresAtMs: clock.getTime() + 86_400_000 });
+  Object.assign(policy.limits, { monthlyUsd: 25, callUsd: 0.05 });
   return createApp({
     db,
     mailer: { sendCode: async () => {} },
@@ -41,8 +49,9 @@ function makeApp(withInference = true) {
     now: () => clock,
     webOrigins: ["https://dandelist.knightaiav.com"],
     webFetch: fakeWeb,
+    santaDiscovery,
     inference: withInference ? {
-      apiKey: "synthetic-test-key", keyOrganizationVerified: true, policy: fixturePolicy(clock),
+      apiKey: "synthetic-test-key", keyOrganizationVerified: true, policy,
       transport: {
         quote: () => 0.01,
         respond: async (body) => {
@@ -71,14 +80,18 @@ beforeEach(async () => {
   await migrate(db);
   calls = [];
   fetched = [];
+  pages = new Map();
   modelReply = () => JSON.stringify({ items: [{ name: "Leica Q3", estimateCents: 599500 }] });
 });
 
 describe("POST /santa/price", () => {
   it("(a) prices a seller link from the page itself, keeping the seller's currency and calling no model", async () => {
     const items = await priced(makeApp(), [{ url: LEICA }, { url: BERLIN }]);
-    expect(items[0]).toEqual({ name: "Leica Q3", kind: "checked", priceCents: 599500, currency: "USD", source: "shop.example", checkedAt: clock.toISOString() });
-    expect(items[1]).toEqual({ name: "Gluehwein Set", kind: "checked", priceCents: 4990, currency: "EUR", source: "berlin.example", checkedAt: clock.toISOString() });
+    expect(items[0]).toEqual({ name: "Leica Q3", kind: "checked", priceCents: 599500, currency: "USD", source: "shop.example", checkedAt: clock.toISOString(),
+      product: { url: LEICA, store: "shop.example" } });
+    expect(items[1]).toEqual({ name: "Gluehwein Set", kind: "checked", priceCents: 4990, currency: "EUR", source: "berlin.example", checkedAt: clock.toISOString(),
+      product: { url: BERLIN, store: "berlin.example" } });
+    expect(fetched.some((url) => url.includes("frankfurter"))).toBe(false);
     expect(calls).toHaveLength(0);
   });
 
@@ -142,8 +155,8 @@ describe("POST /santa/price", () => {
   it("(g) keeps an unreadable or blocked link as the shop's name with no price, never a made-up one", async () => {
     const items = await priced(makeApp(), [{ url: "https://www.nothing.example/thing" }, { url: "http://127.0.0.1/admin" }, { url: "not a link" }]);
     expect(items).toEqual([
-      { name: "nothing.example", kind: "manual", priceCents: null, currency: "USD" },
-      { name: "127.0.0.1", kind: "manual", priceCents: null, currency: "USD" },
+      { name: "Pasted product link", kind: "manual", priceCents: null, currency: "USD", product: { url: "https://www.nothing.example/thing", store: "nothing.example" } },
+      { name: "http://127.0.0.1/admin", kind: "manual", priceCents: null, currency: "USD" },
       { name: "not a link", kind: "manual", priceCents: null, currency: "USD" },
     ]);
     expect(fetched.some((u) => u.includes("127.0.0.1"))).toBe(false);
@@ -169,6 +182,95 @@ describe("POST /santa/price", () => {
     await priced(makeApp(), [{ text: "a red bicycle" }]);
     expect(await account()).toEqual([{ email: "santa@hit-list.invalid", ai_consent_version: AI_CONSENT_VERSION }]);
     expect(calls).toHaveLength(2);
+  });
+
+  it("replays all 15 typed cases through the shared retailer reader and delivers a signed product photo", async () => {
+    const image = "https://cdn.shop.example/fixture.png";
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAAAyElEQVR42u3RQQ0AAAjEsFODCfThGxnwaDIFa6Zah8UCAAAEAIAAABAAAAIAQAAACAAAAQAgAAAEAIAAABAAAAIAQAAACAAAAQAgAAAEAIAAABAAAAIAQAAACAAAAQAgAAAEAIAAABAAAAIAQAAACAAAAQAAwAUAAAQAgAAAEAAAAgBAAAAIAAABACAAAAQAgAAAEAAAAgBAAAAIAAABACAAAAQAgAAAEAAAAgBAAAAIAAABACAAAAQAgAAAEAAAAgBAAAAIwIcWnDmDWI32YI0AAAAASUVORK5CYII=", "base64");
+    pages.set(image, () => new Response(new Uint8Array(png), { headers: { "Content-Type": "image/png" } }));
+    const fixtures = new Map(matrix.typed.map(({ id, input }) => {
+      const name = input + " Seller Edition";
+      const url = "https://www.shop.example/products/" + id;
+      pages.set(url, () => html(page(name, "29.95", "USD", "USD 29.95", id, image)));
+      return [input, { name, urls: [url] }] as const;
+    }));
+    const find = vi.fn<SantaDiscovery["find"]>(async (texts) => texts.map((text) => fixtures.get(text) ?? null));
+    const app = makeApp(true, { funding: "credit-only", find });
+    const all = (await priced(app, matrix.typed.slice(0, 10).map(({ input }) => ({ text: input })))).concat(
+      await priced(app, matrix.typed.slice(10).map(({ input }) => ({ text: input }))),
+    );
+    expect(find).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(0);
+    expect(all).toHaveLength(15);
+    for (const [i, row] of all.entries()) {
+      const { id, input } = matrix.typed[i]!;
+      expect(row).toMatchObject({ name: input + " Seller Edition", kind: "checked", priceCents: 2995, source: "shop.example",
+        checkedAt: clock.toISOString(), product: { url: fixtures.get(input)!.urls[0], store: "shop.example", sku: id, photo: expect.stringMatching(/^\/santa\/photo\//) } });
+    }
+    const reference = (all[0]!.product as { photo: string }).photo;
+    const served = await app.request(reference, { headers: { Origin: SANTA } });
+    expect(served.status).toBe(200);
+    expect(served.headers.get("content-type")).toBe("image/png");
+    expect(served.headers.get("access-control-allow-origin")).toBe(SANTA);
+    expect(Buffer.from(await served.arrayBuffer())).toEqual(png);
+    const readCount = fetched.length;
+    expect((await app.request(reference + "invalid")).status).toBe(404);
+    expect(fetched).toHaveLength(readCount);
+  });
+
+  it("replays 20 selected retailer URLs without trusting a blocked, unavailable or variant-ambiguous page", async () => {
+    for (const { id, url } of matrix.links) {
+      const name = "Synthetic exact offer " + id;
+      pages.set(new URL(url).href, () => id === "L01" || id === "L02" ? new Response("Blocked", { status: 403 })
+        : html(page(name, "42.00", "USD", +id.slice(1) % 2 === 0 ? "Price varies by selected size" : "USD 42.00", id, undefined,
+          id === "L12" ? "OutOfStock" : "InStock")));
+    }
+    const app = makeApp(false);
+    const all = (await priced(app, matrix.links.slice(0, 10).map(({ url }) => ({ url })))).concat(
+      await priced(app, matrix.links.slice(10).map(({ url }) => ({ url }))),
+    );
+    expect(all).toHaveLength(20);
+    for (const [i, row] of all.entries()) {
+      const { id, url } = matrix.links[i]!;
+      const checked = id !== "L01" && +id.slice(1) % 2 === 1;
+      expect(row).toMatchObject({ kind: checked ? "checked" : "manual", priceCents: checked ? 4200 : null,
+        product: { url: new URL(url).href } });
+      if (!checked) expect(row).not.toHaveProperty("checkedAt");
+    }
+    expect(calls).toHaveLength(0);
+    expect(fetched).toHaveLength(20);
+  });
+
+  it("preserves an exact product without a verified offer and rejects accessories, the wrong model and a tracking photo", async () => {
+    const good = "https://www.shop.example/no-price";
+    const wrong = "https://www.shop.example/wrong-model";
+    const accessory = "https://www.shop.example/accessory";
+    pages.set(good, () => html(page("Leica Q3 Camera", "5995.00", "USD", "Ask for pricing", "Q3", "https://img.shop.example/leica-q3.png")));
+    pages.set(wrong, () => html(page("Sony WH-1000XM50", "25.00", "USD", "USD 25.00")));
+    pages.set(accessory, () => html(page("Rolex Sky-Dweller Manual", "9.00", "USD", "USD 9.00")));
+    modelReply = () => JSON.stringify({ items: [{ name: "Leica Q3", estimateCents: 599500 }, { name: "", estimateCents: 0 }, { name: "", estimateCents: 0 }] });
+    const app = makeApp(true, { funding: "credit-only", find: async () => [
+      { name: "Leica Q3 Camera", urls: [good] }, { name: "Sony WH-1000XM50", urls: [wrong] },
+      { name: "Rolex Sky-Dweller Manual", urls: [accessory] },
+    ] });
+    const found = await priced(app, [{ text: "Leica Q3 Camera" }, { text: "Sony WH-1000XM5" }, { text: "Rolex Sky-Dweller" }]);
+    expect(found[0]).toEqual({ kind: "estimate", name: "Leica Q3 Camera", priceCents: 599500, currency: "USD",
+      product: { url: good, store: "shop.example", sku: "Q3", photo: expect.stringMatching(/^\/santa\/photo\//) } });
+    expect(found.slice(1).map((row) => [row.kind, row.product])).toEqual([["manual", undefined], ["manual", undefined]]);
+    expect(calls).toHaveLength(1);
+    expect(fetched).not.toContain(accessory);
+    expect((await app.request("/santa/photo/https%3A%2F%2Ftracker.example%2Fx.png")).status).toBe(404);
+  });
+
+  it("never uses an estimate model's URL, or calls discovery without credit-only admission", async () => {
+    modelReply = () => JSON.stringify({ items: [{ name: "Leica Q3", estimateCents: 599500, urls: [LEICA] }] });
+    const pricedWithoutDiscovery = await priced(makeApp(), [{ text: "Leica Q3" }]);
+    expect(pricedWithoutDiscovery[0]).toMatchObject({ kind: "estimate", priceCents: 599500 });
+    const find = vi.fn<SantaDiscovery["find"]>(async () => [{ name: "Leica Q3", urls: [LEICA] }]);
+    expect((await priced(makeApp(true, { funding: "credit-only", find }, false), [{ text: "Leica Q3" }]))[0]).toMatchObject({ kind: "manual" });
+    expect(find).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+    expect(fetched).toEqual([]);
   });
 });
 

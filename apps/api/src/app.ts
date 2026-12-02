@@ -13,7 +13,7 @@ import { consentRoutes } from "./consent";
 import { dreamRoutes } from "./dream/routes";
 import { fxRoutes } from "./fx";
 import { guestRoutes } from "./guest";
-import { santaOrigin, santaRoutes } from "./santa";
+import { santaOrigin, santaRoutes, type SantaDiscovery } from "./santa";
 import { dropHelpCopies, HELP_MAX_BYTES, helpRoutes } from "./help";
 import { pairRoutes } from "./pairs";
 import { poolSource, typicalSource } from "./pool";
@@ -38,6 +38,7 @@ export const MAX_BODY_BYTES = Math.max(HELP_MAX_BYTES, MAX_CLIP_BYTES, MAX_AVATA
 export const TOO_BIG = "That's too much to send at once.";
 
 export interface AppDeps extends AgentDeps {
+  santaDiscovery?: SantaDiscovery;
   webOrigins: string[];
   nativeOnlyBilling?: boolean;
   /** The digest of each address that may read /admin (admin.ts adminDigest); its ADMIN_DIGESTS when missing. */

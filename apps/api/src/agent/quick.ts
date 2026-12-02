@@ -7,7 +7,7 @@ import { clip, withLine } from "./lines";
 import { commonsImage, commonsPhotos, probeImage, type MediaImage, type MediaKind } from "./media";
 import { within } from "./time";
 import { partyOf, perPersonApplies, personPrice } from "./person-price";
-import { fxRate, htmlToText, matchesSellerOffer, pageShowsPrice, priceMentions, readCapped, safeGet, sellerOffer, structuredPrices, type Fetcher, type MarkupPrice, type PageResult } from "./tools";
+import { fxRate, htmlToText, matchesSellerOffer, pageShowsPrice, priceMentions, readCapped, safeGet, sellerOffer, sellerProduct, structuredPrices, type Fetcher, type MarkupPrice, type PageResult } from "./tools";
 
 /**
  * The fast first card (owner, 2026-10-29: "the first card needs to give you is the one that you actually just made").
@@ -75,6 +75,7 @@ export interface ProductPage {
   /** The page is about one thing for sale: product or offer data, or a product share card. */
   product: boolean;
   sellerOffer?: PageResult["sellerOffer"];
+  sellerProduct?: PageResult["sellerProduct"];
 }
 
 function metaContent(html: string, prop: string): string | undefined {
@@ -127,6 +128,7 @@ export async function readProduct(raw: string, fetcher: Fetcher, timeoutMs = PAG
     const share = absolute(metaContent(html, "og:image:secure_url") ?? metaContent(html, "og:image") ?? metaContent(html, "twitter:image"), base);
     const ogType = metaContent(html, "og:type") ?? "";
     const offer = requireInStock && !truncated ? sellerOffer(html, prices, url, true) : undefined;
+    const product = requireInStock && !truncated ? offer ?? sellerProduct(html) : undefined;
     return {
       ok: true,
       url: base,
@@ -142,10 +144,46 @@ export async function readProduct(raw: string, fetcher: Fetcher, timeoutMs = PAG
       ...(share ? { shareImage: share } : {}),
       product: !!(data.price || productImages.length || /product/i.test(ogType) || metaContent(html, "product:price:amount")),
       ...(offer ? { sellerOffer: offer } : {}),
+      ...(product ? { sellerProduct: product } : {}),
     };
   } catch {
     return empty;
   }
+}
+
+/** The retailer-page part of quickFind, also used when a caller already has candidate links. */
+async function readProductCandidates<T extends { url: string }>(
+  candidates: readonly T[], fetcher: Fetcher, timeout: () => number, requireInStock: boolean,
+  onPage?: (page: ProductPage) => Promise<void> | void,
+): Promise<{ c: T; page: ProductPage }[]> {
+  return Promise.all(candidates.map(async (c) => {
+    const page = await readProduct(c.url, fetcher, timeout(), requireInStock);
+    await onPage?.(page);
+    return { c, page };
+  }));
+}
+
+const SHOPPING_WORDS = new Set(["luxury", "premium", "gift", "please", "new"]);
+const OTHER_PRODUCT = /\b(?:manual|guide|replica|replacement|strap|headcover|case|attachment|lens|charger|refurbished|used|toy)\b/gi;
+
+/** Confirm the proposed identity on the retailer's own product page before displaying it. */
+export async function quickFindProduct(wish: string, name: string, urls: readonly string[], fetcher: Fetcher): Promise<ProductPage | undefined> {
+  const requested = wishWords(wish).filter((word) => !SHOPPING_WORDS.has(word));
+  const part = (value: string) => [...value.matchAll(OTHER_PRODUCT)].map(([term]) => term.toLowerCase());
+  const numbers = wish.match(/\b\d+(?:\.\d+)?\b/g) ?? [];
+  const modelTerms = requested.filter((word) => /[a-z]/.test(word) && /\d/.test(word));
+  if (!requested.length || part(name).some((term) => !part(wish).includes(term))) return;
+  const candidates = urls.slice(0, 2).map((url) => ({ url }));
+  const pages = (await readProductCandidates(candidates, fetcher, () => PAGE_MS, true)).map(({ page }) => page);
+  const matches = pages.filter((page) => {
+    const productName = page.sellerProduct?.name ?? "";
+    const listedNumbers = new Set(productName.match(/\b\d+(?:\.\d+)?\b/g) ?? []);
+    return page.ok && !!productName && squash(productName) === squash(name) &&
+      numbers.every((number) => listedNumbers.has(number)) &&
+      modelTerms.every((term) => subjectWords(productName).includes(term)) &&
+      namesWish({ name: productName, title: "", text: "" }, requested, false);
+  });
+  return matches.find((page) => page.sellerOffer) ?? matches[0];
 }
 
 /* ---------- does a page show this wish ---------- */
@@ -567,13 +605,8 @@ export async function quickFind(meta: Meta, input: QuickInput, ctx: QuickContext
   const kinds = mediaKindOf(draft);
   const standIn = draft ? subjectPhoto(draft, { archive: ctx.archive, api, by: ctx.by - 1_000 }).catch(() => null) : Promise.resolve(null);
 
-  const pages = await Promise.all(
-    cands.map(async (c) => {
-      const page = await readProduct(c.url, ctx.fetcher, Math.min(PAGE_MS, Math.max(1_000, left() - 2_500)), draft?.kind === "buy");
-      await step({ type: "open", url: page.url, ...(page.name ? { title: page.name } : {}), ok: page.ok, at: at() });
-      return { c, page };
-    }),
-  );
+  const pages = await readProductCandidates(cands, ctx.fetcher, () => Math.min(PAGE_MS, Math.max(1_000, left() - 2_500)), draft?.kind === "buy",
+    (page) => step({ type: "open", url: page.url, ...(page.name ? { title: page.name } : {}), ok: page.ok, at: at() }));
   const shown = pages.filter(({ page }) => page.ok && namesWish(page, words, loose));
   let chosen: { c: Candidate; page?: ProductPage; price: { amount: number; currency: string; how: "data" | "page" | "result" | "answer" } } | null = null;
   for (const m of shown) {

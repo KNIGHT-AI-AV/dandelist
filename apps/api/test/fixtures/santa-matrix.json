@@ -1,0 +1,146 @@
+{
+  "typed": [
+    {
+      "id": "T01",
+      "input": "firetruck toy"
+    },
+    {
+      "id": "T02",
+      "input": "black luxury golf club"
+    },
+    {
+      "id": "T03",
+      "input": "Rolex Sky-Dweller green dial"
+    },
+    {
+      "id": "T04",
+      "input": "The Very Hungry Caterpillar board book"
+    },
+    {
+      "id": "T05",
+      "input": "Chanel Coco Mademoiselle Eau de Parfum 50 mL"
+    },
+    {
+      "id": "T06",
+      "input": "Sony WH-1000XM5 black headphones"
+    },
+    {
+      "id": "T07",
+      "input": "LEGO Icons Bouquet of Roses 10328"
+    },
+    {
+      "id": "T08",
+      "input": "Apple AirPods Pro 3"
+    },
+    {
+      "id": "T09",
+      "input": "Nike Pegasus 41 women's black size 8"
+    },
+    {
+      "id": "T10",
+      "input": "TaylorMade Qi35 Max driver 10.5 degree right handed"
+    },
+    {
+      "id": "T11",
+      "input": "KitchenAid Artisan 5 quart stand mixer in Empire Red"
+    },
+    {
+      "id": "T12",
+      "input": "Owala FreeSip 24 oz bottle"
+    },
+    {
+      "id": "T13",
+      "input": "Fujifilm Instax Mini 12 in lilac purple"
+    },
+    {
+      "id": "T14",
+      "input": "Kindle Paperwhite Signature Edition 32 GB"
+    },
+    {
+      "id": "T15",
+      "input": "Nintendo Switch 2 console"
+    }
+  ],
+  "links": [
+    {
+      "id": "L01",
+      "url": "https://www.amazon.com/dp/B01C64O68O"
+    },
+    {
+      "id": "L02",
+      "url": "https://www.amazon.com/dp/B09BNV2Q49"
+    },
+    {
+      "id": "L03",
+      "url": "https://www.target.com/p/-/A-84292138"
+    },
+    {
+      "id": "L04",
+      "url": "https://www.target.com/p/-/A-54247271"
+    },
+    {
+      "id": "L05",
+      "url": "https://www.walmart.com/ip/The-Very-Hungry-Caterpillar-Mini-Edition-Board-Book/451471"
+    },
+    {
+      "id": "L06",
+      "url": "https://www.walmart.com/ip/693364075"
+    },
+    {
+      "id": "L07",
+      "url": "https://www.bestbuy.com/product/sony-wh-1000xm5-wireless-noise-cancelling-over-the-ear-headphones-black/J7XSRH5CXG/sku/6505727"
+    },
+    {
+      "id": "L08",
+      "url": "https://www.bestbuy.com/product/sony-wh-1000xm5-wireless-noise-cancelling-over-the-ear-headphones-black/J7XSRH5CXG/sku/11209130"
+    },
+    {
+      "id": "L09",
+      "url": "https://www.apple.com/shop/product/mlh74am/a/polishing-cloth"
+    },
+    {
+      "id": "L10",
+      "url": "https://www.apple.com/shop/buy-iphone/iphone-17"
+    },
+    {
+      "id": "L11",
+      "url": "https://www.lego.com/en-us/product/tiny-plants-10329"
+    },
+    {
+      "id": "L12",
+      "url": "https://www.lego.com/en-us/product/taj-mahal-10256"
+    },
+    {
+      "id": "L13",
+      "url": "https://www.etsy.com/listing/1663123254/handmade-ceramic-spoon-rest"
+    },
+    {
+      "id": "L14",
+      "url": "https://www.etsy.com/listing/1243508416/personalized-pet-ornament-with-your-pet"
+    },
+    {
+      "id": "L15",
+      "url": "https://www.nordstrom.com/s/old-skool-sneaker-men/2917734?color=black+whit&size=10.5&width=m"
+    },
+    {
+      "id": "L16",
+      "url": "https://www.nordstrom.com/s/birkenstock-boston-clog-men/7451547?color=STONE+COIN&origin=coordinating-7451547-0-21-MOBI_PDP_1-recbot-also_viewed_graph"
+    },
+    {
+      "id": "L17",
+      "url": "https://www.sephora.com/product/born-in-roma-P449116?skuId=2370435"
+    },
+    {
+      "id": "L18",
+      "url": "https://www.sephora.com/product/glossier-glossier-you-eau-de-parfum-P504364"
+    },
+    {
+      "id": "L19",
+      "url": "https://www.nike.com/t/air-force-1-07-mens-shoes-DZejrQoC/CW2288-111"
+    },
+    {
+      "id": "L20",
+      "url": "https://www.nike.com/t/air-force-1-low-patent-leather-big-kids-shoes-FhDDWUro/IV2448-010"
+    }
+  ]
+}

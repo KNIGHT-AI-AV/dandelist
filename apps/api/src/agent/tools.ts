@@ -14,6 +14,7 @@ const TIMEOUT_MS = 8000;
 // A browser-like agent string: many stores refuse unknown clients outright. One read per page, never a crawl.
 export const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
 
+type SellerProduct = { name: string; sku?: string; image?: string };
 export interface PageResult {
   ok: boolean;
   url: string;
@@ -25,7 +26,8 @@ export interface PageResult {
   imageUrl?: string;
   /** Candidate product images the page offers, most trusted first (see pageImages). */
   images: string[];
-  sellerOffer?: { name: string; amount: number; currency: string; sku?: string; image?: string };
+  sellerProduct?: SellerProduct;
+  sellerOffer?: SellerProduct & { amount: number; currency: string };
   error?: string;
 }
 
@@ -233,8 +235,7 @@ function matchingPriceMicrodata(content: string, currency: string, amount: numbe
   return price && inStock;
 }
 
-/** A single Product/Offer, an explicit currency, and a matching printed price. */
-export function sellerOffer(html: string, prices = structuredPrices(html), pageUrl?: URL, requireInStock = false): PageResult["sellerOffer"] {
+function sellerRecord(html: string) {
   let product: Record<string, unknown> | undefined;
   for (const node of structuredObjects(html)) {
     if (schemaType(node, "ProductGroup")) return;
@@ -243,6 +244,30 @@ export function sellerOffer(html: string, prices = structuredPrices(html), pageU
     product = node;
   }
   if (!product || ["hasVariant", "isVariantOf", "inProductGroupWithID", "variesBy"].some((key) => key in product)) return;
+  const name = typeof product.name === "string" ? plain(product.name) : "";
+  if (!name || name.length > 200) return;
+  const rawSku = product.sku;
+  const sku = typeof rawSku === "string" ? plain(rawSku) : Number.isSafeInteger(rawSku) ? String(rawSku) : "";
+  const [image, ...otherImages] = [product.image].flat();
+  const identity: SellerProduct = { name, ...(sku && sku.length <= 100 ? { sku } : {}),
+    ...(typeof image === "string" && image.length <= 2048 && !otherImages.length ? { image } : {}) };
+  const content = html
+    .replace(/<(head|nav|footer|script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<([a-z][\w-]*)\b[^>]{0,2048}?(?:\shidden(?=\s|=|>)|\saria-hidden\s*=\s*["']true["']|\sstyle\s*=\s*["'][^"']{0,512}(?:display\s*:\s*none|visibility\s*:\s*hidden))[^>]*>[\s\S]*?<\/\1>/gi, " ");
+  const headings = Array.from(content.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi), (m) => plain(m[1]!).toLowerCase());
+  if (!headings.length || headings.some((heading) => heading !== name.toLowerCase())) return;
+  return { product, identity, content };
+}
+
+/** A product can show its identity and picture while its price is unavailable or ambiguous. */
+export const sellerProduct = (html: string): SellerProduct | undefined => sellerRecord(html)?.identity;
+
+/** A single Product/Offer, an explicit currency, and a matching printed price. */
+export function sellerOffer(html: string, prices = structuredPrices(html), pageUrl?: URL, requireInStock = false): PageResult["sellerOffer"] {
+  const evidence = sellerRecord(html);
+  if (!evidence) return;
+  const { product, identity, content } = evidence;
+  const { name, sku } = identity;
   const [offer, ...alternatives] = [product.offers].flat() as (Record<string, unknown> | null | undefined)[];
   if (!offer || alternatives.length || !schemaType(offer, "Offer") || schemaType(offer, "AggregateOffer") || priceBasis(offer) !== "price") return;
   if (offer.availability !== undefined && !schemaTerm(offer.availability, "InStock") && !schemaTerm(offer.availability, "LimitedAvailability")) return;
@@ -253,20 +278,10 @@ export function sellerOffer(html: string, prices = structuredPrices(html), pageU
   const amount = Number(rawPrice);
   if (!decimalPrice.test(rawPrice) || amount <= 0 || amount > 10_000_000_000 || !currencies.has(currency)) return;
   if (!prices.length || prices.some((p) => p.basis !== undefined || p.amount !== amount || p.currency !== currency)) return;
-  const name = typeof product.name === "string" ? plain(product.name) : "";
-  if (!name || name.length > 200) return;
-  const rawSku = product.sku;
-  const sku = typeof rawSku === "string" ? plain(rawSku) : Number.isSafeInteger(rawSku) ? String(rawSku) : "";
-
-  const content = html
-    .replace(/<(head|nav|footer|script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<([a-z][\w-]*)\b[^>]{0,2048}?(?:\shidden(?=\s|=|>)|\saria-hidden\s*=\s*["']true["']|\sstyle\s*=\s*["'][^"']{0,512}(?:display\s*:\s*none|visibility\s*:\s*hidden))[^>]*>[\s\S]*?<\/\1>/gi, " ");
   const text = htmlToText(content);
-  const headings = Array.from(content.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi), (m) => plain(m[1]!).toLowerCase());
   const offerText = name + " " + String(offer.description ?? "");
   const fromPrice = new RegExp("\\bfrom\\s+(?:" + currency + "\\s*\\d|\\d[\\d.,]*\\s*" + currency + "\\b)", "i");
-  if (!headings.length || headings.some((heading) => heading !== name.toLowerCase()) ||
-      PRICE_CONTEXT.test(text) || PRICE_CONTEXT.test(offerText) || fromPrice.test(text) || fromPrice.test(offerText)) return;
+  if (PRICE_CONTEXT.test(text) || PRICE_CONTEXT.test(offerText) || fromPrice.test(text) || fromPrice.test(offerText)) return;
   // A bare dollar sign can be USD, CAD, AUD or another dollar. Require a currency identifier in seller text.
   const currencyLabel = currency === "USD" ? "(?:USD|US\\$)" : currency === "EUR" ? "(?:EUR|€)" : currency === "GBP" ? "(?:GBP|£)" : currency;
   const printed = (label: string) => new RegExp("^(?:price\\s*:?\\s*)?(?:" + label + "\\s*([\\d.,]+)|([\\d.,]+)\\s*" + label + ")$", "i");
@@ -288,12 +303,7 @@ export function sellerOffer(html: string, prices = structuredPrices(html), pageU
     if (!matchingPriceMicrodata(content, currency, amount, forms, printed(currency === "USD" ? "(?:USD|US\\$|\\$)" : currencyLabel))) return;
   }
 
-  const [image, ...otherImages] = [product.image].flat();
-  return {
-    name, amount, currency,
-    ...(sku && sku.length <= 100 ? { sku } : {}),
-    ...(typeof image === "string" && image.length <= 2048 && !otherImages.length ? { image } : {}),
-  };
+  return { ...identity, amount, currency };
 }
 
 const PRODUCT_CONNECTORS = new Set(["a", "an", "the", "in", "with", "for", "and"]);
@@ -462,6 +472,8 @@ export async function getPage(raw: string, fetcher: Fetcher = publicFetch, selle
     const prices = structuredPrices(html);
     const seller = (requireInStock || sellerUrlAllowed?.(url)) && res.ok && !truncated && /(?:text\/html|application\/xhtml\+xml)/i.test(type)
       ? sellerOffer(html, prices, url, requireInStock) : undefined;
+    const product = requireInStock && res.ok && !truncated && /(?:text\/html|application\/xhtml\+xml)/i.test(type)
+      ? seller ?? sellerProduct(html) : undefined;
     return {
       ok: res.ok,
       url: url.toString(),
@@ -470,6 +482,7 @@ export async function getPage(raw: string, fetcher: Fetcher = publicFetch, selle
       text: htmlToText(html).slice(0, MAX_TEXT),
       structuredPrices: prices,
       ...(seller ? { sellerOffer: seller } : {}),
+      ...(product ? { sellerProduct: product } : {}),
       imageUrl: image ? new URL(image, url).toString() : undefined,
       images: res.ok ? pageImages(html, url) : [],
       error: res.ok ? undefined : `The page answered ${res.status}`,

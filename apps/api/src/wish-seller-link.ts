@@ -41,6 +41,10 @@ type SellerConfirmation = {
 };
 const signingKey = (secret: string) => new TextEncoder().encode(secret);
 
+export function readSellerLinkPage(url: string, fetcher?: Fetcher, requireInStock = false) {
+  return getPage(url, fetcher, (target) => !target.hash && sellerUrlAllowed(target), requireInStock);
+}
+
 /** Only direct, same-origin raster assets declared by this single Product. */
 function photoCandidate(raw: string | undefined, source: string): string | undefined {
   if (!raw || !URL.canParse(raw, source)) return;
@@ -53,7 +57,7 @@ export async function previewSellerLink(url: string, owner: PreviewOwner, deps: 
   const unchecked = { url };
   // A bounding URL schema and the existing reader guard the request. The fetched page is data only.
   if (new URL(url).hash) return unchecked;
-  const page = await getPage(url, deps.webFetch, (target) => !target.hash && sellerUrlAllowed(target));
+  const page = await readSellerLinkPage(url, deps.webFetch);
   const offer = page.sellerOffer;
   const final = sellerUrl.safeParse(page.url);
   if (!offer || !final.success) return unchecked;
