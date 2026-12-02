@@ -45,6 +45,7 @@ export interface PhotoCheck {
   url: string;
   width?: number;
   height?: number;
+  alpha?: boolean;
   /** Why it failed, in plain words, for the agent and the logs. */
   reasons: string[];
 }
@@ -103,12 +104,13 @@ export async function checkPhoto(url: string, fetcher: Fetcher, opts: { exclude?
   if (reasons.length) return { ok: false, url, reasons };
   const img = await probeImage(url, fetcher);
   if (!img) return { ok: false, url, reasons: ["didn't open as an image"] };
+  if (opts.exclude?.some((x) => key(x) === key(img.url))) reasons.push("already shown");
   const short = Math.min(img.width, img.height);
   const long = Math.max(img.width, img.height);
   if (img.type === "gif") reasons.push("an animation, not a photo");
   if (short < (opts.minSide ?? 600)) reasons.push(`too small (${img.width} x ${img.height})`);
   if (long / short > 2.6) reasons.push("a strip, not a photo");
-  return { ok: !reasons.length, url: img.url, width: img.width, height: img.height, reasons };
+  return { ok: !reasons.length, url: img.url, width: img.width, height: img.height, alpha: img.alpha, reasons };
 }
 
 const PLAN_JSON = {
@@ -468,6 +470,7 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
   // fits the wish as well still can). Waiting for those looks and then planning at more effort ran 4 of 24 retakes
   // out of their 35 s (2026-10-29); Muse Wonder ran out on most.
   const turnedDown = ctx.deep && exclude[0] ? within(verify(exclude[0], fallbackPlan(subject)).catch(() => null), Math.min(10_000, left())) : Promise.resolve(null);
+  const turnedDownImage = ctx.deep && exclude[0] ? within(probeImage(exclude[0], ctx.fetcher), Math.min(6_000, left())) : Promise.resolve(null);
   const plan = (await within(ctx.plan ?? photoPlan(meta, subject, { model, effort }), left())) ?? fallbackPlan(subject);
   const thing = plan.kind === "product" || plan.kind === "vehicle" || plan.kind === "other";
   ctx.trace?.({ step: "plan", plan });
@@ -507,16 +510,21 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
   const fromOpenverse = async (): Promise<Candidate[]> =>
     ((await within(openversePhotos(plan.commons || plan.broad || subject.title, api, { limit: 10 }), left())) ?? []).map((p) => ({ url: p.url, how: "openverse" as const, credit: p.credit, license: p.license }));
 
+  const wikiFound = fromWikipedia().catch(() => [] as Candidate[]);
+  const collectedSources = Promise.all([fromPages(), fromWeb(), wikiFound, fromCommons(), fromOpenverse()].map((p) => p.catch(() => [] as Candidate[])));
   type Judged = { c: Candidate; sized: PhotoCheck; verdict: PhotoVerdict; grade: number };
+  const previousImage = await turnedDownImage;
+  const excludedFiles = previousImage ? [...exclude, previousImage.url] : exclude;
+  const shortSide = (photo: PhotoCheck) => Math.min(photo.width ?? 0, photo.height ?? 0);
   // Size and shape first (cheap), then the two looks.
   const judge = async (c: Candidate, line: PhotoPlan): Promise<Judged | null> => {
-    // 250 px on the short side at the least: Wikipedia keeps a game's box or a book's cover at about 260.
-    const sized = await within(checkPhoto(c.url, ctx.fetcher, { exclude, minSide: 250 }).catch(() => null), left());
+    // Initial discovery keeps small cover art. A paid retake has a 600 px floor.
+    const sized = await within(checkPhoto(c.url, ctx.fetcher, { exclude: excludedFiles, minSide: ctx.deep ? 600 : 250 }).catch(() => null), left());
     ctx.trace?.({ step: "sized", url: c.url, how: c.how, ok: !!sized?.ok, reasons: sized?.reasons ?? ["no answer in time"] });
     if (!sized?.ok) return null;
     const verdict = await within(verify(sized.url, line).catch(() => null), left());
     ctx.trace?.({ step: "checked", url: sized.url, how: c.how, verdict });
-    const grade = verdict ? gradeOf(verdict, Math.min(sized.width ?? 0, sized.height ?? 0)) : 0;
+    const grade = verdict ? gradeOf(verdict, shortSide(sized)) : 0;
     return verdict && grade ? { c, sized, verdict, grade } : null;
   };
   // The Wikipedia lead is judged the moment Wikipedia answers, not after the slowest source: a camera's, a city's or a
@@ -524,13 +532,12 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
   // A retake of a photo waits, since its line-up needs the turned-down photo's looks; a retake for a wish with no photo
   // yet has none to wait for (three for a house ran out their 35 s with nothing looked at, demo film, 2026-11-03).
   const early: { url?: string; judged: Promise<Judged | null>; result?: Judged | null } = { judged: Promise.resolve(null) };
-  const wikiFound = fromWikipedia().catch(() => [] as Candidate[]);
   if (!(ctx.deep && exclude[0]))
     void wikiFound.then((w) => {
       const c = w.find((x) => !exclude.some((e) => key(e) === key(x.url)));
       if (c && left() > 0) Object.assign(early, { url: c.url, judged: judge(c, plan).catch(() => null).then((j) => (early.result = j)) });
     });
-  const [page, web, wiki, commons, open] = await Promise.all([fromPages(), fromWeb(), wikiFound, fromCommons(), fromOpenverse()].map((p) => p.catch(() => [] as Candidate[])));
+  const [page, web, wiki, commons, open] = await collectedSources;
   const shown = (await turnedDown)?.seen.replace(/\s+/g, " ").trim().slice(0, 240);
   const lineUp: PhotoPlan = shown ? { ...plan, lookalikes: [`What the photo turned down showed: ${shown}`, ...plan.lookalikes] } : plan;
   ctx.trace?.({ step: "sources", page: page!.length, web: web!.length, wikipedia: wiki!.length, commons: commons!.length, openverse: open!.length });
@@ -556,9 +563,13 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
   // very thing, well taken, ends the hunt; anything less is held while the next batch looks for better, and the best
   // held one stands when the candidates or the time run out (no photo of the wrong thing ever stands).
   const batch = ctx.deep ? 6 : 4;
-  // The best grade wins; then the most trusted source; then a studio photograph over an editorial one; then the order.
+  const hasFullResolution = (photo: Judged) => shortSide(photo.sized) >= 1080;
+  const changesBackground = (photo: Judged) => previousImage !== null && photo.sized.alpha !== previousImage.alpha;
+  const retakeOrder = (a: Judged, b: Judged) =>
+    Number(hasFullResolution(b)) - Number(hasFullResolution(a)) || Number(changesBackground(b)) - Number(changesBackground(a));
+  // Within the same verified grade, retakes prefer 1080p and a different transparency treatment before source rank.
   const order = (a: Judged, b: Judged) =>
-    a.grade - b.grade || (rank.get(a.c) ?? 2) - (rank.get(b.c) ?? 2) || (a.verdict.quality === "studio" ? -1 : 0) - (b.verdict.quality === "studio" ? -1 : 0) || queue.indexOf(a.c) - queue.indexOf(b.c);
+    a.grade - b.grade || (ctx.deep ? retakeOrder(a, b) : 0) || (rank.get(a.c) ?? 2) - (rank.get(b.c) ?? 2) || (a.verdict.quality === "studio" ? -1 : 0) - (b.verdict.quality === "studio" ? -1 : 0) || queue.indexOf(a.c) - queue.indexOf(b.c);
   // The early Wikipedia look stands for its file from the most trusted source that offered it with a credit (a Commons
   // copy carries its photographer and licence, Wikipedia's its article), and ranks as that source does, though it never
   // joins the queue.
@@ -578,9 +589,9 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
     const good: Judged[] = [...judged.filter((j): j is Judged => !!j), ...(lead ? [lead] : []), ...(best ? [best] : [])];
     good.sort(order);
     best = good[0] ?? null;
-    if (best?.grade === 1) break;
+    if (best?.grade === 1 && (!ctx.deep || (hasFullResolution(best) && (!previousImage || changesBackground(best))))) break;
     // A photo of the very thing gets one more batch to find a better-taken one; a broad one keeps looking.
-    if (best && best.grade === 2 && ++since > 1) break;
+    if (!ctx.deep && best && best.grade === 2 && ++since > 1) break;
   }
   // An early look still running when the batches end gets what time is left; one that already finished stands even
   // when the time is up, since within() answers nothing at once for no time.

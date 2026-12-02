@@ -71,7 +71,13 @@ describe("the photo check", () => {
 
   it("lets a large cut-out PNG through", async () => {
     const png = (async () => imageResponse(pngHeader(1600, 1600), "image/png")) as unknown as typeof fetch;
-    expect((await checkPhoto("https://example.com/q3-cutout.png", png)).ok).toBe(true);
+    expect(await checkPhoto("https://example.com/q3-cutout.png", png)).toMatchObject({ ok: true, alpha: true });
+  });
+
+  it("rejects a new address that redirects to the previously shown image", async () => {
+    const alias = "https://example.com/q3-download.jpg";
+    const fixture = imagesAt({ [BIG]: [3000, 2000] }, (url) => url === alias ? Response.redirect(BIG, 302) : null);
+    expect(await checkPhoto(alias, fixture, { exclude: [BIG] })).toMatchObject({ ok: false, url: BIG, reasons: ["already shown"] });
   });
 });
 
@@ -248,6 +254,23 @@ describe("the photo search (owner, 2026-10-29: 'Not any photo will do!!', 'right
     const plan = calls.find((c) => (c.text as { format?: { name?: string } } | undefined)?.format?.name === "photo_plan")!;
     expect(plan.model).toBeUndefined();
     expect((plan.reasoning as { effort?: string }).effort).toBe("low");
+  });
+
+  it("prefers a 1080p cut-out to lower-resolution or opaque exact matches on a retake", async () => {
+    const cutout = "https://leica-camera.com/media/q3-cutout.png";
+    const opaque = "https://leica-camera.com/media/q3-alternate.jpg";
+    const fixture = imagesAt({ [BIG]: [2000, 1500], [MAKER]: [900, 800], [opaque]: [1800, 1200] }, (url) => {
+      if (url === cutout) return imageResponse(pngHeader(1440, 1080), "image/png");
+      return wikipedia({})(url);
+    });
+    const found = await findPhoto(planMeta(leicaPlan()), leica, {
+      fetcher: fixture,
+      deep: true,
+      exclude: [BIG],
+      webPhotos: async () => [MAKER, opaque, cutout],
+      verify: passing([BIG, MAKER, opaque, cutout]),
+    });
+    expect(found?.image).toMatchObject({ url: cutout, width: 1440, height: 1080 });
   });
 
   it("plans from the wish's own title when the model can't, and gives up with null when nothing passes", async () => {
