@@ -84,12 +84,17 @@ function Card({ w, index, g, scrollY, listTop, focus, width, fresh, glide, onOpe
   // straight there: the list fades to the new order, so no card crosses another.
   const shift = useRef(new Animated.Value(0)).current;
   const was = useRef(index);
-  useEffect(() => {
-    if (was.current === index) return;
-    const from = (was.current - index) * pitch;
+  useLayoutEffect(() => {
+    const before = was.current;
     was.current = index;
-    if (!glide || reduced) return shift.setValue(0);
-    shift.setValue(from);
+    if (!glide || reduced) {
+      // A re-sort can leave this card at the same index while an earlier removal glide is still moving it.
+      shift.stopAnimation();
+      shift.setValue(0);
+      return;
+    }
+    if (before === index) return;
+    shift.setValue((before - index) * pitch);
     Animated.spring(shift, { toValue: 0, ...spring.settle, useNativeDriver: native }).start();
   }, [index, pitch, shift, glide, reduced]);
   const enter = useRef(new Animated.Value(fresh ? 0 : 1)).current;
@@ -116,47 +121,45 @@ function Card({ w, index, g, scrollY, listTop, focus, width, fresh, glide, onOpe
 
   return (
     // On the web a slow drag would start selecting the card's words, and a selection ends the gesture; cards don't select.
-    <Animated.View style={[{ position: "absolute", top: index * pitch, left: 0, right: 0, height: tall, opacity: enter, transform: [{ translateY: shift }, { translateY: push }] }, NO_SELECT]}>
-      {/* One solid layer. No sideways swipe on a card: the swipe belongs to the pages (owner, 2026-12-02: "Pages own the
-          swipe"). Press and hold opens the card's sheet, with Remove; screen readers keep the Remove action. */}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={label(w)}
-          accessibilityActions={[{ name: "remove", label: "Remove" }, ...(Platform.OS === "android" ? [{ name: "longpress" }] : [])]}
-          onAccessibilityAction={onAction}
-          onPress={() => measure((at) => onOpen(w, at))}
-          onLongPress={quick}
-          onPressIn={press.onPressIn}
-          onPressOut={press.onPressOut}
-          {...PRESS_WAIT}
-          style={{ flex: 1 }}
-          {...web}
-        >
-          <Animated.View style={{ flex: 1, transform: [{ scale: press.scale }] }}>
-            <Animated.View ref={windowRef} collapsable={false} style={{ height: tall, overflow: "hidden", transform: [{ translateY: shape.top }, { scaleY: shape.s }] }}>
-              <Animated.View style={{ flex: 1, transform: [{ scaleY: shape.inverse }] }}>
-                <Photo uri={w.details.agent?.imageUrl} glyph={savedGlyph(w, money.symbol)} />
-              </Animated.View>
-            </Animated.View>
-            <Animated.View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, height: foot, transform: [{ translateY: shape.foot }] }}>
-              <Shade from={0.05} />
-              <View style={{ position: "absolute", left: layout.cardPad, right: layout.cardPad, bottom: layout.cardPad, gap: layout.stack.tight }}>
-                <Text style={[type.title2, { color: p.ink }]} numberOfLines={2}>
-                  {w.name}
-                </Text>
-                {/* Under the name, as the wish page's credit line says it, where the shade is dark enough to read. */}
-                {similar ? <Text style={[type.figure, { color: p.ink2 }]}>{SIMILAR}</Text> : null}
-                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space[12] }}>
-                  <CardLine w={w} monthlyCents={monthly} />
-                  <View style={{ alignItems: "flex-end" }}>
-                    <Text style={[type.figure, { color: p.ink3, textTransform: "uppercase" }]}>{TIER_LABEL[w.tier]}</Text>
-                    {w.details.noPriceYet ? null : <Money cents={w.item.upfrontCents} priceless={isPriceless(w)} size="card" />}
-                  </View>
-                </View>
-              </View>
-            </Animated.View>
+    <Animated.View pointerEvents="box-none" style={[{ position: "absolute", top: index * pitch, left: 0, right: 0, height: tall, opacity: enter, transform: [{ translateY: shift }, { translateY: push }] }, NO_SELECT]}>
+      <Animated.View pointerEvents="box-none" style={{ flex: 1, transform: [{ scale: press.scale }] }}>
+        <Animated.View ref={windowRef} collapsable={false} pointerEvents="box-none" style={{ height: tall, overflow: "hidden", transform: [{ translateY: shape.top }, { scaleY: shape.s }] }}>
+          <Animated.View pointerEvents="none" style={{ flex: 1, transform: [{ scaleY: shape.inverse }] }}>
+            <Photo uri={w.details.agent?.imageUrl} glyph={savedGlyph(w, money.symbol)} />
           </Animated.View>
-        </Pressable>
+          {/* The clipped card owns press and hold. The surrounding page still owns sideways swipes. */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={label(w)}
+            accessibilityActions={[{ name: "remove", label: "Remove" }, ...(Platform.OS === "android" ? [{ name: "longpress" }] : [])]}
+            onAccessibilityAction={onAction}
+            onPress={() => measure((at) => onOpen(w, at))}
+            onLongPress={quick}
+            onPressIn={press.onPressIn}
+            onPressOut={press.onPressOut}
+            {...PRESS_WAIT}
+            style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
+            {...web}
+          />
+        </Animated.View>
+        <Animated.View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, height: foot, transform: [{ translateY: shape.foot }] }}>
+          <Shade from={0.05} />
+          <View style={{ position: "absolute", left: layout.cardPad, right: layout.cardPad, bottom: layout.cardPad, gap: layout.stack.tight }}>
+            <Text style={[type.title2, { color: p.ink }]} numberOfLines={2}>
+              {w.name}
+            </Text>
+            {/* Under the name, as the wish page's credit line says it, where the shade is dark enough to read. */}
+            {similar ? <Text style={[type.figure, { color: p.ink2 }]}>{SIMILAR}</Text> : null}
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space[12] }}>
+              <CardLine w={w} monthlyCents={monthly} />
+              <View style={{ alignItems: "flex-end" }}>
+                <Text style={[type.figure, { color: p.ink3, textTransform: "uppercase" }]}>{TIER_LABEL[w.tier]}</Text>
+                {w.details.noPriceYet ? null : <Money cents={w.item.upfrontCents} priceless={isPriceless(w)} size="card" />}
+              </View>
+            </View>
+          </View>
+        </Animated.View>
+      </Animated.View>
     </Animated.View>
   );
 }

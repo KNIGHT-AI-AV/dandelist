@@ -10,7 +10,7 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" }, View: "View", Text: "Text", Pressable: "Pressable",
   Animated: {
     View: "AnimatedView", Text: "AnimatedText",
-    Value: class { v: number; constructor(v: number) { this.v = v; } setValue(v: number) { this.v = v; } interpolate() { return 0; } },
+    Value: class { v: number; constructor(v: number) { this.v = v; } setValue(v: number) { this.v = v; } stopAnimation() {} interpolate() { return 0; } },
     add: () => 0, multiply: () => 0, divide: () => 0,
     spring: (...a: unknown[]) => { h.spring(...a); return { start() {} }; },
     timing: (...a: unknown[]) => { h.timing(...a); return { start: (cb?: (r: { finished: boolean }) => void) => cb?.({ finished: true }), stop() {} }; },
@@ -48,6 +48,28 @@ it("a removal still glides the cards under it up into the gap", async () => {
   await act(async () => root!.update(cards(["a", "c", "d"])));
   expect(h.spring).toHaveBeenCalledTimes(2);
   expect(h.timing).not.toHaveBeenCalled();
+});
+
+it("clears a removal glide on re-sort even when the card keeps its index", async () => {
+  await act(async () => { root = create(cards(["a", "b", "c", "d"])); });
+  await act(async () => root!.update(cards(["a", "c", "d"])));
+  const [shift] = h.spring.mock.calls.at(-1)!;
+  expect(shift.v).toBe(203);
+  const stop = vi.spyOn(shift, "stopAnimation");
+  await act(async () => root!.update(cards(["c", "a", "d"])));
+  expect(stop).toHaveBeenCalled();
+  expect(shift.v).toBe(0);
+  expect(h.spring).toHaveBeenCalledTimes(2);
+});
+
+it("only the visibly clipped card owns the native tap and hold target", async () => {
+  await act(async () => { root = create(cards(["a"])); });
+  const press = root!.root.findByType("Pressable" as never);
+  expect(press.parent?.props.style.overflow).toBe("hidden");
+  expect(press.parent?.props.pointerEvents).toBe("box-none");
+  expect(press.props.style).toMatchObject({ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 });
+  expect(typeof press.props.onPress).toBe("function");
+  expect(typeof press.props.onLongPress).toBe("function");
 });
 
 it("a card is one solid layer: nothing under it, no Remove words, no sideways wrapper", async () => {
