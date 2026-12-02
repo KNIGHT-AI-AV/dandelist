@@ -21,6 +21,10 @@ it("holds the page ring while a finger is anywhere on the fader, so a drag never
   const outer = root.root.findAll((n) => typeof n.props.onTouchStart === "function")[0]!;
   act(() => outer.props.onTouchStart());
   expect(h.hold).toHaveBeenLastCalledWith(true);
+  // On the web the pager frees the ring after a touch starts, so every move holds it again before the pager decides.
+  h.hold.mockClear();
+  act(() => outer.props.onTouchMove());
+  expect(h.hold).toHaveBeenLastCalledWith(true);
   act(() => outer.props.onTouchEnd());
   expect(h.hold).toHaveBeenLastCalledWith(false);
   act(() => outer.props.onTouchStart());

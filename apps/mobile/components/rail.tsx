@@ -16,6 +16,8 @@ export function Rail({ children, ...props }: ScrollViewProps & { children?: Reac
       showsHorizontalScrollIndicator={false}
       {...props}
       onTouchStart={hold(true)}
+      // Held again on each move: on the web the pager frees the ring after the touch starts (components/fader.tsx).
+      onTouchMove={hold(true)}
       onTouchEnd={hold(false)}
       onTouchCancel={hold(false)}
       {...(Platform.OS === "web" ? ({ dataSet: { rail: "1" } } as object) : null)}

@@ -144,6 +144,9 @@ export function Fader({
     <View
       style={{ gap: layout.stack.tight }}
       onTouchStart={holdRing(true)}
+      // The web frees the ring after a touch starts (react-native-web runs the responder after React's touch handlers),
+      // so each move holds it again before the pager decides whether the move is its swipe.
+      onTouchMove={holdRing(true)}
       onTouchEnd={holdRing(false)}
       onTouchCancel={holdRing(false)}
       {...(Platform.OS === "web" ? ({ dataSet: { rail: "1" } } as object) : null)}

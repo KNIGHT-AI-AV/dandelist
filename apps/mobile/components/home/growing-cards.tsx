@@ -1,25 +1,20 @@
 import { recurringBreakdown } from "@dandelist/cost";
 import { useEffect, useMemo, useRef } from "react";
-import { Animated, PanResponder, Platform, Pressable, Text, View, type AccessibilityActionEvent } from "react-native";
+import { Animated, Platform, Pressable, Text, View, type AccessibilityActionEvent } from "react-native";
 import { useMoney } from "../../lib/currency";
-import { noteDrag } from "../../lib/drag-guard";
 import { ease, haptic, native, spring, usePress, useReducedMotion } from "../../lib/motion";
 import { isSimilarPhoto, SIMILAR, SIMILAR_SPOKEN } from "../../lib/photo-credit";
 import { layout, space, type, usePalette } from "../../lib/theme";
 import type { Wish } from "../../lib/wishes";
 import { TIER_LABEL } from "../../lib/words";
 import { isPriceless, priceWords } from "../../lib/worth";
-import { swipeOutcome } from "../../lib/swipe-intent";
 import type { Rect } from "../../lib/zoom";
 import { Money, Photo, Shade } from "../lux";
 import { CardLine } from "../list/card-line";
 import { savedGlyph } from "../worth";
 import { cardRanges, listHeight, type CardGeometry } from "./card-metrics";
-import { usePageSwipe } from "./pager";
 import { useMembershipTasks } from "../../lib/membership/ui";
 
-/** A deliberate swipe past this share of the width removes the card (lib/swipe-intent.ts). */
-const REMOVE_AT = 0.35;
 const NO_SELECT = Platform.OS === "web" ? ({ userSelect: "none" } as object) : null;
 /** The words over the photograph sit in this much of the card's foot. */
 const FOOT = 150;
@@ -91,56 +86,8 @@ function Card({ w, index, g, scrollY, listTop, focus, width, fresh, onOpen, onQu
     return()=>{animation.stop();release();};
   }, [fresh, enter,begin]);
 
-  // Swipe either way to remove (owner, recording 03). The card follows the finger; let go past a third of the width
-  // after a deliberate drag and it leaves, otherwise it springs home. A quick flick turns the page instead, and right
-  // after the pages move the card leaves sideways drags to them (owner, 10-31: swiping between pages could throw a
-  // wish away). Only clearly sideways drags are taken, so scrolling still works.
+  // The card no longer moves sideways (owner, 2026-12-02: pages own the swipe); removing is press and hold, which asks.
   const x = useRef(new Animated.Value(0)).current;
-  const crossed = useRef(false);
-  const startedAt = useRef(0);
-  // A card still here a moment after it left was kept (removing asks first) or the removal failed: it comes back.
-  const comeBack = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(comeBack.current), []);
-  const pages = usePageSwipe();
-  const latest = useRef({ w, onRemove, pages });
-  latest.current = { w, onRemove, pages };
-  const pan = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_e, gs) => Math.abs(gs.dx) > 8 && Math.abs(gs.dx) > Math.abs(gs.dy) * 1.6 && (latest.current.pages?.still() ?? true),
-        onPanResponderGrant: () => {
-          crossed.current = false;
-          startedAt.current = Date.now();
-          noteDrag();
-        },
-        onPanResponderMove: (_e, gs) => {
-          noteDrag();
-          x.setValue(gs.dx);
-          const past = Math.abs(gs.dx) > width * REMOVE_AT;
-          if (past !== crossed.current) {
-            crossed.current = past;
-            haptic.select();
-          }
-        },
-        onPanResponderRelease: (_e, gs) => {
-          noteDrag();
-          const { pages: ring } = latest.current;
-          const outcome = swipeOutcome({ dx: gs.dx, vx: gs.vx, width, removeAt: REMOVE_AT, ms: Date.now() - startedAt.current, pages: !!ring });
-          if (outcome === "remove") {
-            Animated.timing(x, { toValue: Math.sign(gs.dx || gs.vx) * width * 1.1, duration: 200, easing: ease.out, useNativeDriver: native }).start(() => {
-              latest.current.onRemove(latest.current.w);
-              comeBack.current = setTimeout(() => Animated.spring(x, { toValue: 0, ...spring.snap, useNativeDriver: native }).start(), 700);
-            });
-            return;
-          }
-          Animated.spring(x, { toValue: 0, ...spring.snap, useNativeDriver: native }).start();
-          if (outcome === "page") ring?.turn(gs.dx > 0 ? 1 : -1);
-        },
-        onPanResponderTerminate: () => Animated.spring(x, { toValue: 0, ...spring.snap, useNativeDriver: native }).start(),
-        onPanResponderTerminationRequest: () => false,
-      }),
-    [width, x],
-  );
 
   const windowRef = useRef<View>(null);
   const measure = (then: (at?: Rect) => void) => {
@@ -165,7 +112,9 @@ function Card({ w, index, g, scrollY, listTop, focus, width, fresh, onOpen, onQu
         <Animated.Text style={[type.label, { color: p.danger, opacity: reveal(1) }]}>Remove</Animated.Text>
         <Animated.Text style={[type.label, { color: p.danger, opacity: reveal(-1) }]}>Remove</Animated.Text>
       </Animated.View>
-      <Animated.View {...pan.panHandlers} style={{ flex: 1, transform: [{ translateX: x }] }}>
+      {/* No sideways swipe on a card: the swipe belongs to the pages (owner, 2026-12-02: "Pages own the swipe"). Press and
+          hold opens the card's sheet, with Remove; screen readers keep the Remove action. */}
+      <Animated.View style={{ flex: 1, transform: [{ translateX: x }] }}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={label(w)}
