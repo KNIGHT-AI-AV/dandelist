@@ -96,6 +96,24 @@ function memoryHistory(owner: string): HistoryStore {
   };
 }
 const FAILURE_KINDS = new Set(["describe", "search", "pick", "facts", "pairs", "dream", "suggest", "interpret", "photo", "research"]);
+/**
+ * Known provider refusals as fixed codes, matched on the provider's body and never logged from it: a 400 that failed
+ * every chat turn for days was logged only as "provider_error 400" (2026-12-02, "The compiled grammar is too large").
+ */
+const PROVIDER_REASONS: [RegExp, string][] = [
+  [/compiled grammar is too large/i, "grammar_too_large"],
+  [/prompt is too long|too many tokens|context (window|length)/i, "too_long"],
+  [/could not process image|image.*(not supported|too large|invalid)/i, "image_refused"],
+  [/credit balance is too low|billing/i, "billing"],
+  [/rate.?limit/i, "rate_limited"],
+  [/overloaded/i, "overloaded"],
+  [/tool|schema/i, "tools_or_schema"],
+];
+const providerReason = (error: unknown): string | undefined => {
+  if (!(error instanceof MetaApiError)) return undefined;
+  const body = typeof error.body === "string" ? error.body : "";
+  return PROVIDER_REASONS.find(([re]) => re.test(body))?.[1];
+};
 /** Fixed metadata only: never serialize an error, request, identity or caller-supplied kind. */
 function reportFailure(kind: string, error: unknown, attempted: boolean, cancelled: boolean): void {
   const category = error instanceof ClaudeImageError ? "image_rejected" : cancelled ? "cancelled" : error instanceof MetaApiError ? "provider_error" : "other";
@@ -104,6 +122,7 @@ function reportFailure(kind: string, error: unknown, attempted: boolean, cancell
     console.warn("inference attempt failed", JSON.stringify({
       kind: FAILURE_KINDS.has(kind) ? kind : "other", phase: attempted ? "http-attempted" : "preflight", category,
       ...(status === undefined ? {} : { httpStatus: status }),
+      ...(category === "provider_error" && providerReason(error) ? { reason: providerReason(error) } : {}),
     }));
   } catch { /* Diagnostic failure must never change settlement or the original error. */ }
 }

@@ -44,7 +44,7 @@ beforeEach(async () => {
   nativeFetch = vi.fn(async (input, init) => {
     requests.push({ url: input instanceof Request ? input.url : String(input), body: JSON.parse(String(init?.body)) });
     await providerGate;
-    if (responseStatus !== 200) return Response.json({ error: { type: "overloaded_error", message: "PRIVATE PROVIDER DETAIL" } }, { status: responseStatus });
+    if (responseStatus !== 200) return Response.json({ error: { type: responseStatus === 400 ? "invalid_request_error" : "overloaded_error", message: responseStatus === 400 ? "PRIVATE prefix. The compiled grammar is too large, which would cause performance issues." : "PRIVATE PROVIDER DETAIL" } }, { status: responseStatus });
     return Response.json({ id: "msg_synthetic", type: "message", role: "assistant", model: HAIKU_MODEL,
       content: [{ type: "text", text: responseText }], stop_reason: "end_turn", stop_sequence: null,
       usage: { input_tokens: nativeUsage.input, output_tokens: nativeUsage.output, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } });
@@ -275,13 +275,22 @@ describe("selected Haiku application boundary", () => {
       expect((await db.query("select state from spend_reservations")).rows).toEqual([{ state: "released" }]);
     } finally { warn.mockRestore(); }
   });
+  it("names a known provider refusal by a fixed reason code, still without any of the provider's words", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    responseStatus = 400;
+    try {
+      await expect(inferenceFor({ db, now: () => clock, inference: setup }, userId, "dream").responses({ input: "PRIVATE_WISH" })).rejects.toThrow();
+      expect(warn.mock.calls).toEqual([["inference attempt failed", JSON.stringify({ kind: "dream", phase: "http-attempted", category: "provider_error", httpStatus: 400, reason: "grammar_too_large" })]]);
+      expect(JSON.stringify(warn.mock.calls)).not.toMatch(/PRIVATE|compiled|performance/);
+    } finally { warn.mockRestore(); }
+  });
   it("logs only sanitized attempted/status metadata and never a caller kind or provider error body", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const privateKind = "PRIVATE_KIND_owner@example.invalid";
     responseStatus = 503; setup.apiKey = "PRIVATE_DIAGNOSTIC_KEY";
     try {
       await expect(inferenceFor({ db, now: () => clock, inference: setup }, userId, privateKind).responses({ input: "PRIVATE_WISH https://private.example.com/note", instructions: "PRIVATE_NOTE" })).rejects.toThrow();
-      expect(warn.mock.calls).toEqual([["inference attempt failed", JSON.stringify({ kind: "other", phase: "http-attempted", category: "provider_error", httpStatus: 503 })]]);
+      expect(warn.mock.calls).toEqual([["inference attempt failed", JSON.stringify({ kind: "other", phase: "http-attempted", category: "provider_error", httpStatus: 503, reason: "overloaded" })]]);
       const logged = JSON.stringify(warn.mock.calls);
       for (const privateValue of ["PRIVATE", privateKind, "private.example.com", setup.apiKey, userId, token, "headers", "stack", "message"]) expect(logged).not.toContain(privateValue);
       expect(requests).toHaveLength(1);

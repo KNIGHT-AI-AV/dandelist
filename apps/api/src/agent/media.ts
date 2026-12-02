@@ -220,24 +220,32 @@ export async function probeImage(raw: string, fetcher: Fetcher): Promise<ProbedI
   }
 }
 
-/** The most a photo may weigh when its bytes go to a vision check. */
-const CHECK_BYTES = 6 * 1024 * 1024;
+/**
+ * The most a photo may weigh when its bytes go to a vision check: Claude's own limit (5 MB once base64-encoded, about
+ * 3.7 MB raw, packages/meta claude.ts). It was 6 MB, so a 4 MB original was read here and then refused before the call
+ * (owner's Sky-Dweller, 2026-12-02: "No better photo turned up", every candidate "image_rejected").
+ */
+export const CLAUDE_IMAGE_BYTES = 3.6 * 1024 * 1024;
+const CHECK_BYTES = CLAUDE_IMAGE_BYTES;
+/** Only what Claude reads. Never image/* or AVIF: stores that negotiate (Shopify, Cloudflare) answer AVIF to those. */
+const CHECK_ACCEPT = "image/jpeg,image/png;q=0.9,image/webp;q=0.8";
+const CLAUDE_READS = /^image\/(jpeg|png|webp|gif)$/;
 /** Wide enough to judge a dial or a trim by, a fraction of a 4K original's bytes. */
 const CHECK_WIDTH = 1280;
 
 /**
  * A photo as data for a vision check. Our server reads it (public hosts only) and the model is sent the bytes,
  * because the model's own fetcher is turned away where ours isn't (measured 2026-10-29: Wikimedia answered it "not
- * fetchable", Cartier 403). A Wikimedia photo comes as its 1280 px rendering when there is one. Null when nothing
- * comes back as an image under 6 MB.
+ * fetchable", Cartier 403). A Wikimedia photo comes as its 1280 px rendering, a Flickr one at 1024 px and a Shopify
+ * one as a 1280 px JPEG. Null when nothing comes back as a picture Claude reads under its size limit.
  */
 export async function photoData(raw: string, fetcher: Fetcher): Promise<string | null> {
-  const tries = [...new Set([wikimediaRendering(raw, CHECK_WIDTH), raw].filter((u): u is string => !!u))];
+  const tries = [...new Set([wikimediaRendering(raw, CHECK_WIDTH), flickrRendering(raw), shopifyRendering(raw, CHECK_WIDTH), raw].filter((u): u is string => !!u))];
   for (const url of tries) {
     try {
-      const { res } = await safeGet(url, fetcher, { Accept: "image/jpeg,image/png;q=0.9,image/webp;q=0.8,image/*;q=0.5", ...wikimediaAgent(url) }, PROBE_TIMEOUT_MS);
-      const type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-      if (!res.ok || !/^image\/(jpeg|png|webp|gif|avif)$/.test(type)) {
+      const { res } = await safeGet(url, fetcher, { Accept: CHECK_ACCEPT, ...wikimediaAgent(url) }, PROBE_TIMEOUT_MS);
+      const type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase().replace("image/jpg", "image/jpeg");
+      if (!res.ok || !CLAUDE_READS.test(type)) {
         await res.body?.cancel().catch(() => undefined);
         continue;
       }
@@ -248,6 +256,33 @@ export async function photoData(raw: string, fetcher: Fetcher): Promise<string |
     }
   }
   return null;
+}
+
+/** A Flickr photo at its 1024 px size (`_b`) instead of the original or another size; null elsewhere. */
+export function flickrRendering(raw: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (!/(^|\.)staticflickr\.com$/.test(u.hostname)) return null;
+  const m = /^(.*\/\d+_[0-9a-f]+)(?:_[a-z0-9]+)?\.(jpe?g|png)$/i.exec(u.pathname);
+  return m ? `${u.origin}${m[1]}_b.jpg` : null;
+}
+
+/** A Shopify store's photo as a progressive JPEG `width` px wide (its CDN resizes and converts on request); null elsewhere. */
+export function shopifyRendering(raw: string, width: number): string | null {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (!(u.hostname === "cdn.shopify.com" || u.pathname.startsWith("/cdn/shop/"))) return null;
+  u.searchParams.set("width", String(width));
+  u.searchParams.set("format", "pjpg");
+  return u.href;
 }
 
 /** Wikimedia's own rendering of a photo `width` px wide, from its original or another rendering; null elsewhere. */

@@ -293,10 +293,22 @@ function inputMessages(input: unknown): { messages: BetaMessageParam[]; extra: s
   return { messages, extra };
 }
 
+/**
+ * Claude compiles strict tools into one grammar and refuses a request whose grammar is too large (a 400, "The compiled
+ * grammar is too large"): the concierge's 12 strict tools, about 6,500 characters of schema, failed every chat turn
+ * (2026-12-02). Past these bounds every tool goes as an ordinary tool; the routes check the answers anyway.
+ */
+export const STRICT_TOOLS_MAX = 4;
+export const STRICT_SCHEMA_CHARS_MAX = 3000;
+
 /** Meta's tools as Claude's: function tools as they are, the built-in web search as Claude's. Others aren't offered. */
 function claudeTools(tools: unknown, maxUses: number | undefined, basicSearch = false): BetaToolUnion[] {
   const out: BetaToolUnion[] = [];
-  for (const t of Array.isArray(tools) ? (tools as Json[]) : []) {
+  const list = Array.isArray(tools) ? (tools as Json[]) : [];
+  const strictOnes = list.filter((t) => t.type === "function" && t.strict);
+  const strictChars = strictOnes.reduce((n, t) => n + JSON.stringify(claudeSchema(t.parameters ?? {})).length, 0);
+  const keepStrict = strictOnes.length <= STRICT_TOOLS_MAX && strictChars <= STRICT_SCHEMA_CHARS_MAX;
+  for (const t of list) {
     if (t.type === "web_search" || t.type === "web_search_preview") {
       out.push({ type: basicSearch ? "web_search_20250305" : "web_search_20260209", name: "web_search", ...(maxUses ? { max_uses: maxUses } : {}) });
     } else if (t.type === "function" && typeof t.name === "string") {
@@ -304,8 +316,8 @@ function claudeTools(tools: unknown, maxUses: number | undefined, basicSearch = 
       out.push({
         name: t.name,
         ...(typeof t.description === "string" ? { description: t.description } : {}),
-        input_schema: (t.strict ? claudeSchema(parameters) : parameters) as { type: "object" },
-        ...(t.strict ? { strict: true } : {}),
+        input_schema: (t.strict && keepStrict ? claudeSchema(parameters) : parameters) as { type: "object" },
+        ...(t.strict && keepStrict ? { strict: true } : {}),
       });
     }
   }

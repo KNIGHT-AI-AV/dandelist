@@ -113,6 +113,25 @@ describe("the request Claude gets", () => {
     expect(claude.sent[0]!.body.cache_control).toEqual({ type: "ephemeral" });
   });
 
+  it("sends a large set of strict tools as ordinary tools, since Claude refuses a grammar that big (the chat's 12)", async () => {
+    const claude = fakeClaude(message([{ type: "text", text: "ok" }]));
+    const many = Array.from({ length: 12 }, (_, i) => ({ ...GET_PAGE, name: `tool_${i}` }));
+    await client(claude.fetch).responses({ input: "plan it", tools: many });
+    const tools = claude.sent[0]!.body.tools as Json[];
+    expect(tools).toHaveLength(12);
+    for (const t of tools) {
+      expect(t).not.toHaveProperty("strict");
+      // Not strict, so the schema goes as written: Claude reads its bounds as guidance.
+      expect(t.input_schema).toEqual(GET_PAGE.parameters);
+    }
+  });
+
+  it("keeps a few small strict tools strict", async () => {
+    const claude = fakeClaude(message([{ type: "text", text: "ok" }]));
+    await client(claude.fetch).responses({ input: "find it", tools: [GET_PAGE, { ...GET_PAGE, name: "get_page_2" }, { ...GET_PAGE, name: "get_page_3" }] });
+    for (const t of claude.sent[0]!.body.tools as Json[]) expect(t.strict).toBe(true);
+  });
+
   it("asks for JSON through output_config.format", async () => {
     const claude = fakeClaude(message([{ type: "text", text: '{"facts":["a","b","c"]}' }]));
     const schema = { type: "object", additionalProperties: false, required: ["facts"], properties: { facts: { type: "array", minItems: 3, maxItems: 3, items: { type: "string" } } } };
