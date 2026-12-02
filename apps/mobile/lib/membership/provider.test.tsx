@@ -77,15 +77,15 @@ it.each(["hunt","reveal","typing","concierge","purchase","restore","welcome"] as
 it("409 duplicate refreshes state without a sheet or an error message",async()=>{await mount();h.api.mockClear();await act(async()=>expect(await ui.handle({status:409,code:"duplicate"},pending())).toBe(true));expect(ui.message).toBeNull();expect(sheets()).toHaveLength(0);expect(h.api.mock.calls.some(([p])=>p==="/me/membership")).toBe(true);});
 it("S4 resumes once after a verified trial and an acknowledged welcome, without another research tap",async()=>{
   vi.useFakeTimers();await mount();const action=pending();await act(async()=>expect(await ui.open("S4",action)).toBe(true));
-  await act(async()=>ui.purchase("yearly",true));expect(ui.value?.tier).toBe("trial");expect(sheets()[0]!.props.display.surface).toBe("S17");expect(action.resume).not.toHaveBeenCalled();
+  await act(async()=>ui.purchase("monthly",true));expect(ui.value?.tier).toBe("trial");expect(sheets()[0]!.props.display.surface).toBe("S17");expect(action.resume).not.toHaveBeenCalled();
   expect(h.api.mock.calls.some(([p,i])=>p.endsWith("events")&&JSON.parse(String(i.body)).action==="converted")).toBe(true);
   await act(async()=>{await vi.advanceTimersByTimeAsync(2400);});expect(action.resume).toHaveBeenCalledTimes(1);await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});expect(action.resume).toHaveBeenCalledTimes(1);
   expect(h.api.mock.calls.some(([p,i])=>p.endsWith("events")&&JSON.parse(String(i.body)).surface==="S17"&&JSON.parse(String(i.body)).action==="converted")).toBe(true);
 });
-it("S17 dismissal records dismissed and resumes a pending action once",async()=>{vi.useFakeTimers();await mount();const action=pending();await act(async()=>{await ui.open("S4",action);await ui.purchase("yearly",true);});await act(async()=>ui.dismiss());expect(action.resume).toHaveBeenCalledTimes(1);expect(h.api.mock.calls.some(([p,i])=>p.endsWith("events")&&JSON.parse(String(i.body)).surface==="S17"&&JSON.parse(String(i.body)).action==="dismissed")).toBe(true);await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});expect(action.resume).toHaveBeenCalledTimes(1);});
+it("S17 dismissal records dismissed and resumes a pending action once",async()=>{vi.useFakeTimers();await mount();const action=pending();await act(async()=>{await ui.open("S4",action);await ui.purchase("monthly",true);});await act(async()=>ui.dismiss());expect(action.resume).toHaveBeenCalledTimes(1);expect(h.api.mock.calls.some(([p,i])=>p.endsWith("events")&&JSON.parse(String(i.body)).surface==="S17"&&JSON.parse(String(i.body)).action==="dismissed")).toBe(true);await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});expect(action.resume).toHaveBeenCalledTimes(1);});
 it("S4 second attempt becomes compact inline facts",async()=>{await mount();const action=pending();await act(async()=>{await ui.open("S4",action);});await act(async()=>ui.dismiss());await act(async()=>{await ui.open("S4",action);});expect(ui.inline?.title).toBe(action.title);expect(sheets()).toHaveLength(0);});
-it("S4 transport limit preserves the authoritative reset and a pool pause stays information only",async()=>{await mount();const action=pending(),resetAt="2026-12-02T00:00:00Z";await act(async()=>{expect(await ui.handle({status:429,code:"allowance_pool",resetAt},action)).toBe(true);});expect(sheets()[0]!.props.display.pending).toMatchObject({title:action.title,resetAt,information:true});await act(async()=>ui.purchase("yearly",true));expect(h.api.mock.calls.some(([p])=>p.includes("billing"))).toBe(false);});
-it.each(["ios","android"])("native %s never invokes trial, checkout or portal",async platform=>{h.platform=platform;await mount();await act(async()=>{await ui.open();});await act(async()=>{await ui.purchase("yearly",true);await ui.purchase("monthly");await ui.portal();});expect(h.api.mock.calls.some(([p])=>p.includes("billing"))).toBe(false);expect(h.link).not.toHaveBeenCalled();});
+it("S4 transport limit preserves the authoritative reset and a pool pause stays information only",async()=>{await mount();const action=pending(),resetAt="2026-12-02T00:00:00Z";await act(async()=>{expect(await ui.handle({status:429,code:"allowance_pool",resetAt},action)).toBe(true);});expect(sheets()[0]!.props.display.pending).toMatchObject({title:action.title,resetAt,information:true});await act(async()=>ui.purchase("monthly",true));expect(h.api.mock.calls.some(([p])=>p.includes("billing"))).toBe(false);});
+it.each(["ios","android"])("native %s never invokes trial, checkout or portal",async platform=>{h.platform=platform;await mount();await act(async()=>{await ui.open();});await act(async()=>{await ui.purchase("monthly",true);await ui.purchase("monthly");await ui.portal();});expect(h.api.mock.calls.some(([p])=>p.includes("billing"))).toBe(false);expect(h.link).not.toHaveBeenCalled();});
 it("native member cannot open web management even when billed by Stripe",async()=>{h.platform="ios";h.value={...base(),tier:"member",state:"active",surfaces:[],billing:{...base().billing!,platform:"web",plan:"monthly"}};await mount();await act(async()=>ui.portal());expect(h.link).not.toHaveBeenCalled();expect(h.api.mock.calls.some(([p])=>p.includes("billing"))).toBe(false);});
 
 const retailUser="11111111-2222-4333-8444-555555555555";
@@ -97,11 +97,11 @@ function retailFixture(platform:"ios"|"android"="ios",verifier=true,reply?:()=>P
   sdk.initConnection.mockResolvedValue(true);sdk.requestPurchase.mockResolvedValue(null);sdk.endConnection.mockResolvedValue(undefined);
   sdk.isEligibleForIntroOfferIOS.mockResolvedValue(true);sdk.getAvailablePurchases.mockResolvedValue([]);
   sdk.finishTransaction.mockResolvedValue(undefined);sdk.syncIOS.mockResolvedValue(undefined);
-  const playPhase={billingPeriod:"P1Y",formattedPrice:"49,99 €",priceAmountMicros:"49990000",recurrenceMode:1};
-  sdk.fetchProducts.mockResolvedValue(platform==="ios"?[{platform,type:"subs",id:STORE_PRODUCTS.annual,title:"Yearly",typeIOS:"auto-renewable-subscription",subscriptionGroupIdIOS:"real-shaped-group",subscriptionPeriodNumberIOS:"1",subscriptionPeriodUnitIOS:"year",displayPrice:"49,99 €",subscriptionOffers:[{type:"introductory",paymentMode:"free-trial",period:{unit:"week",value:2}}]}]:[
-    {platform,type:"subs",id:STORE_PRODUCTS.annual,title:"Yearly",displayPrice:"0,00 €",subscriptionOffers:[
-      {displayPrice:"0,00 €",offerTokenAndroid:"test-intro",basePlanIdAndroid:"annual",pricingPhasesAndroid:{pricingPhaseList:[{...playPhase,formattedPrice:"0,00 €",recurrenceMode:2},playPhase]}},
-      {displayPrice:"Other product-level price",offerTokenAndroid:"test-base",basePlanIdAndroid:"annual",pricingPhasesAndroid:{pricingPhaseList:[playPhase]}},
+  const playPhase={billingPeriod:"P1M",formattedPrice:"8,99 €",priceAmountMicros:"8990000",recurrenceMode:1};
+  sdk.fetchProducts.mockResolvedValue(platform==="ios"?[{platform,type:"subs",id:STORE_PRODUCTS.monthly,title:"Monthly",typeIOS:"auto-renewable-subscription",subscriptionGroupIdIOS:"real-shaped-group",subscriptionPeriodNumberIOS:"1",subscriptionPeriodUnitIOS:"month",displayPrice:"8,99 €",subscriptionOffers:[{type:"introductory",paymentMode:"free-trial",period:{unit:"week",value:2}}]}]:[
+    {platform,type:"subs",id:STORE_PRODUCTS.monthly,title:"Monthly",displayPrice:"0,00 €",subscriptionOffers:[
+      {displayPrice:"0,00 €",offerTokenAndroid:"test-intro",basePlanIdAndroid:"monthly",pricingPhasesAndroid:{pricingPhaseList:[{...playPhase,formattedPrice:"0,00 €",recurrenceMode:2},playPhase]}},
+      {displayPrice:"Other product-level price",offerTokenAndroid:"test-base",basePlanIdAndroid:"monthly",pricingPhasesAndroid:{pricingPhaseList:[playPhase]}},
     ]},
   ]);
   const original=h.api.getMockImplementation()!;
@@ -127,10 +127,10 @@ const openRetail=async()=>{
 
 it("native Settings opens account-bound Apple purchase using the displayed local terms, waits through pending, and refreshes access after verification",async()=>{
   retailFixture();const store=await openRetail();const plan=store.plans[0]!;
-  expect(plan).toEqual({plan:"yearly",price:"49,99 €",appleTrial:true});expect(sdk.isEligibleForIntroOfferIOS).toHaveBeenCalledWith("real-shaped-group");
+  expect(plan).toEqual({plan:"monthly",price:"8,99 €",appleTrial:true});expect(sdk.isEligibleForIntroOfferIOS).toHaveBeenCalledWith("real-shaped-group");
   await act(async()=>{await Promise.all([store.purchase(plan),store.purchase(plan)]);});
   expect(sdk.requestPurchase).toHaveBeenCalledTimes(1);
-  expect(sdk.requestPurchase).toHaveBeenCalledWith({type:"subs",request:{apple:{sku:STORE_PRODUCTS.annual,appAccountToken:retailUser,andDangerouslyFinishTransactionAutomatically:false}}});
+  expect(sdk.requestPurchase).toHaveBeenCalledWith({type:"subs",request:{apple:{sku:STORE_PRODUCTS.monthly,appAccountToken:retailUser,andDangerouslyFinishTransactionAutomatically:false}}});
   expect(ui.value?.tier).toBe("free");
   await act(async()=>sdk.purchase?.(receipt({purchaseState:"pending",purchaseToken:null})));
   expect(ui.nativeStore?.status).toBe("pending");expect(sdk.finishTransaction).not.toHaveBeenCalled();
@@ -190,10 +190,10 @@ it.each(["off","consent"])("retail-enabled builds preserve the %s gate before an
 
 it("Play uses the localized recurring base price and token, and a user cancellation never verifies or grants",async()=>{
   retailFixture("android");const store=await openRetail();const plan=store.plans[0]!;
-  expect(plan).toEqual({plan:"yearly",price:"49,99 €",offerToken:"test-base",appleTrial:false});
+  expect(plan).toEqual({plan:"monthly",price:"8,99 €",offerToken:"test-base",appleTrial:false});
   sdk.requestPurchase.mockRejectedValueOnce({code:"user-cancelled"});
   await act(async()=>store.purchase(plan));
-  expect(sdk.requestPurchase).toHaveBeenCalledWith({type:"subs",request:{google:{skus:[STORE_PRODUCTS.annual],obfuscatedAccountId:"a".repeat(64),subscriptionOffers:[{sku:STORE_PRODUCTS.annual,offerToken:"test-base"}]}}});
+  expect(sdk.requestPurchase).toHaveBeenCalledWith({type:"subs",request:{google:{skus:[STORE_PRODUCTS.monthly],obfuscatedAccountId:"a".repeat(64),subscriptionOffers:[{sku:STORE_PRODUCTS.monthly,offerToken:"test-base"}]}}});
   expect(ui.nativeStore?.status).toBe("cancelled");expect(ui.value?.tier).toBe("free");expect(sdk.finishTransaction).not.toHaveBeenCalled();
 });
 
@@ -237,9 +237,9 @@ it("a changed sign-in during authenticated restore never finishes or publishes t
   expect(sdk.finishTransaction).not.toHaveBeenCalled();expect(ui.value?.tier).toBe("free");
 });
 it("S17 waits through a task and acknowledges a verified purchase when the app becomes calm",async()=>{vi.useFakeTimers();h.value={...base(),tier:"member",state:"active",surfaces:["S17"]};await mount();const release=ui.begin("typing");await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});expect(sheets()).toHaveLength(0);release();await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});expect(sheets()[0]!.props.display.surface).toBe("S17");});
-it.each(["already_member","ai_unavailable"])("%s turns an open sales surface into information only",async code=>{await mount();await act(async()=>{await ui.open();});h.billing=code;await act(async()=>ui.purchase("yearly"));expect(sheets()[0]!.props.display.information).toBe(true);if(code==="already_member")expect(sheets()[0]!.props.display.billedBy).toBe("Apple");else expect(ui.message).toContain("compare prices you enter");const n=h.api.mock.calls.length;await act(async()=>ui.purchase("monthly"));expect(h.api.mock.calls).toHaveLength(n);});
+it.each(["already_member","ai_unavailable"])("%s turns an open sales surface into information only",async code=>{await mount();await act(async()=>{await ui.open();});h.billing=code;await act(async()=>ui.purchase("monthly"));expect(sheets()[0]!.props.display.information).toBe(true);if(code==="already_member")expect(sheets()[0]!.props.display.billedBy).toBe("Apple");else expect(ui.message).toContain("compare prices you enter");const n=h.api.mock.calls.length;await act(async()=>ui.purchase("monthly"));expect(h.api.mock.calls).toHaveLength(n);});
 
-const remaining:SurfaceId[]=["S1","S3","S5","S6","S7","S9","S10","S11","S12","S13","S15","S16"];
+const remaining:SurfaceId[]=["S1","S3","S5","S6","S7","S9","S10","S11","S12","S13","S16"];
 const fixture=(surface:SurfaceId):Membership=>{
   const m={...base(),surfaces:[surface]};
   if(surface==="S11")return {...m,tier:"trial",state:"trialing",billing:{...m.billing!,platform:"web",trialEndsAt:new Date(Date.now()+86400000).toISOString()}};
@@ -286,8 +286,8 @@ it("MG181 S10 dismissal hides today and a fresh server day can show tomorrow",as
 });
 it("MG181 a sheet revokes an acknowledged S5 so it cannot return after dismiss",async()=>{h.route="/membership";h.probe="S5";h.value={...fixture("S5"),surfaces:["S5","S8"]};h.consume=true;await mount();expect(probeVisible).toBe(true);await act(async()=>{await ui.open();});expect(probeVisible).toBe(false);await act(async()=>ui.dismiss());expect(probeVisible).toBe(false);});
 it.each(["retake","concierge","pick"] as const)("MG181 member mark opening focuses %s after acknowledgement",async kind=>{h.route="/membership";h.value={...base(),surfaces:["S6","S8"]};await mount();await act(async()=>expect(await ui.open("S6",undefined,kind)).toBe(true));expect(sheets()[0]!.props.display).toMatchObject({surface:"S6",focus:kind});expect(events()).toContainEqual({surface:"S6",action:"opened"});});
-it.each(["S11","S15"] as const)("MG181 deliberate %s works before the automatic window with an opened acknowledgement",async id=>{h.route="/membership";h.value={...fixture(id),surfaces:[]};await mount();await act(async()=>expect(await ui.open(id)).toBe(true));expect(sheets()[0]!.props.display.surface).toBe(id);expect(events()).toContainEqual({surface:id,action:"opened"});});
-it.each(["ios","android"] as const)("MG181 S15 %s billing cannot lead to a web plan change",async platform=>{h.route="/membership";h.value=fixture("S15");h.value.billing!.platform=platform;await mount();expect(ui.permits?.("S15",true)).toBe(false);await act(async()=>{expect(await ui.open("S15")).toBe(false);});expect(events()).toHaveLength(0);});
+it.each(["S11"] as const)("MG181 deliberate %s works before the automatic window with an opened acknowledgement",async id=>{h.route="/membership";h.value={...fixture(id),surfaces:[]};await mount();await act(async()=>expect(await ui.open(id)).toBe(true));expect(sheets()[0]!.props.display.surface).toBe(id);expect(events()).toContainEqual({surface:id,action:"opened"});});
+it.each(["web","ios","android"] as const)("MG181 S15 %s billing cannot lead to a web plan change",async platform=>{h.route="/membership";h.value=fixture("S15");h.value.billing!.platform=platform;await mount();expect(ui.permits?.("S15",true)).toBe(false);await act(async()=>{expect(await ui.open("S15")).toBe(false);});expect(events()).toHaveLength(0);});
 it("MG181 web typing in ordinary fields suppresses every new surface and releases after blur",async()=>{
   const listeners=new Map<string,()=>void>(),doc={activeElement:null as {matches(s:string):boolean}|null,addEventListener:(name:string,fn:()=>void)=>listeners.set(name,fn),removeEventListener:(name:string)=>listeners.delete(name)};
   vi.stubGlobal("document",doc);h.route="/membership";h.probe="S3";h.value={...fixture("S3"),surfaces:["S3","S8"]};h.consume=true;await mount();expect(probeVisible).toBe(true);
@@ -305,7 +305,7 @@ it.each([404,500,"error"])("R2-2 acknowledged display and membership content sur
   const previous=ui.value;let resolve!:(r:Response)=>void,reject!:(e:Error)=>void;
   h.api.mockImplementationOnce(()=>new Promise((a,b)=>{resolve=a;reject=b;}));let pending!:Promise<Membership|null>;
   await act(async()=>{pending=ui.refresh();});expect(ui.value).toBe(previous);expect(probeVisible).toBe(true);expect(ui.revalidating).toBe(true);
-  await act(async()=>{expect(await ui.claim?.("S8")).toBe(false);await ui.purchase("yearly");await ui.portal();});
+  await act(async()=>{expect(await ui.claim?.("S8")).toBe(false);await ui.purchase("monthly");await ui.portal();});
   expect(ui.value).toBe(previous);expect(h.api.mock.calls.some(([p])=>p.includes("billing"))).toBe(false);
   await act(async()=>{if(result==="error")reject(Error("synthetic"));else resolve(new Response(null,{status:result as number}));await pending;});
   expect(ui.value).toBeNull();expect(probeVisible).toBe(false);

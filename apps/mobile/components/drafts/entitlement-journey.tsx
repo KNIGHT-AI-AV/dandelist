@@ -62,7 +62,10 @@ export function EntitlementJourney({enabled=DRAFT_FEATURES.ENTITLEMENTS_ENABLED,
     </>:null}
     {stage==="paywall"?<>
       <DraftParagraph>{snapshot?.canStartPremium?c.offerBody:c.expiredBody}</DraftParagraph>
-      <View testID="pending-prices" style={{gap:space[16]}}>{[c.monthly,c.annual].map(label=><View key={label} style={{flexDirection:"row",justifyContent:"space-between",gap:space[12],padding:space[16],borderWidth:1,borderColor:p.hair,borderRadius:radius.control}}><DraftParagraph>{label}</DraftParagraph><Text style={[type.label,{color:p.accentText}]}>{c.pending}</Text></View>)}</View>
+      <View testID="pending-prices" style={{flexDirection:"row",justifyContent:"space-between",gap:space[12],padding:space[16],borderWidth:1,borderColor:p.hair,borderRadius:radius.control}}>
+        <DraftParagraph>{c.monthly}</DraftParagraph>
+        <Text style={[type.label,{color:p.accentText}]}>{c.pending}</Text>
+      </View>
       <DraftParagraph>{c.pricesPending}</DraftParagraph>
       {snapshot?.canStartPremium?<DraftButton label={c.continueTrial} onPress={()=>setOffer(false)}/>:null}
     </>:null}

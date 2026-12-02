@@ -122,12 +122,13 @@ export function readEnv(source: Record<string, string | undefined> = process.env
     throw new Error("Google recovery requires membership, the internal billing scheduler and Dandelist's Play verifier");
   }
   if (env.ENTITLEMENTS_ENABLED) {
-    const stripe = [env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET, env.STRIPE_MONTHLY_PRICE_ID, env.STRIPE_YEARLY_PRICE_ID, env.STRIPE_PORTAL_CONFIGURATION_ID, env.BILLING_WEB_ORIGIN];
-    if (env.BILLING_NATIVE_ONLY && (stripe.some(Boolean) || env.STRIPE_MANAGED_PAYMENTS)) throw new Error("Native-only billing cannot include Stripe settings");
-    if (((production && !env.BILLING_NATIVE_ONLY) || stripe.some(Boolean)) && !stripe.every(Boolean)) throw new Error("Stripe settings required with membership enabled");
+    const stripe = [env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET, env.STRIPE_MONTHLY_PRICE_ID, env.STRIPE_PORTAL_CONFIGURATION_ID, env.BILLING_WEB_ORIGIN];
+    const stripeConfigured = stripe.some(Boolean) || !!env.STRIPE_YEARLY_PRICE_ID;
+    if (env.BILLING_NATIVE_ONLY && (stripeConfigured || env.STRIPE_MANAGED_PAYMENTS)) throw new Error("Native-only billing cannot include Stripe settings");
+    if (((production && !env.BILLING_NATIVE_ONLY) || stripeConfigured) && !stripe.every(Boolean)) throw new Error("Stripe settings required with membership enabled");
     if (stripe.every(Boolean)) {
       if (!/^rk_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_SECRET_KEY!) || !/^whsec_[a-zA-Z0-9]+$/.test(env.STRIPE_WEBHOOK_SECRET!) ||
-        !/^price_[a-zA-Z0-9]+$/.test(env.STRIPE_MONTHLY_PRICE_ID!) || !/^price_[a-zA-Z0-9]+$/.test(env.STRIPE_YEARLY_PRICE_ID!) ||
+        !/^price_[a-zA-Z0-9]+$/.test(env.STRIPE_MONTHLY_PRICE_ID!) || (env.STRIPE_YEARLY_PRICE_ID && !/^price_[a-zA-Z0-9]+$/.test(env.STRIPE_YEARLY_PRICE_ID)) ||
         !/^bpc_[a-zA-Z0-9]+$/.test(env.STRIPE_PORTAL_CONFIGURATION_ID!) || env.STRIPE_MONTHLY_PRICE_ID === env.STRIPE_YEARLY_PRICE_ID) throw new Error("Invalid Stripe billing configuration");
       const origin = new URL(env.BILLING_WEB_ORIGIN!);
       if (origin.origin !== env.BILLING_WEB_ORIGIN || origin.username || origin.password || (origin.protocol !== "https:" && (production || origin.protocol !== "http:" || origin.hostname !== "localhost"))) throw new Error("Invalid billing web origin");

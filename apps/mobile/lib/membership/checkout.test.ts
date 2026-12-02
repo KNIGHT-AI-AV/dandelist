@@ -6,9 +6,10 @@ afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
 it("billing navigation stays in the same tab so the pending intent survives",()=>{const assign=vi.fn(),open=vi.fn();vi.stubGlobal("window",{location:{assign},open});redirectBilling("https://checkout.stripe.com/c/test");expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/test");expect(open).not.toHaveBeenCalled();});
 it("fresh keys belong to actions, including a retry; checkout and trial use the server contracts",async()=>{
   const api=vi.fn(async()=>Response.json({url:"https://checkout.stripe.com/c/test"}));const service=webBilling(api);
-  await service.checkout("yearly");await service.checkout("monthly");
+  expect(await service.checkout("yearly")).toEqual({kind:"unavailable"});
+  await service.checkout("monthly");await service.checkout("monthly");
   const calls=api.mock.calls as unknown as [string,RequestInit][];
-  expect(calls.map(([p,i])=>[p,JSON.parse(String(i.body))])).toEqual([["/me/billing/checkout",{plan:"yearly"}],["/me/billing/checkout",{plan:"monthly"}]]);
+  expect(calls.map(([p,i])=>[p,JSON.parse(String(i.body))])).toEqual([["/me/billing/checkout",{plan:"monthly"}],["/me/billing/checkout",{plan:"monthly"}]]);
   expect(new Set(calls.map(([,i])=>(i.headers as Record<string,string>)["Idempotency-Key"])).size).toBe(2);
   api.mockResolvedValueOnce(Response.json({access:{}}));expect(await service.trial()).toEqual({kind:"trial"});
   expect(JSON.parse(String((api.mock.calls as unknown as [string,RequestInit][]).at(-1)![1].body))).toEqual({platform:"web"});
@@ -17,7 +18,7 @@ it("fresh keys belong to actions, including a retry; checkout and trial use the 
 it.each([[409,"already_member"],[409,"billing_busy"],[503,"ai_unavailable"],[409,"duplicate"]] as const)("billing %s %s is a structured state, never an error toast",async(status,code)=>{
   const result=await webBilling(async()=>Response.json({code,platform:"ios"},{status})).checkout("monthly");expect(result.kind).toBe(code==="duplicate"?"billing_busy":code);
 });
-it.each(["http://checkout.stripe.com/a","https://evil.invalid/a","https://checkout.stripe.com.evil.invalid/a","https://user@checkout.stripe.com/a"])("billing refuses an untrusted redirect %s",async url=>{expect(await webBilling(async()=>Response.json({url})).checkout("yearly")).toEqual({kind:"unavailable"});});
+it.each(["http://checkout.stripe.com/a","https://evil.invalid/a","https://checkout.stripe.com.evil.invalid/a","https://user@checkout.stripe.com/a"])("billing refuses an untrusted redirect %s",async url=>{expect(await webBilling(async()=>Response.json({url})).checkout("monthly")).toEqual({kind:"unavailable"});});
 it("portal uses an empty body and the verified server portal host",async()=>{const api=vi.fn(async()=>Response.json({url:"https://billing.stripe.com/p/session/test"}));expect((await webBilling(api).portal()).kind).toBe("redirect");expect(api).toHaveBeenCalledWith("/me/billing/portal",expect.objectContaining({method:"POST",body:"{}"}));});
 it("return waits for a fresh member response, not free, trial, an error or a redirect",async()=>{
   vi.useFakeTimers();const refresh=vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({tier:"free"}).mockResolvedValueOnce({tier:"trial"}).mockResolvedValueOnce({tier:"member"}),states:string[]=[];

@@ -21,7 +21,12 @@ export function webBilling(api:Api){
       return {kind:"redirect",url:url.href};
     }catch{return {kind:"unavailable"};}finally{clearTimeout(timer);}
   };
-  return {checkout:(plan:Plan)=>request("checkout",{plan}),trial:()=>request("trial",{platform:"web"}),portal:()=>request("portal",{})};
+  return {
+    checkout: (plan: Plan): Promise<BillingResult> =>
+      plan === "monthly" ? request("checkout", { plan }) : Promise.resolve({ kind: "unavailable" }),
+    trial: () => request("trial", { platform: "web" }),
+    portal: () => request("portal", {}),
+  };
 }
 /** The redirect parameters are deliberately not inputs. Only a fresh server response can confirm membership. */
 export async function pollMembership(refresh:()=>Promise<import("./state").Membership|null>,signal:AbortSignal,onState:(state:"waiting"|"confirmed"|"timeout")=>void,now=Date.now){

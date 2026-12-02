@@ -22,16 +22,14 @@ const needsRecovery = ({ status, value }: MembershipSnapshot, platform: StorePla
 export interface RetailPlan { plan: Plan; price: string; appleTrial: boolean; offerToken?: string }
 async function catalogue(controller: StoreController, platform: StorePlatform, allowTrial: boolean, refresh: boolean): Promise<RetailPlan[]> {
   const products = await controller.list(refresh);
-  return (await Promise.all((["yearly", "monthly"] as const).map(async (plan): Promise<RetailPlan | null> => {
-    const product = products.find(p => p.id === productIds[plan]);
-    if (!product) return null;
-    if (platform === "ios") return product.retailPrice ? {
-      plan, price: product.retailPrice, appleTrial: allowTrial && await controller.eligibleForTrial(product.id),
-    } : null;
-    const offers = product.offers.filter(offer => offer.retailPrice);
-    const offer = offers.length === 1 ? offers[0] : undefined;
-    return offer?.retailPrice ? { plan, price: offer.retailPrice, appleTrial: false, offerToken: offer.token } : null;
-  }))).filter((plan): plan is RetailPlan => !!plan);
+  const product = products.find(p => p.id === STORE_PRODUCTS.monthly);
+  if (!product) return [];
+  if (platform === "ios") return product.retailPrice ? [{
+    plan: "monthly", price: product.retailPrice, appleTrial: allowTrial && await controller.eligibleForTrial(product.id),
+  }] : [];
+  const offers = product.offers.filter(offer => offer.retailPrice);
+  const offer = offers.length === 1 ? offers[0] : undefined;
+  return offer?.retailPrice ? [{ plan: "monthly", price: offer.retailPrice, appleTrial: false, offerToken: offer.token }] : [];
 }
 
 interface RetailOptions {
@@ -222,6 +220,7 @@ export function useNativeMembership(options: RetailOptions): NativeMembership | 
   return {
     platform, plans: view?.plans ?? [], busy: view?.busy ?? false, status: view?.status ?? "ready", load,
     purchase: plan => run(async s => {
+      if (plan.plan !== "monthly") return;
       if (["pending", "verifying", "retry", "complete"].includes(s.status)) return;
       const fresh = await refresh(s);
       if (!fresh || !canDispatch(s, plan.appleTrial)) return;

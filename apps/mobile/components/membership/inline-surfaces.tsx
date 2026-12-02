@@ -70,13 +70,6 @@ export function PickTeaser({day}:{day:string}){
   const s=useSurface("S10",{identity:day,active}),mark=useSurface("S6",{identity:`pick:${day}`,active});
   return ui.value?(s.visible?<PickTeaserView photo={photo} membership={ui.value} onOpen={()=>void ui.open("S10",undefined,"pick")} onDismiss={s.dismiss}/>:mark.visible?<MemberMarkView kind="pick" onPress={()=>void ui.open("S6",undefined,"pick")}/>:null):null;
 }
-export function YearlyCardView({onOpen}:{onOpen():void}){
-  if(Platform.OS!=="web")return null;
-  return <InlineCard id="surface-S15"><Eyebrow>{copy.yearlyTitle}</Eyebrow><MemberText accessibilityLabel={copy.yearPriceSpoken} style={type.title2}>{copy.yearPrice}</MemberText><MemberText muted style={type.footnote}>{copy.breakdown}</MemberText><QuietButton label={copy.switchYearly} onPress={onOpen}/></InlineCard>;
-}
-export function YearlyInvitation(){
-  const s=useSurface("S15",{active:useMembershipPage("list")});return s.visible?<YearlyCardView onOpen={()=>void s.ui.open("S15")}/>:null;
-}
 export function BillingBannerView({web,onManage}:{web:boolean;onManage?():void}){
   return <InlineCard id="surface-S16"><MemberText>{web&&Platform.OS==="web"?copy.billingProblemWeb:copy.billingProblemNative}</MemberText>{web&&onManage&&Platform.OS==="web"?<QuietButton label={copy.manage} onPress={onManage}/>:null}</InlineCard>;
 }

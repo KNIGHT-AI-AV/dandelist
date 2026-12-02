@@ -1314,15 +1314,15 @@
       "id": "DL0188",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.3.body.2",
-      "inputSha256": "21bfe0915f7be45d73c8e958f7ed59f43fa797b5154fb43cb82f1b5f094cebf3",
-      "cleanedSha256": "21bfe0915f7be45d73c8e958f7ed59f43fa797b5154fb43cb82f1b5f094cebf3"
+      "inputSha256": "c4a2e267ce358d3016f2f304089934d9eeb6e9f7b7284bd49968a88193df8d0d",
+      "cleanedSha256": "c4a2e267ce358d3016f2f304089934d9eeb6e9f7b7284bd49968a88193df8d0d"
     },
     {
       "id": "DL0189",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.3.body.3",
-      "inputSha256": "f5f44f2e5f036aa946b6959254bd0b7a8dcc880807f4e3c075aaceca25123151",
-      "cleanedSha256": "f5f44f2e5f036aa946b6959254bd0b7a8dcc880807f4e3c075aaceca25123151"
+      "inputSha256": "14544bce84234678722c5b6143f8fca86aa58676ce8cf64b3c5cb0961157dd4c",
+      "cleanedSha256": "14544bce84234678722c5b6143f8fca86aa58676ce8cf64b3c5cb0961157dd4c"
     },
     {
       "id": "DL0190",

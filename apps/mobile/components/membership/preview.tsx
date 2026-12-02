@@ -7,7 +7,7 @@ import type { Membership } from "../../lib/membership/state";
 import { MemberCardView } from "./member-card";
 import { MembershipSheet } from "./membership-sheet";
 import { ReturnStatus } from "./return-status";
-import { AfterSuccessCardView,BillingBannerView,MemberMarkView,PickTeaserView,YearlyCardView,LastResearchNoteView,PlanLineView } from "./inline-surfaces";
+import { AfterSuccessCardView,BillingBannerView,MemberMarkView,PickTeaserView,LastResearchNoteView,PlanLineView } from "./inline-surfaces";
 import { TrialBannerView,TrialTimelineView } from "./trial-timeline";
 import { CompactLimitView } from "./limit-sheet";
 import { MemberText } from "./frame";
@@ -44,7 +44,6 @@ export const previewCopy={
   "previewTrialLast": "S11: last day",
   "previewEnded": "S12: trial ended",
   "previewWinback": "S13: win-back",
-  "previewYearly": "S15: yearly invitation",
   "previewBilling": "S16: billing grace",
   "previewConcierge": "S4: compact concierge"
 } as const;
@@ -77,8 +76,6 @@ export default function MembershipPreview(){
     <View testID="preview-S11-timeline" style={previewStyle}><MemberText style={type.label}>{previewCopy.previewTimeline}</MemberText><MembershipSheet membership={trial} display={{surface:"S11"}} onClose={noop} onPurchase={noop} onPortal={noop} onContinue={noop}/></View>
     <View testID="preview-S11-soon" style={previewStyle}><MemberText style={type.label}>{previewCopy.previewTrialSoon}</MemberText><TrialBannerView membership={trial} now={Date.parse("2026-12-10T20:00:00Z")} onOpen={noop}/></View>
     <View testID="preview-S11-last" style={previewStyle}><MemberText style={type.label}>{previewCopy.previewTrialLast}</MemberText><TrialBannerView membership={trial} now={Date.parse("2026-12-12T08:00:00Z")} onOpen={noop}/></View>
-    <View testID="preview-S15" style={previewStyle}><MemberText style={type.label}>{previewCopy.previewYearly}</MemberText><YearlyCardView onOpen={noop}/></View>
-    <View testID="preview-S15-sheet" style={previewStyle}><MembershipSheet membership={member} display={{surface:"S15"}} onClose={noop} onPurchase={noop} onPortal={noop} onContinue={noop}/></View>
     <View testID="preview-S16" style={previewStyle}><MemberText style={type.label}>{previewCopy.previewBilling}</MemberText><BillingBannerView web onManage={noop}/></View>
     <View testID="preview-concierge" style={previewStyle}><MemberText style={type.label}>{previewCopy.previewConcierge}</MemberText><CompactLimitView membership={base} pending={{kind:"concierge",title:previewCopy.previewWish,resume:noop,free:noop}} onOpen={noop}/></View>
   </View></ScrollView></PageSizeProvider></ThemeScope>))}</ScrollView>;

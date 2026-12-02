@@ -39,7 +39,7 @@ import { usePager } from "./pager";
 import { useHomeRemovals } from "./removals";
 import { usePageSize } from "../../lib/page-size";
 import { useMembershipUI } from "../../lib/membership/ui";
-import { BillingBanner,YearlyInvitation } from "../membership/inline-surfaces";
+import { BillingBanner } from "../membership/inline-surfaces";
 import { ContinueOnPhone } from "../native-first";
 import { TrialBanner } from "../membership/trial-timeline";
 
@@ -273,7 +273,6 @@ export function ListPage() {
           <TodayCards />
           <TrialBanner/>
           <BillingBanner/>
-          <YearlyInvitation/>
           {auth.status === "signedIn" && status === "ready" && visible.length > 0 ? <ContinueOnPhone key={auth.user?.id} /> : null}
           <Presence show={visible.length > 1} appear={0}>
             <SortBar sort={sort} />

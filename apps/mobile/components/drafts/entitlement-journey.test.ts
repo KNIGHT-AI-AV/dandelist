@@ -27,7 +27,7 @@ it("does not consult entitlement before sign-in and account consent",async()=>{
 it.each(["web","android"] as const)("%s trial shows first value before an optional offer, with only pending prices",async platform=>{
   props.platform=platform;await render();expect(stage("trial")).toBe(true);expect(root!.root.findAllByProps({testID:"pending-prices"})).toHaveLength(0);
   await press(copy.flow.startTrial);expect(client.startTrial).toHaveBeenCalledWith(platform);expect(stage("value")).toBe(true);expect(root!.root.findAllByProps({testID:"saved-plan"})).not.toHaveLength(0);
-  await press(copy.flow.options);expect(stage("paywall")).toBe(true);const prices=root!.root.findByProps({testID:"pending-prices"});expect(prices.findAll(n=>String(n.type)==="Text"&&n.children.join("")===copy.flow.pending)).toHaveLength(2);
+  await press(copy.flow.options);expect(stage("paywall")).toBe(true);const prices=root!.root.findByProps({testID:"pending-prices"});expect(prices.findAll(n=>String(n.type)==="Text"&&n.children.join("")===copy.flow.pending)).toHaveLength(1);
   await press(copy.flow.continueTrial);expect(stage("value")).toBe(true);expect(client.appleOffer).not.toHaveBeenCalled();
 });
 it("iPhone waits for the injected Apple confirmation, never the no-card trial method",async()=>{

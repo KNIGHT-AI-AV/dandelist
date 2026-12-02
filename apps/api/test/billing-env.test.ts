@@ -35,9 +35,13 @@ it("production requires explicit native-only opt-in to omit web billing",()=>{
   expect(()=>readEnv({...nativeOnly,...apple,BILLING_NATIVE_ONLY:"0"})).toThrow("Stripe settings required");
   expect(configureBilling(readEnv({...nativeOnly,ENTITLEMENTS_ENABLED:"0"}),{} as never,{} as never)).toEqual({});
 });
-it.each(Object.keys(stripe))("membership production fails closed without %s", key => {
+it.each(Object.keys(stripe).filter(key => key !== "STRIPE_YEARLY_PRICE_ID"))("membership production fails closed without %s", key => {
   const source: Record<string, string | undefined> = { ...fixture, ...stripe, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1" }; delete source[key];
   expect(() => readEnv(source)).toThrow("Stripe settings required");
+});
+it("membership production starts without a legacy yearly price", () => {
+  const env = readEnv({ ...fixture, ...stripe, STRIPE_YEARLY_PRICE_ID: undefined, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1" });
+  expect(configureBilling(env, {} as never, {} as never).billing?.stripe?.settings).toMatchObject({ monthlyPrice: stripe.STRIPE_MONTHLY_PRICE_ID });
 });
 it("membership production starts with complete Stripe settings and no store settings", () => {
   const env = readEnv({ ...fixture, ...stripe, NODE_ENV: "production", ENTITLEMENTS_ENABLED: "1" });
