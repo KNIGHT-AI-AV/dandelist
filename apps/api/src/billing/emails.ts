@@ -42,14 +42,7 @@ export class BillingEmails {
         and not exists(select 1 from billing_email_events b where b.user_id=e.user_id and b.event_key=
           (case when e.trial_ends_at>$1 then 'trial_ending:' else 'trial_ended:' end)||extract(epoch from e.trial_ends_at)::text)
       order by e.user_id limit 1000`, [at.toISOString()]);
-    const annual = await this.db.query<Due>(`select p.user_id,u.email,'yearly_renewal' as kind,
-      'yearly_renewal:'||p.external_key||':'||extract(epoch from p.expires_at)::text as event_key,p.expires_at as date
-      from entitlement_purchases p join users u on u.id=p.user_id
-      where p.platform='web' and p.product=$2 and p.state='active' and not p.cancel_at_period_end
-        and p.expires_at>=$1::timestamptz+interval '15 days' and p.expires_at<=$1::timestamptz+interval '30 days'
-        and not exists(select 1 from billing_email_events b where b.user_id=p.user_id and b.event_key='yearly_renewal:'||p.external_key||':'||extract(epoch from p.expires_at)::text)
-      order by p.user_id limit 1000`, [at.toISOString(), PRODUCTS.annual]);
-    return { sent: await this.deliver([...trials.rows, ...annual.rows]) };
+    return { sent: await this.deliver(trials.rows) };
   }
   /** Explicit operator action only. No Stripe price/subscription mutation is made by this notice. */
   async priceNotice(notice: PriceNotice, at: Date): Promise<{ sent: number }> {

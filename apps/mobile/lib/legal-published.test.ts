@@ -80,7 +80,8 @@ describe("which text the legal pages show",()=>{
     const [privacy,terms]=legalDocuments(history,true);
     expect(privacy?.sections.slice(0,PRIVACY.length)).toEqual(PRIVACY);expect(terms?.sections.slice(0,TERMS.length)).toEqual(TERMS);
     const text=paragraphs(legalDocuments(history,true));
-    expect(text.join("\n")).toContain("$9.99 a month in US dollars");
+    expect(text.join("\n")).toContain("Membership is billed monthly through Apple or Google.");
+    expect(text.join("\n")).not.toContain("$9.99");
     expect(text.filter(t=>t.includes(SUPPORT_EMAIL))).toHaveLength(3);
     expect(text.join("\n")).not.toContain("{supportEmail}");
   });

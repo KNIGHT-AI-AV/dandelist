@@ -72,7 +72,7 @@ it.each(["off","unavailable"])("client draft override still shows the sections w
 describe("membership gating",()=>{
   it.each([false,true])("membership on shows the membership text with chat history %s",async history=>{
     serve({chatContinuity:history,membership:true});await mount();(history?memberContinuity:member)();
-    expect(JSON.stringify(root?.toJSON())).toContain("$9.99 a month in US dollars");
+    expect(JSON.stringify(root?.toJSON())).toContain("Membership is billed monthly through Apple or Google.");
   });
   it.each([false,true])("membership off shows the published text with chat history %s",async history=>{
     serve({chatContinuity:history,membership:false});await mount();(history?continuity:today)();
@@ -150,7 +150,7 @@ it.each([false,true])("MG182 legal membership facts remain visible with history=
   for(const fact of [
     "Creating an account is free.","3 researched wishes and 10 concierge messages a month","one pick a week and no photo retakes",
     "20 researched wishes a month","200 concierge messages a month","15 photo retakes a month","one pick a day",
-    "UTC calendar month","Unused allowances do not carry over.","$9.99 a month in US dollars","in US dollars",
+    "UTC calendar month","Unused allowances do not carry over.","Membership is billed monthly through Apple or Google.","The store shows the price and billing terms before you buy.",
     "web trial lasts 14 days and needs no payment method","Nothing is charged","There is one trial per account; an account with a previous purchase cannot start this trial.",
     "the app shows when your next pick is available",
     "Paid plans renew automatically at the billed price until cancelled.","You can cancel at any time.","Access continues to the end of the paid period",
