@@ -28,6 +28,7 @@ import { ListSkeleton } from "../list/skeleton";
 import { TodayCards } from "../list/today-cards";
 import { TierControl } from "../list/tier-control";
 import { WishFace } from "../list/wish-card";
+import { usePrefetchPhotos } from "../prefetch-photos";
 import { Backdrop, Chip, Eyebrow, Glass, Hairline, Money, PrimaryButton, QuietButton, Shade } from "../lux";
 import { useHome } from "./bridge";
 import { geometry, revealAt, tailRoom } from "./card-metrics";
@@ -151,6 +152,7 @@ export function ListPage() {
   // The same three ideas the chat offers, made from their list and where they live.
   const suggestions = useSuggestions();
   const { wishes, status, error, reload, add, setTier } = useWishes();
+  usePrefetchPhotos(wishes);
   useAdoptWelcome(auth.status === "signedIn" && status === "ready", add, wishes, auth.api);
   const p = usePalette();
   const t = useType();

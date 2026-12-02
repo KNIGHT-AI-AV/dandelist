@@ -52,6 +52,12 @@ export interface KeepLine {
 }
 
 /** Every running cost, a year at a time, dearest first. */
+/** How many wishes the monthly costs count (those with a running cost on record), out of all of them. */
+export function keepCoverage(wishes: readonly Wish[]): { covered: number; of: number } {
+  const covered = wishes.filter((w) => w.item.recurring.some((r) => r.amountCents * PER_YEAR[r.period] > 0)).length;
+  return { covered, of: wishes.length };
+}
+
 export function keepLines(wishes: readonly Wish[]): KeepLine[] {
   const lines: KeepLine[] = [];
   for (const w of wishes) {

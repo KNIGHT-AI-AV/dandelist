@@ -173,8 +173,10 @@ describe("the bar over the pages", () => {
       const edge = top + 44;
       // The controls: from 5 points below the bar's top to 5 above its foot.
       for (let y = top + 5; y <= edge - 5; y++) expect(wash(y)).toBeGreaterThanOrEqual(0.9);
-      // Below the bar, where a page's first line rests, nothing changed.
-      for (let y = edge; y <= edge + 30; y++) expect(wash(y)).toBeCloseTo(before(y, edge), 5);
+      // Content now begins 12 pt lower, under the logo's room (owner, 2026-12-02); from there down the page colour
+      // fades exactly as it did below the bar before.
+      const room = edge + 12;
+      for (let y = room; y <= room + 30; y++) expect(wash(y)).toBeCloseTo(before(y, room), 5);
       await act(async () => root?.unmount());
       root = null;
     }

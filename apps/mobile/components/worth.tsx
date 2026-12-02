@@ -9,18 +9,7 @@ import { Fader } from "./fader";
 import { Eyebrow } from "./lux";
 import { Odometer } from "./odometer";
 
-/** The glyph for a wish with no photo (lux.tsx GlyphPanel): infinity, the currency's sign, or its own first letter. */
-export function glyphFor(worth: "money" | "priceless" | "priced" | undefined, title: string, currencySymbol: string): string {
-  if (worth === "priceless") return INFINITY;
-  if (worth === "money") return currencySymbol;
-  return (title.trim().replace(/^(a|an|the)\s+/i, "")[0] ?? "").toUpperCase() || INFINITY;
-}
-
-/** The panel's glyph for a saved wish no shop prices; none for the rest, which keep the quiet gradient. */
-export function savedGlyph(w: Pick<Wish, "name" | "details">, currencySymbol: string): string | undefined {
-  const worth = worthOf(w);
-  return worth ? glyphFor(worth, w.name, currencySymbol) : undefined;
-}
+export { glyphFor, savedGlyph } from "../lib/glyph";
 
 /**
  * A money wish's price is the person's to pick (owner, 2026-10-30: "for money spawn a slider for people to say how

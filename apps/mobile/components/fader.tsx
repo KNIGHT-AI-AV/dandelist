@@ -5,6 +5,7 @@ import { haptic, native, spring } from "../lib/motion";
 import { layout, shadow, type, usePalette } from "../lib/theme";
 import { tick } from "../lib/tick";
 import { zoom } from "../lib/viewport";
+import { usePageSwipe } from "./home/pager";
 
 const THUMB = 30;
 /** Room for a figure under the track, centred on its notch. */
@@ -78,6 +79,11 @@ export function Fader({
   firm?: (from: number, to: number) => boolean;
 }) {
   const p = usePalette();
+  // Inside the ring of pages, a finger anywhere on the fader (track, thumb or the figures under it) holds the ring, so a
+  // drag that wanders off the track or slants never turns the page (owner, 2026-12-02: "an ergonomic flaw between
+  // horizontal faders and swiping from page to page"). The same hold the sideways photo rows use (components/rail.tsx).
+  const pages = usePageSwipe();
+  const holdRing = (on: boolean) => () => pages?.hold(on);
   const track = useRef<View>(null);
   const box = useRef({ x: 0, w: 1 });
   const hold = useRef(new Animated.Value(0)).current;
@@ -135,7 +141,13 @@ export function Fader({
   };
 
   return (
-    <View style={{ gap: layout.stack.tight }}>
+    <View
+      style={{ gap: layout.stack.tight }}
+      onTouchStart={holdRing(true)}
+      onTouchEnd={holdRing(false)}
+      onTouchCancel={holdRing(false)}
+      {...(Platform.OS === "web" ? ({ dataSet: { rail: "1" } } as object) : null)}
+    >
       <View
         ref={track}
         onLayout={measure}

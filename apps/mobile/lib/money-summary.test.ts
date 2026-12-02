@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { biggest, keepLines, tierTotals } from "./money-summary";
+import { biggest, keepCoverage, keepLines, tierTotals } from "./money-summary";
 import type { Wish } from "./wishes";
 
 const wish = (id: string, name: string, tier: Wish["tier"], cents: number, recurring: Wish["item"]["recurring"] = []): Wish => ({
@@ -51,5 +51,13 @@ describe("the money page", () => {
   it("copes with an empty list", () => {
     expect(tierTotals([]).every((t) => t.cents === 0 && t.share === 0)).toBe(true);
     expect(biggest([])).toEqual([]);
+  });
+});
+
+describe("monthly costs (owner, 2026-12-02: say what it is and which wishes it counts)", () => {
+  it("counts the wishes whose running costs are on record, out of all of them", () => {
+    expect(keepCoverage(list)).toEqual({ covered: 2, of: 3 });
+    expect(keepCoverage([])).toEqual({ covered: 0, of: 0 });
+    expect(keepCoverage([wish("z", "Gift card", "must", 100, [{ amountCents: 0, period: "month" }])])).toEqual({ covered: 0, of: 1 });
   });
 });

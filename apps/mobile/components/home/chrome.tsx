@@ -19,7 +19,6 @@ import { ListeningStrip, MicButton, useVoiceWish } from "../voice/say-wish";
 import { useHome } from "./bridge";
 import { offsetNode, usePager } from "./pager";
 import { SoundButton } from "../sound-button";
-import { HelpButton } from "../help";
 import { ProfileAvatar } from "./profile-avatar";
 
 /** What each page is called, for the dots' screen-reader names and the page headings. */
@@ -28,49 +27,51 @@ export function usePageNames(): Record<PageId, string> {
   return useMemo(() => ({ list: "The list", chat: dandy.name, details: "Details", money: "Money", settings: "Settings" }), [dandy.name]);
 }
 
-const DOT = 6;
+/** One page's mark on the rail: a hairline, gold for the page in front. */
+const SEG_W = 14;
+const SEG_H = 2;
+const SEG_GAP = 6;
 
 /**
- * Where you are on the ring: five dots, the front one drawn out into a short bar (in a spread, both pages in view).
- * Each one turns to its page.
+ * Where you are among the pages (owner, 2026-12-02: the dots "look ugly and cheap. Pick a sleeker design"): five
+ * hairlines, the one in front drawn in the theme's gold, the rest faint ink. The gold moves with the swipe, so a page
+ * half turned shows half on each. Each hairline still turns to its page, inside a 44 pt target.
  */
-function Dots() {
+function PageRail() {
   const p = usePalette();
   const { pos, span, shows, go } = usePager();
   const names = usePageNames();
-  const nodes = useMemo(
+  const lit = useMemo(
     () =>
       PAGES.map((_, i) => {
         const off = offsetNode(pos, i);
         const inputRange = span === 2 ? [-1, 0, 1, 2] : [-1, 0, 1];
-        const out = (edge: number, mid: number) => (span === 2 ? [edge, mid, mid, edge] : [edge, mid, edge]);
-        return {
-          stretch: off.interpolate({ inputRange, outputRange: out(1, 2.6), extrapolate: "clamp" }),
-          opacity: off.interpolate({ inputRange, outputRange: out(0.35, 1), extrapolate: "clamp" }),
-        };
+        const outputRange = span === 2 ? [0, 1, 1, 0] : [0, 1, 0];
+        return off.interpolate({ inputRange, outputRange, extrapolate: "clamp" });
       }),
     [pos, span],
   );
   return (
-    <View accessibilityRole="tablist" style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+    <View accessibilityRole="tablist" style={{ flexDirection: "row", alignItems: "center" }}>
       {PAGES.map((id, i) => (
-        <Pressable key={id} accessibilityRole="tab" accessibilityLabel={names[id]} accessibilityState={{ selected: shows(id) }} onPress={() => go(id)} hitSlop={{ top: 12, bottom: 12 }} style={{ width: 18, height: 28, alignItems: "center", justifyContent: "center" }}>
-          <Animated.View style={{ width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: p.ink, opacity: nodes[i]!.opacity, transform: [{ scaleX: nodes[i]!.stretch }] }} />
+        <Pressable key={id} accessibilityRole="tab" accessibilityLabel={names[id]} accessibilityState={{ selected: shows(id) }} onPress={() => go(id)} hitSlop={{ top: 12, bottom: 12 }} style={{ width: SEG_W + SEG_GAP, height: 44, alignItems: "center", justifyContent: "center" }}>
+          <View style={{ width: SEG_W, height: SEG_H, borderRadius: SEG_H / 2, backgroundColor: p.ink, opacity: 0.2 }} />
+          <Animated.View style={{ position: "absolute", width: SEG_W, height: SEG_H, borderRadius: SEG_H / 2, backgroundColor: p.accentText, opacity: lit[i] }} />
         </Pressable>
       ))}
     </View>
   );
 }
 
-/** Narrower than this, the bar keeps the wordmark, dots and photo only; the theme stays a row in settings. */
-const PALETTE_FROM = 360;
+/** Narrower than this, the bar keeps the wordmark, the rail and the photo; the theme and sound stay rows in settings. */
+const CONTROLS_FROM = 360;
 /**
- * From here the note fits beside the palette: wordmark 98, dots 98, note and palette 88, gap 12 and photo 50 make 346
- * of the 350 a 390 pt phone leaves inside its gutters. Narrower, sound stays the switch in settings.
+ * Room under the wordmark so it reads as the logo (owner, 2026-12-02: "not enough space underneath Dandelist"): the
+ * controls sit in a 44 pt row and the bar reserves this much more below it before a page's content begins.
  */
-const SOUND_FROM = 388;
-/** From here the help button fits too: 346 plus its 44 pt target inside the 390 a 430 pt phone leaves. Narrower, help is a row in settings. */
-const HELP_FROM = 430;
+const LOGO_ROOM = 12;
+/** From here the membership pill fits in the bar; narrower, it sits under the bar on the right. */
+const WIDE = 430;
 /** The space between the palette's touch area and the photo's, so one thumb never lands on both. */
 const PALETTE_GAP = 12;
 /** How far above the bar's foot its controls end: the 34 pt photo, the tallest, is centred in the 44 pt bar. */
@@ -121,36 +122,44 @@ export function TopBar() {
   );
   const p = usePalette();
   const edge = insets.top + layout.headerBar;
+  // Where a page's content begins: under the controls' row and the logo's room.
+  const room = edge + LOGO_ROOM;
   return (
-    // On the web the bar is the page's banner landmark: the wordmark, the page dots and the controls a screen reader
+    // On the web the bar is the page's banner landmark: the wordmark, the page rail and the controls a screen reader
     // can jump past to the page itself. Web only: on iOS a role would replace the traits the controls already give.
     <View pointerEvents="box-none" style={{ position: "absolute", top: 0, left: 0, right: 0, paddingTop: insets.top, paddingHorizontal: gutter }} {...(Platform.OS === "web" ? { role: "banner" as const } : null)}>
       {/* A scroll edge, not a bar: the page colour fades out under the wordmark, so content passing beneath stays legible. */}
-      <LinearGradient pointerEvents="none" colors={[`rgba(${p.bgRgb}, 0.94)`, `rgba(${p.bgRgb}, 0.7)`, `rgba(${p.bgRgb}, 0)`]} locations={[0, 0.6, 1]} style={{ position: "absolute", top: 0, left: 0, right: 0, height: edge + 28 }} />
-      {/* And under the bar's own controls a stronger wash that ends at the bar's foot (owner's screenshot, 2026-11-01: a
-          quote scrolled under the bar showed at about half brightness behind the wordmark). Below the bar nothing
-          changes, so a page's first line at rest is no dimmer than before. */}
-      <LinearGradient pointerEvents="none" colors={[`rgba(${p.bgRgb}, 0.85)`, `rgba(${p.bgRgb}, 0.85)`, `rgba(${p.bgRgb}, 0)`]} locations={[0, (edge - CONTROLS_CLEAR) / edge, 1]} style={{ position: "absolute", top: 0, left: 0, right: 0, height: edge }} />
-      {width<HELP_FROM?<WebPill style={{position:"absolute",right:gutter,top:edge}}/>:null}
-      <View pointerEvents="box-none" style={{ height: layout.headerBar, flexDirection: "row", alignItems: "center", justifyContent: "space-between", width: "100%", maxWidth: spread ? undefined : layout.list, alignSelf: "center" }}>
+      <LinearGradient pointerEvents="none" colors={[`rgba(${p.bgRgb}, 0.94)`, `rgba(${p.bgRgb}, 0.7)`, `rgba(${p.bgRgb}, 0)`]} locations={[0, 0.6, 1]} style={{ position: "absolute", top: 0, left: 0, right: 0, height: room + 28 }} />
+      {/* And under the bar's own controls and the logo's room a stronger wash that ends where content begins (owner's
+          screenshot, 2026-11-01: a quote scrolled under the bar showed at about half brightness behind the wordmark). */}
+      <LinearGradient pointerEvents="none" colors={[`rgba(${p.bgRgb}, 0.85)`, `rgba(${p.bgRgb}, 0.85)`, `rgba(${p.bgRgb}, 0)`]} locations={[0, (edge - CONTROLS_CLEAR) / room, 1]} style={{ position: "absolute", top: 0, left: 0, right: 0, height: room }} />
+      {width < WIDE ? <WebPill style={{ position: "absolute", right: gutter, top: room }} /> : null}
+      {/* The wordmark on the left, the rail between, the controls on the right (owner, 2026-12-02: "the placement of the
+          buttons ... make them more ergonomic and smart"). Help left the bar: "Report a problem" is in settings and on
+          every failed reply. Sound shows here only while it is on, as the one-tap mute it was asked for (2026-10-30);
+          off, its switch is in settings. The palette stays beside the photo (2026-10-29). */}
+      <View pointerEvents="box-none" style={{ height: layout.headerBar, flexDirection: "row", alignItems: "center", width: "100%", maxWidth: spread ? undefined : layout.list, alignSelf: "center" }}>
         {spread ? (
-          <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", gap: space[24] }}>
-            {mark}
-            <Dots />
-          </View>
+          <>
+            <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", gap: space[24] }}>
+              {mark}
+              <PageRail />
+            </View>
+            <View pointerEvents="none" style={{ flex: 1 }} />
+          </>
         ) : (
           <>
             {mark}
-            <Dots />
+            <View pointerEvents="box-none" style={{ flex: 1, alignItems: "center", marginHorizontal: space[12] }}>
+              <PageRail />
+            </View>
           </>
         )}
         <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", gap: PALETTE_GAP }}>
-          {width>=HELP_FROM?<WebPill/>:null}
-          {width >= PALETTE_FROM ? (
-            // The note and the palette side by side, each its own 44 pt target; the gap keeps the palette off the photo.
+          {width >= WIDE ? <WebPill /> : null}
+          {width >= CONTROLS_FROM ? (
             <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center" }}>
-              {width >= HELP_FROM ? <HelpButton /> : null}
-              {width >= SOUND_FROM ? <SoundButton /> : null}
+              <SoundButton onlyWhileOn />
               <PaletteButton />
             </View>
           ) : null}
@@ -168,7 +177,7 @@ export function TopBar() {
 /** How far the top of a page's content sits below the window's top: under the bar. */
 export function useTopRoom(): number {
   const insets = useSafeAreaInsets();
-  return insets.top + layout.headerBar;
+  return insets.top + layout.headerBar + LOGO_ROOM;
 }
 
 /**

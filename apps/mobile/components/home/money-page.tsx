@@ -5,7 +5,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { comfortableIncome, needOf, wishEntry } from "../../lib/comfort";
 import { useMoney } from "../../lib/currency";
-import { biggest, keepLines, pricedUpfront, tierTotals } from "../../lib/money-summary";
+import { biggest, keepCoverage, keepLines, pricedUpfront, tierTotals } from "../../lib/money-summary";
 import { NO_PRICE_YET } from "../../lib/seller-link";
 import { fonts, layout, radius, space, type, usePalette, useType } from "../../lib/theme";
 import { useWishes } from "../../lib/wishes";
@@ -18,6 +18,12 @@ import { usePageSize } from "../../lib/page-size";
 
 /** Running costs shown before "Show all". */
 const KEEP_SHOWN = 5;
+/** The monthly costs section's words. Cleaned through aitextclean.com Copy Output before release. */
+export const MONTHLY = {
+  title: "Monthly costs",
+  explain: "What owning these costs each month: insurance, fuel, upkeep and fees. Loan payments aren't included.",
+  coverage: (covered: number, of: number) => `Counts ${covered} of your ${of} wishes. The rest have no running costs on record yet.`,
+} as const;
 
 /** ●●● for the wish wanted most, ●○○ for someday. */
 function Pips({ rank }: { rank: 1 | 2 | 3 }) {
@@ -84,6 +90,7 @@ export function MoneyPage() {
   const tiers = useMemo(() => tierTotals(wishes), [wishes]);
   const top5 = useMemo(() => biggest(wishes), [wishes]);
   const lines = useMemo(() => keepLines(wishes), [wishes]);
+  const coverage = useMemo(() => keepCoverage(countedWishes), [countedWishes]);
   const [allLines, setAllLines] = useState(false);
 
   if (!wishes.length) {
@@ -106,7 +113,10 @@ export function MoneyPage() {
         {aside ? <Text style={[type.footnote, { color: p.ink3, textAlign: "center" }]}>{aside}</Text> : null}
       </View>
 
-      <Section title="To keep it all">
+      {/* What owning the list costs each month after buying it (owner, 2026-12-02: "To keep it all" didn't say what it
+          was). Running costs only: loan payments are their own line on a financed wish, never in here. */}
+      <Section title={MONTHLY.title}>
+        <Text style={[type.footnote, { color: p.ink2 }]}>{MONTHLY.explain}</Text>
         {keep.perYear > 0 ? (
           <>
             <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>
@@ -130,6 +140,7 @@ export function MoneyPage() {
               ))}
               {lines.length > KEEP_SHOWN ? <QuietButton label={allLines ? "Show fewer" : `Show all ${lines.length}`} onPress={() => setAllLines((a) => !a)} /> : null}
             </View>
+            {coverage.covered < coverage.of ? <Text style={[type.footnote, { color: p.ink3 }]}>{MONTHLY.coverage(coverage.covered, coverage.of)}</Text> : null}
           </>
         ) : (
           // An empty list of running costs means none are recorded, not that keeping these things is free (Codex R13).
