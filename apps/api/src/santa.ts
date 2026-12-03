@@ -12,6 +12,7 @@ import { publicFetch, type Fetcher } from "./agent/tools";
 import { within } from "./agent/time";
 import { AI_CONSENT_VERSION } from "./consent";
 import type { Db } from "./db";
+import type { HostedHunt } from "./hosted-hunt";
 import { admittedInferencePolicy, inferenceFor, inferenceReady, type InferenceDeps } from "./inference";
 import { RateLimiter, clientIp } from "./ratelimit";
 import { SpendLimitError } from "./spend";
@@ -41,7 +42,7 @@ export interface SantaDiscovery {
   /** One result per input, in order. The adapter owns its independent credit checks and must honor cancellation. */
   find(texts: readonly string[], signal: AbortSignal): Promise<readonly ({ name: string; urls: readonly string[] } | null)[]>;
 }
-type SantaDeps = InferenceDeps & { jwtSecret: string; webFetch?: Fetcher; santaDiscovery?: SantaDiscovery };
+type SantaDeps = InferenceDeps & { jwtSecret: string; webFetch?: Fetcher; hostedHunt?: HostedHunt; santaDiscovery?: SantaDiscovery };
 
 const item = z.union([
   z.object({ text: z.string().trim().min(1).max(SANTA_MAX_TEXT) }).strict(),
@@ -147,13 +148,21 @@ function directSellerUrl(raw: string): string | undefined {
   return url.href;
 }
 
-async function discoverProducts(texts: string[], deps: SantaDeps, signal: AbortSignal): Promise<(SantaPrice | null)[]> {
-  const discovery = deps.santaDiscovery;
-  if (discovery?.funding !== "credit-only") return texts.map(() => null);
-  const candidates = await within(discovery.find(texts, AbortSignal.any([signal, AbortSignal.timeout(6_000)])).catch(() => null), 6_000);
-  if (candidates?.length !== texts.length || signal.aborted) return texts.map(() => null);
+async function discoverProducts(texts: string[], deps: SantaDeps, signal: AbortSignal, estimatesReady: boolean): Promise<(SantaPrice | null)[]> {
+  const discovery = estimatesReady ? deps.santaDiscovery : undefined;
+  const hosted = deps.hostedHunt;
+  const injected = discovery?.funding === "credit-only"
+    ? await within(discovery.find(texts, AbortSignal.any([signal, AbortSignal.timeout(6_000)])).catch(() => null), 6_000)
+    : null;
+  const hostedSignal = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
   return Promise.all(texts.map(async (said, i) => {
-    const candidate = candidates[i];
+    const hostedMatches = !injected && hosted
+      ? await within(hosted.find(said, "santa", hostedSignal, SANTA_USER_ID).catch(() => []), 12_000)
+      : undefined;
+    const candidate = injected?.length === texts.length ? injected[i] : hostedMatches?.length
+      ? { name: hostedMatches[0]!.name || said, urls: hostedMatches.map(row => row.url) }
+      : null;
+    if (signal.aborted) return null;
     if (!candidate?.name || candidate.name.length > 200) return null;
     const urls = [...new Set(candidate.urls.slice(0, 2).map(directSellerUrl).filter((url): url is string => !!url))];
     if (!urls.length) return null;
@@ -174,19 +183,28 @@ async function discoverProducts(texts: string[], deps: SantaDeps, signal: AbortS
 
 async function priceTexts(texts: string[], deps: SantaDeps): Promise<SantaPrice[]> {
   try {
-    if (admittedInferencePolicy(deps.inference, deps.now().getTime()).funding.paymentMethodOnFile !== false) return texts.map(manual);
+    let estimatesFunded = false;
+    try {
+      estimatesFunded = admittedInferencePolicy(deps.inference, deps.now().getTime()).funding.paymentMethodOnFile === false;
+    } catch { /* Hosted discovery can run under its separate policy. */ }
+    if (!estimatesFunded && !deps.hostedHunt) return texts.map(manual);
     await ensureSantaUser(deps.db);
-    await inferenceReady(deps, SANTA_USER_ID, SANTA_PERSON_USD);
+    if (estimatesFunded) {
+      try { await inferenceReady(deps, SANTA_USER_ID, SANTA_PERSON_USD); }
+      catch { estimatesFunded = false; }
+    }
     const signal = AbortSignal.timeout(21_000);
-    const found = await discoverProducts(texts, deps, signal);
+    const found = await discoverProducts(texts, deps, signal, estimatesFunded);
     const missing = texts.filter((_, i) => found[i]?.kind !== "checked");
     if (!missing.length) return found.map((item, i) => item ?? manual(texts[i]!));
     let estimates = missing.map(manual);
-    try {
-      const meta = inferenceFor(deps, SANTA_USER_ID, "santa", { personUsd: SANTA_PERSON_USD, signal });
-      estimates = readEstimates((await meta.responses(santaRequest(missing))).text, missing);
-    } catch (e) {
-      console.warn("santa estimate unavailable", e instanceof SpendLimitError ? "budget" : "other");
+    if (estimatesFunded) {
+      try {
+        const meta = inferenceFor(deps, SANTA_USER_ID, "santa", { personUsd: SANTA_PERSON_USD, signal });
+        estimates = readEstimates((await meta.responses(santaRequest(missing))).text, missing);
+      } catch (e) {
+        console.warn("santa estimate unavailable", e instanceof SpendLimitError ? "budget" : "other");
+      }
     }
     let next = 0;
     return found.map((item) => {

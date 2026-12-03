@@ -1,0 +1,149 @@
+import { randomUUID } from "node:crypto";
+import { PGlite } from "@electric-sql/pglite";
+import { HAIKU_MODEL } from "@dandelist/meta";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { migrate, type Db } from "../src/db";
+import { createHostedHunt } from "../src/hosted-hunt";
+import type { NoMetaPolicy } from "../src/inference-policy";
+import { ensureSantaUser, SANTA_USER_ID, santaRoutes } from "../src/santa";
+
+vi.mock("node:dns/promises", async (original) => ({
+  ...(await original<object>()), lookup: async () => [{ address: "93.184.215.14", family: 4 }],
+}));
+
+const clock = new Date("2026-12-05T12:00:00Z");
+const dayStart = "2026-12-05T00:00:00Z";
+const cycleStart = "2026-12-01T00:00:00Z";
+const cycleEnd = "2027-01-01T00:00:00Z";
+const wish = "Leica Q3";
+const href = "https://shop.example/cameras/leica-q3";
+const requestSignal = () => new AbortController().signal;
+let pg: PGlite, db: Db;
+
+function policy(): NoMetaPolicy {
+  return {
+    provider: "anthropic-api", billingAccountId: "fixture-hunts", modelId: HAIKU_MODEL,
+    funding: {
+      verified: true, provider: "anthropic-api", billingAccountId: "fixture-hunts", receiptId: "fixture-receipt",
+      modelIds: [HAIKU_MODEL], capabilities: ["web-search"], eligibleRemainingUsd: 20,
+      checkedAtMs: clock.getTime() - 1000, expiresAtMs: clock.getTime() + 60_000, keyExpiresAtMs: clock.getTime() + 120_000,
+      paymentMethodOnFile: false, workspaceMonthlyCapUsd: 20,
+    },
+    limits: { callUsd: 1.5, dailyUsd: 3, monthlyUsd: 20, totalUsd: 20, inputBytes: 4096, outputTokens: 512, toolCalls: 1 },
+  };
+}
+
+const reserve = async (purpose: "photo" | "santa", id = randomUUID()) => (await db.query<{ ok: boolean }>(
+  "select reserve_hosted_hunt($1,'claude',$2,$3,$4,$5,0,1.26,3,20,null,null,null) as ok",
+  [id, purpose, clock.toISOString(), dayStart, cycleStart],
+)).rows[0]!.ok;
+
+function claudeReply() {
+  const searchUse = "srvtoolu_fixture";
+  const returned = [1, 2, 3, 4].map(i => ({ type: "web_search_result", url: `https://shop.example/alternative/${i}`, title: "Alternative" }));
+  returned.push({ type: "web_search_result", url: href, title: wish });
+  return Response.json({
+    id: "msg_fixture", type: "message", role: "assistant", model: HAIKU_MODEL, stop_reason: "end_turn",
+    content: [
+      { type: "server_tool_use", id: searchUse, name: "web_search", input: { query: wish } },
+      { type: "web_search_tool_result", tool_use_id: searchUse, content: returned },
+      { type: "text", text: JSON.stringify([{ name: wish, url: href }, { name: wish, url: "https://invented.example/fake" }]) },
+    ],
+    usage: { input_tokens: 1000, output_tokens: 100, server_tool_use: { web_search_requests: 1 } },
+  });
+}
+
+beforeAll(async () => {
+  pg = new PGlite();
+  db = { query: (sql, params) => pg.query(sql, params) as never, exec: sql => pg.exec(sql) };
+  await migrate(db);
+  await ensureSantaUser(db);
+});
+beforeEach(async () => { await db.query("delete from hosted_hunt_spend"); });
+afterAll(async () => { await pg?.close(); });
+
+it("shares daily reservations between both purposes and releases the difference at settlement", async () => {
+  const first = randomUUID();
+  expect(await reserve("photo", first)).toBe(true);
+  const contenders = await Promise.all([reserve("santa"), reserve("photo")]);
+  expect(contenders.filter(Boolean)).toHaveLength(1);
+  await db.query("update hosted_hunt_spend set usd = 0.015, settled_at = now() where id = $1", [first]);
+  expect(await reserve("santa")).toBe(true);
+});
+
+it("uses normalized first-party leads and settles the Claude receipt without touching ordinary inference", async () => {
+  const fetcher = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => claudeReply());
+  const hunt = createHostedHunt({ db, now: () => clock, fetcher: fetcher as typeof fetch,
+    claude: { apiKey: "fixture-claude-key", policy: policy(), workspaceVerified: true } })!;
+  expect(await hunt.find(wish, "photo", requestSignal(), SANTA_USER_ID)).toEqual([{ name: wish, url: href }]);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  const [input, init] = fetcher.mock.calls[0]!;
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  expect(url.origin + url.pathname).toBe("https://api.anthropic.com/v1/messages");
+  expect(init?.redirect).toBe("error");
+  const request = JSON.parse(String(init?.body));
+  expect(request.tools).toHaveLength(1);
+  expect(request.tools[0]).toMatchObject({ name: "web_search", max_uses: 1 });
+  const { rows } = await db.query<{ usd: string; settled_at: Date | null }>("select usd, settled_at from hosted_hunt_spend");
+  expect(Number(rows[0]?.usd)).toBeCloseTo(0.01015, 6);
+  expect(rows[0]?.settled_at).toBeTruthy();
+  expect((await db.query("select 1 from spend_ledger")).rows).toHaveLength(0);
+});
+
+it("uses only the free Apify route at the Claude monthly cap and refuses the Actor at 80 percent", async () => {
+  await db.query(`insert into hosted_hunt_spend(id,provider,purpose,started_at,cycle_start,usd)
+    values ($1,'claude','photo',$2,$3,19)`, [randomUUID(), cycleStart, cycleStart]);
+  let used = 3.8;
+  const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    expect(url.origin).toBe("https://api.apify.com");
+    if (url.pathname === "/v2/users/me/limits") {
+      return Response.json({ data: { monthlyUsageCycle: { startAt: cycleStart, endAt: cycleEnd },
+        limits: { maxMonthlyUsageUsd: 5 }, current: { monthlyUsageUsd: used } } });
+    }
+    expect(url.pathname).toBe("/v2/actors/apify~google-search-scraper/run-sync-get-dataset-items");
+    expect(Number(url.searchParams.get("maxTotalChargeUsd"))).toBe(0.006);
+    expect(JSON.parse(String(init?.body)).maxPagesPerQuery).toBe(1);
+    return Response.json([{ organicResults: [{ title: wish, url: href }, { title: wish, url: "https://www.google.com/url?q=fixture" }] }]);
+  });
+  const hunt = createHostedHunt({ db, now: () => clock, fetcher: fetcher as typeof fetch,
+    claude: { apiKey: "fixture-claude-key", policy: policy(), workspaceVerified: true },
+    apify: { token: "fixture-apify-key", creditOnlyVerified: true } })!;
+  expect(await hunt.find(wish, "santa", requestSignal(), SANTA_USER_ID)).toEqual([{ name: wish, url: href }]);
+  used = 4;
+  expect(await hunt.find(wish, "photo", requestSignal(), SANTA_USER_ID)).toEqual([]);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect((await db.query("select 1 from hosted_hunt_spend where provider = 'apify'")).rows).toHaveLength(1);
+});
+
+it("holds an uncertain charge and sends nothing for an expired funding receipt or missing Retake admission", async () => {
+  const fetcher = vi.fn(async () => { throw new Error("Transport lost after dispatch"); });
+  const current = policy();
+  const hunt = createHostedHunt({ db, now: () => clock, fetcher: fetcher as typeof fetch,
+    claude: { apiKey: "fixture-claude-key", policy: current, workspaceVerified: true } })!;
+  expect(await hunt.find(wish, "photo", requestSignal(), SANTA_USER_ID, true)).toEqual([]);
+  expect(await hunt.find(wish, "photo", requestSignal(), SANTA_USER_ID)).toEqual([]);
+  current.funding.expiresAtMs = clock.getTime() - 1;
+  expect(await hunt.find(wish, "santa", requestSignal(), SANTA_USER_ID)).toEqual([]);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  const { rows } = await db.query<{ usd: string }>("select usd from hosted_hunt_spend");
+  expect(rows).toHaveLength(1);
+  expect(Number(rows[0]?.usd)).toBeGreaterThan(1.25);
+  expect(Number(rows[0]?.usd)).toBeLessThanOrEqual(1.5);
+});
+
+it("returns a checked retailer price through Santa even with the ordinary inference route off", async () => {
+  const hostedHunt = createHostedHunt({ db, now: () => clock,
+    fetcher: (async () => claudeReply()) as typeof fetch,
+    claude: { apiKey: "fixture-claude-key", policy: policy(), workspaceVerified: true } })!;
+  const seller = '<html><head><title>Leica Q3</title><script type="application/ld+json">' +
+    '{"@type":"Product","name":"Leica Q3","offers":{"@type":"Offer","price":"5995.00","priceCurrency":"USD","availability":"https://schema.org/InStock"}}' +
+    '</script></head><body><h1>Leica Q3</h1><p>USD 5,995.00</p><button>Add to cart</button></body></html>';
+  const webFetch = (async (input: string | URL) => String(input) === href
+    ? new Response(seller, { headers: { "content-type": "text/html" } })
+    : new Response(null, { status: 404 })) as typeof fetch;
+  const app = santaRoutes({ db, now: () => clock, hostedHunt, webFetch, jwtSecret: "synthetic-32-character-fixture-secret" });
+  const response = await app.request("/price", { method: "POST", body: JSON.stringify({ items: [{ text: wish }] }) });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ items: [{ kind: "checked", priceCents: 599500, product: { url: href } }] });
+});

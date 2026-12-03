@@ -456,6 +456,17 @@ export async function findPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSea
   }
 }
 
+/** Product-page images still pass the same size, identity and duplicate checks as other candidates. */
+export async function photoUrlsFromPages(pages: string[], subject: PhotoSubject, fetcher: Fetcher, by: number): Promise<string[]> {
+  if (!pages.length || Date.now() >= by) return [];
+  const urls = pages.slice(0, 3);
+  const words = wishWords(subject.title);
+  // A maker's unreadable product page can still identify a photo on the maker's image server.
+  const brand = [...new Set(urls.flatMap(brandPhotos))];
+  const read = await within(Promise.all(urls.map((url) => readProduct(url, fetcher, 6_000).catch(() => null))), Math.min(by - Date.now(), 8_000));
+  return [...brand, ...(read ?? []).flatMap((p) => (p?.ok ? photoCandidates(p, words, subject.kind !== "buy") : []))];
+}
+
 async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchContext): Promise<FoundPhoto | null> {
   const by = ctx.by ?? Date.now() + 30_000;
   const left = () => Math.max(0, by - Date.now());
@@ -477,12 +488,7 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
 
   const fromPages = async (): Promise<Candidate[]> => {
     const pages = (await within(Promise.resolve(ctx.pages ?? []), Math.min(left(), 10_000))) ?? [];
-    if (!pages.length) return [];
-    const words = wishWords(subject.title);
-    // A maker's page we can't read can still have its photo on the maker's image server.
-    const brand = [...new Set(pages.slice(0, 3).flatMap(brandPhotos))];
-    const read = await within(Promise.all(pages.slice(0, 3).map((u) => readProduct(u, ctx.fetcher, 6_000).catch(() => null))), Math.min(left(), 8_000));
-    return [...brand, ...(read ?? []).flatMap((p) => (p?.ok ? photoCandidates(p, words, subject.kind !== "buy") : []))].map((url) => ({ url, how: "page" as const }));
+    return (await photoUrlsFromPages(pages, subject, ctx.fetcher, by)).map((url) => ({ url, how: "page" as const }));
   };
   const fromWeb = async (): Promise<Candidate[]> => {
     // Every kind searches the web too, beside the rest: a hotel's, a venue's or a service's own photos are rarely on

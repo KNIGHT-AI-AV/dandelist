@@ -14,7 +14,8 @@ import { HUNT_STOP_MS, huntWish, type HuntResult } from "./find";
 import { SAM_MODEL } from "./cutout";
 import type { MediaOptions } from "./hunt";
 import { SHOPPING_ACTOR, SHOPPING_MAX_RESULTS, SHOPPING_PRICE_PER_RESULT_USD, shoppingSearch } from "./shopping";
-import { PHOTO_CHECK, findPhoto, photoTally } from "./photos";
+import { PHOTO_CHECK, findPhoto, photoTally, photoUrlsFromPages } from "./photos";
+import type { HostedHunt } from "../hosted-hunt";
 import { publicFetch, type Fetcher } from "./tools";
 import { pgArchive, type Archive } from "../archive/archive";
 import { MAX_CLIP_BYTES, TRANSCRIBES_PER_USER_PER_DAY, WISH_KEYWORDS, cleanTranscript, clipProblem, readWav } from "./transcribe";
@@ -43,6 +44,7 @@ export interface AgentDeps extends AuthDeps {
   /** App-owned model history, off by default. */
   modelHistory?: boolean;
   inference?: InferenceSetup;
+  hostedHunt?: HostedHunt;
   spendCaps?: SpendCaps;
   /** Used for pages, images, exchange rates, Commons and Sketchfab; tests replace it. */
   webFetch?: Fetcher;
@@ -229,8 +231,20 @@ export function agentRoutes(deps: AgentDeps) {
       const timer = setTimeout(() => stop.abort(), RETAKE_MS);
       try {
         const started = Date.now();
+        const by = started + RETAKE_MS;
         const tally = photoTally();
-        const found = await findPhoto(metaFor(userId, "photo", undefined, stop.signal), subject, { fetcher: deps.webFetch ?? publicFetch, exclude, deep: true, pages: page ? [page] : [], by: Date.now() + RETAKE_MS, trace: tally.trace });
+        const fetcher = deps.webFetch ?? publicFetch;
+        const hosted = deps.hostedHunt;
+        const found = await findPhoto(metaFor(userId, "photo", undefined, stop.signal), subject, {
+          fetcher, exclude, deep: true, pages: page ? [page] : [], by, trace: tally.trace,
+          webPhotos: hosted && (async (query) => {
+            const remaining = Math.min(16_000, by - Date.now() - 6_000);
+            if (remaining <= 0) return [];
+            const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(remaining)]);
+            const candidates = await hosted.find(query, "photo", signal, userId, deps.entitlementsEnabled);
+            return photoUrlsFromPages(candidates.map(row => row.url), subject, fetcher, by - 3_000);
+          }),
+        });
         // As a hunt's: counts and hosts only.
         console.info("retake photo", JSON.stringify({ kind: subject.kind, found: !!found, ...(found ? { source: found.image.source, how: found.how } : {}), ms: Date.now() - started, ...tally.seen }));
         if (!found) return c.json({ error: "No better photo turned up this time. Try again in a moment." }, 404);

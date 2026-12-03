@@ -55,6 +55,11 @@ const schema = z.object({
   ANTHROPIC_API_KEY: optional,
   INFERENCE_FUNDING_POLICY: optional,
   INFERENCE_KEY_ORG_VERIFIED: flag,
+  HOSTED_HUNT_ANTHROPIC_API_KEY: optional,
+  HOSTED_HUNT_FUNDING_POLICY: optional,
+  HOSTED_HUNT_CLAUDE_WORKSPACE_VERIFIED: flag,
+  HOSTED_HUNT_APIFY_API_TOKEN: optional,
+  HOSTED_HUNT_APIFY_FREE_VERIFIED: flag,
   CLAUDE_DAILY_USD: z.coerce.number().positive().default(5),
   CLAUDE_SPEED: z.enum(["fast", "standard"]).default("fast"),
   // Legacy compatibility parsing only. No service-error or budget fallback exists in the runtime.

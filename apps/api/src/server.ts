@@ -6,6 +6,7 @@ import { loadSeed } from "./archive/seed";
 import { migrate, openDb } from "./db";
 import { purgeExpiredModelHistory } from "./model-adapter";
 import { readEnv } from "./env";
+import { createHostedHunt } from "./hosted-hunt";
 import { consoleMailer, resendMailer } from "./mailer";
 import { s3MediaStore } from "./media-store";
 import { EntitlementService } from "./entitlements";
@@ -31,13 +32,18 @@ for (const [name, id, secret] of [
   if (!!id !== !!secret) console.warn(`${name} sign-in needs both its client id and its client secret; it stays off`);
 }
 
+const readPolicy = (value?: string): unknown => {
+  try { return JSON.parse(value ?? "null"); } catch { return undefined; }
+};
+const now = () => new Date();
+const hostedKey = env.HOSTED_HUNT_ANTHROPIC_API_KEY;
 const deps: Parameters<typeof createApp>[0] = {
   db,
   mailer: env.RESEND_API_KEY ? resendMailer(env.RESEND_API_KEY, env.MAIL_FROM, fetch, env.MAIL_REPLY_TO) : consoleMailer(),
   jwtSecret: env.JWT_SECRET,
   codePepper: env.CODE_PEPPER,
   judge: env.JUDGE_EMAIL && env.JUDGE_CODE ? { email: env.JUDGE_EMAIL, code: env.JUDGE_CODE } : undefined,
-  now: () => new Date(),
+  now,
   remember: true,
   modelHistory: env.MODEL_HISTORY_ENABLED,
   entitlementsEnabled: env.ENTITLEMENTS_ENABLED,
@@ -45,8 +51,20 @@ const deps: Parameters<typeof createApp>[0] = {
   inference: {
     apiKey: env.ANTHROPIC_API_KEY,
     keyOrganizationVerified: env.INFERENCE_KEY_ORG_VERIFIED,
-    policy: (() => { try { return JSON.parse(env.INFERENCE_FUNDING_POLICY ?? "null"); } catch { return undefined; } })(),
+    policy: readPolicy(env.INFERENCE_FUNDING_POLICY),
   },
+  hostedHunt: createHostedHunt({
+    db, now,
+    claude: hostedKey && hostedKey !== env.ANTHROPIC_API_KEY ? {
+      apiKey: hostedKey,
+      policy: readPolicy(env.HOSTED_HUNT_FUNDING_POLICY),
+      workspaceVerified: env.HOSTED_HUNT_CLAUDE_WORKSPACE_VERIFIED,
+    } : undefined,
+    apify: env.HOSTED_HUNT_APIFY_API_TOKEN ? {
+      token: env.HOSTED_HUNT_APIFY_API_TOKEN,
+      creditOnlyVerified: env.HOSTED_HUNT_APIFY_FREE_VERIFIED,
+    } : undefined,
+  }),
   spendCaps: { dailyUsd: env.SPEND_DAILY_USD, totalUsd: env.SPEND_TOTAL_USD },
   // This cutover admits only the verified direct-Claude funding route; no unverified paid scraper route.
   apify: undefined,
