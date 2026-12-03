@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { SEARCH_INCLUDE, searchResults } from "../dream/context";
 import type { Draft, Meta } from "./agent";
-import { COMMONS_UA, commonsImage, commonsPhotos, photoData, probeImage, type CommonsPhoto, type MediaImage, type MediaKind } from "./media";
+import { CLAUDE_IMAGE_BYTES, COMMONS_UA, commonsImage, commonsPhotos, flickrRendering, imageInfo, photoData, probeImage, shopifyRendering, wikimediaRendering, type CommonsPhoto, type MediaImage, type MediaKind, type ProbedImage } from "./media";
 import { photoCandidates, readProduct, wishWords } from "./quick";
 import { within } from "./time";
-import { drop, type Fetcher } from "./tools";
+import { drop, safeGet, type Fetcher } from "./tools";
 
 /**
  * Photos (owner, 2026-10-29). First "Photos must always come"; then, shown a card for a mint Rolex Sky-Dweller wearing
@@ -91,7 +91,7 @@ const unfence = (text: string) => text.replace(/^```(?:json)?\s*|\s*```$/g, "");
  * (600 by default), photo-shaped (no strip wider than 2.6 to 1), not a logo, map, flag or diagram by its name, and not
  * one already shown (`exclude`). Whether it shows the right thing is the vision checks' job (verifyPhoto).
  */
-export async function checkPhoto(url: string, fetcher: Fetcher, opts: { exclude?: string[]; minSide?: number } = {}): Promise<PhotoCheck> {
+export async function checkPhoto(url: string, fetcher: Fetcher, opts: { exclude?: string[]; minSide?: number; retakeBy?: number } = {}): Promise<PhotoCheck> {
   const reasons: string[] = [];
   let path = url;
   try {
@@ -102,15 +102,108 @@ export async function checkPhoto(url: string, fetcher: Fetcher, opts: { exclude?
   if (opts.exclude?.some((x) => key(x) === key(url))) reasons.push("already shown");
   if (NOT_A_PHOTO.test(path)) reasons.push("named like a logo, map, flag or diagram");
   if (reasons.length) return { ok: false, url, reasons };
-  const img = await probeImage(url, fetcher);
+  const retake = opts.retakeBy === undefined ? undefined : await readRetakeImage(url, fetcher, opts.retakeBy, true);
+  if (retake && "reason" in retake) return { ok: false, url, reasons: [retake.reason] };
+  const img = retake?.image ?? await probeImage(url, fetcher);
   if (!img) return { ok: false, url, reasons: ["didn't open as an image"] };
   if (opts.exclude?.some((x) => key(x) === key(img.url))) reasons.push("already shown");
+  if (retake && img.url !== url) {
+    try {
+      if (NOT_A_PHOTO.test(decodeURIComponent(new URL(img.url).pathname))) reasons.push("redirected to a logo, map, flag or diagram");
+    } catch {
+      reasons.push("invalid image redirect");
+    }
+  }
   const short = Math.min(img.width, img.height);
   const long = Math.max(img.width, img.height);
   if (img.type === "gif") reasons.push("an animation, not a photo");
   if (short < (opts.minSide ?? 600)) reasons.push(`too small (${img.width} x ${img.height})`);
   if (long / short > 2.6) reasons.push("a strip, not a photo");
   return { ok: !reasons.length, url: img.url, width: img.width, height: img.height, alpha: img.alpha, reasons };
+}
+
+const RETAKE_IMAGE_ACCEPT = "image/jpeg,image/png;q=0.95,image/webp;q=0.9,image/gif;q=0.5";
+const RETAKE_PROBE_BYTES = 256 * 1024;
+const RETAKE_TRANSIENT_STATUS = new Set([408, 425, 500, 502, 503, 504]);
+type RetakeImageRead = { image: ProbedImage; bytes: Buffer } | { reason: string; retry?: "same" | "without-range" };
+
+async function readRetakeImage(raw: string, fetcher: Fetcher, by: number, prefixOnly: boolean): Promise<RetakeImageRead> {
+  const end = Math.min(by, Date.now() + 6_000);
+  const read = async (range: boolean): Promise<RetakeImageRead> => {
+    const timeout = Math.min(3_000, end - Date.now());
+    if (timeout <= 0) return { reason: "image fetch timed out" };
+    const signal = AbortSignal.timeout(timeout);
+    const bounded: Fetcher = (input, init) => fetcher(input, { ...init, signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]) });
+    try {
+      const { res, url } = await safeGet(raw, bounded, {
+        Accept: RETAKE_IMAGE_ACCEPT,
+        ...(range ? { Range: `bytes=0-${RETAKE_PROBE_BYTES - 1}` } : {}),
+        ...(/(^|\.)wikimedia\.org$/.test(new URL(raw).hostname) ? { "User-Agent": COMMONS_UA } : {}),
+      }, timeout, (target) => !target.username && !target.password);
+      const html = /^text\/html/i.test(res.headers.get("content-type") ?? "");
+      const blocked = res.headers.get("cf-mitigated") === "challenge" || [401, 403, 407, 429, 451].includes(res.status)
+        || (res.status === 503 && (html || res.headers.has("retry-after")));
+      if (blocked || !res.ok || (!prefixOnly && res.status === 206)) {
+        void drop(res);
+        if (blocked) return { reason: "image host blocked or rate limited the request" };
+        if (res.status === 404 || res.status === 410) return { reason: "image no longer available" };
+        if (res.status >= 300 && res.status < 400) return { reason: "too many or invalid image redirects" };
+        if (res.status === 206) return { reason: "image host sent only part of the image" };
+        const reason = `image host HTTP ${res.status}`;
+        if (range && res.status === 416) return { reason, retry: "without-range" };
+        const canRetry = !res.headers.has("retry-after") && !html && RETAKE_TRANSIENT_STATUS.has(res.status);
+        return { reason, retry: canRetry ? "same" : undefined };
+      }
+
+      const cap = prefixOnly ? RETAKE_PROBE_BYTES : CLAUDE_IMAGE_BYTES;
+      const reader = res.body?.getReader();
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      try {
+        while (reader) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!prefixOnly && size + value.byteLength > cap) return { reason: "image exceeds the vision size limit" };
+          const chunk = value.subarray(0, cap - size);
+          size += chunk.byteLength;
+          chunks.push(chunk);
+          if (prefixOnly && (size >= cap || imageInfo(Buffer.concat(chunks, size)))) break;
+        }
+      } finally {
+        void reader?.cancel().catch(() => undefined);
+      }
+      const bytes = Buffer.concat(chunks, size);
+      const info = imageInfo(bytes);
+      if (!info || !info.width || !info.height) {
+        const first = bytes.subarray(0, 512).toString("utf8").trimStart();
+        return { reason: /^</.test(first) ? "image URL returned a web page" : "image bytes use an unsupported or invalid format" };
+      }
+      return { image: { ...info, url: url.toString() }, bytes };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (["That host is private", "Check the link", "Only web links can be opened", "Not a valid link", "Invalid URL"].includes(message)) {
+        return { reason: "unsafe or invalid image address or redirect" };
+      }
+      return { reason: signal.aborted ? "image fetch timed out" : "image network request failed", retry: "same" };
+    }
+  };
+  const first = await read(prefixOnly);
+  return "reason" in first && first.retry && Date.now() < end ? read(first.retry === "same" && prefixOnly) : first;
+}
+
+class RetakeImageError extends Error {}
+
+async function retakePhotoData(raw: string, fetcher: Fetcher, by: number): Promise<string> {
+  const urls = [...new Set([wikimediaRendering(raw, 1280), flickrRendering(raw), shopifyRendering(raw, 1280), raw].filter((url): url is string => !!url))];
+  let reason = "image fetch timed out";
+  for (const url of urls) {
+    if (Date.now() >= by) break;
+    const result = await readRetakeImage(url, fetcher, by, false);
+    if ("image" in result) return `data:image/${result.image.type};base64,${result.bytes.toString("base64")}`;
+    reason = result.reason;
+    if (reason === "image host blocked or rate limited the request" || reason === "image URL returned a web page" || reason.startsWith("unsafe")) break;
+  }
+  throw new RetakeImageError(reason);
 }
 
 const PLAN_JSON = {
@@ -230,9 +323,9 @@ const shuffled = <T>(items: T[]): T[] => {
  * Moonwatch photo named as a limited edition, a Riva Aquarama turned down as an "Aquarama Special").
  * With a fetcher, our server reads the photo and the model is sent its bytes (see photoData).
  */
-export async function verifyPhoto(meta: Meta, url: string, plan: Pick<PhotoPlan, "identity" | "exact" | "lookalikes" | "broad">, opts: { model?: string; effort?: Effort; fetcher?: Fetcher } = {}): Promise<PhotoVerdict> {
+export async function verifyPhoto(meta: Meta, url: string, plan: Pick<PhotoPlan, "identity" | "exact" | "lookalikes" | "broad">, opts: { model?: string; effort?: Effort; fetcher?: Fetcher; imageData?: string } = {}): Promise<PhotoVerdict> {
   const model = { ...(opts.model ? { model: opts.model } : {}), ...thinking(opts.effort) };
-  const image = (opts.fetcher && (await photoData(url, opts.fetcher))) || url;
+  const image = opts.imageData || (opts.fetcher && (await photoData(url, opts.fetcher))) || url;
   const wish = plan.identity.trim();
   // The broad form stands in the line-up as one more option, never marked: a silver G-Class keeps "G-Class in any
   // colour" and drops "G-Class in pink", so it can stand in for a pink one when no pink one is found.
@@ -403,6 +496,8 @@ export interface PhotoSearchContext {
   pages?: Promise<string[]> | string[];
   /** Image addresses the web offers for this wish; defaults to webPhotoUrls. */
   webPhotos?: (query: string, subject: PhotoSubject, plan: PhotoPlan) => Promise<string[]>;
+  /** An optional, already-started structured shopping lookup for Retake product images. */
+  shoppingPhotos?: Promise<string[]>;
   /** The two looks; defaults to verifyPhoto (tests swap it). */
   verify?: (url: string, plan: PhotoPlan) => Promise<PhotoVerdict>;
   /** The model that plans and checks; Muse Spark unless set. */
@@ -418,14 +513,17 @@ export interface PhotoSearchContext {
 }
 
 type Candidate = { url: string; how: FoundPhoto["how"]; credit?: string; license?: string; commons?: CommonsPhoto };
+type Judged = { c: Candidate; sized: PhotoCheck; verdict: PhotoVerdict; grade: number };
+type RetakeSource = { name: FoundPhoto["how"] | "shopping"; photos: Promise<Candidate[]> };
+type JudgePhoto = (url: string, plan: PhotoPlan, imageData?: string) => Promise<PhotoVerdict>;
 
 /** One step of a hunt, for the eval and diagnosis scripts. */
 export type PhotoTrace =
   | { step: "plan"; plan: PhotoPlan }
-  | { step: "sources"; page: number; web: number; wikipedia: number; commons: number; openverse: number }
+  | { step: "sources"; page: number; web: number; wikipedia: number; commons: number; openverse: number; shopping?: number }
   | { step: "web"; said: string[]; read: { url: string; ok: boolean; photos: number }[] }
   | { step: "sized"; url: string; how: FoundPhoto["how"]; ok: boolean; reasons: string[] }
-  | { step: "checked"; url: string; how: FoundPhoto["how"]; verdict: PhotoVerdict | null };
+  | { step: "checked"; url: string; how: FoundPhoto["how"]; verdict: PhotoVerdict | null; reason?: string };
 
 /**
  * The best photograph of exactly this wish, picked out of a line-up twice, or null when none passes in time (no photo beats a wrong
@@ -474,14 +572,21 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
   const exclude = ctx.exclude ?? [];
   const model = ctx.model;
   const effort = ctx.effort;
-  const verify = ctx.verify ?? ((url: string, plan: PhotoPlan) => verifyPhoto(meta, url, plan, { model, effort, fetcher: ctx.fetcher }));
+  const verify: JudgePhoto = ctx.verify ?? ((url, plan, imageData) => verifyPhoto(meta, url, plan, { model, effort, fetcher: ctx.fetcher, imageData }));
 
   // A retake starts from what the person turned down: two looks at that photo run beside the plan and the search,
   // and what they saw joins every new photo's line-up, so a photo that is only that thing again can't stand (one that
   // fits the wish as well still can). Waiting for those looks and then planning at more effort ran 4 of 24 retakes
   // out of their 35 s (2026-10-29); Muse Wonder ran out on most.
-  const turnedDown = ctx.deep && exclude[0] ? within(verify(exclude[0], fallbackPlan(subject)).catch(() => null), Math.min(10_000, left())) : Promise.resolve(null);
-  const turnedDownImage = ctx.deep && exclude[0] ? within(probeImage(exclude[0], ctx.fetcher), Math.min(6_000, left())) : Promise.resolve(null);
+  const lookAtPrevious = async (url: string) => {
+    const imageData = ctx.verify ? undefined : await retakePhotoData(url, ctx.fetcher, Math.min(by, Date.now() + 6_000));
+    if (left() > 0) return verify(url, fallbackPlan(subject), imageData);
+    return null;
+  };
+  const turnedDown = ctx.deep && exclude[0] ? within(lookAtPrevious(exclude[0]).catch(() => null), Math.min(10_000, left())) : Promise.resolve(null);
+  const turnedDownImage = ctx.deep && exclude[0] ? within(readRetakeImage(exclude[0], ctx.fetcher, by, true).then((r) => "image" in r ? r.image : null), Math.min(6_000, left())) : Promise.resolve(null);
+  // Attach a rejection handler before planning so an optional source that failed quickly stays optional.
+  const shopping = ctx.deep && subject.kind === "buy" && ctx.shoppingPhotos?.catch(() => []);
   const plan = (await within(ctx.plan ?? photoPlan(meta, subject, { model, effort }), left())) ?? fallbackPlan(subject);
   const thing = plan.kind === "product" || plan.kind === "vehicle" || plan.kind === "other";
   ctx.trace?.({ step: "plan", plan });
@@ -517,15 +622,26 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
     ((await within(openversePhotos(plan.commons || plan.broad || subject.title, api, { limit: 10 }), left())) ?? []).map((p) => ({ url: p.url, how: "openverse" as const, credit: p.credit, license: p.license }));
 
   const wikiFound = fromWikipedia().catch(() => [] as Candidate[]);
-  const collectedSources = Promise.all([fromPages(), fromWeb(), wikiFound, fromCommons(), fromOpenverse()].map((p) => p.catch(() => [] as Candidate[])));
-  type Judged = { c: Candidate; sized: PhotoCheck; verdict: PhotoVerdict; grade: number };
-  const previousImage = await turnedDownImage;
-  const excludedFiles = previousImage ? [...exclude, previousImage.url] : exclude;
-  const shortSide = (photo: PhotoCheck) => Math.min(photo.width ?? 0, photo.height ?? 0);
+  const pageSource = fromPages();
+  const webSource = fromWeb();
+  const commonsSource = fromCommons();
+  const openSource = fromOpenverse();
+  if (ctx.deep) {
+    const page = { name: "page", photos: pageSource } as const;
+    const web = { name: "web", photos: webSource } as const;
+    const wiki = { name: "wikipedia", photos: wikiFound } as const;
+    const commons = { name: "commons", photos: commonsSource } as const;
+    const open = { name: "openverse", photos: openSource } as const;
+    const merchant: RetakeSource[] = shopping ? [{ name: "shopping", photos: shopping.then((urls) => urls.map((url) => ({ url, how: "web" }))) }] : [];
+    const sources = thing ? [page, web, ...merchant, wiki, commons, open] : [commons, wiki, open, page, web, ...merchant];
+    return searchRetake(ctx, plan, verify, sources, turnedDown, turnedDownImage, by);
+  }
+
+  const collectedSources = Promise.all([pageSource, webSource, wikiFound, commonsSource, openSource].map((p) => p.catch(() => [] as Candidate[])));
   // Size and shape first (cheap), then the two looks.
   const judge = async (c: Candidate, line: PhotoPlan): Promise<Judged | null> => {
-    // Initial discovery keeps small cover art. A paid retake has a 600 px floor.
-    const sized = await within(checkPhoto(c.url, ctx.fetcher, { exclude: excludedFiles, minSide: ctx.deep ? 600 : 250 }).catch(() => null), left());
+    // Initial discovery keeps small cover art.
+    const sized = await within(checkPhoto(c.url, ctx.fetcher, { exclude, minSide: 250 }).catch(() => null), left());
     ctx.trace?.({ step: "sized", url: c.url, how: c.how, ok: !!sized?.ok, reasons: sized?.reasons ?? ["no answer in time"] });
     if (!sized?.ok) return null;
     const verdict = await within(verify(sized.url, line).catch(() => null), left());
@@ -535,17 +651,12 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
   };
   // The Wikipedia lead is judged the moment Wikipedia answers, not after the slowest source: a camera's, a city's or a
   // breed's card ran out of time waiting for the web search before any photo was looked at (demo film, 2026-11-03).
-  // A retake of a photo waits, since its line-up needs the turned-down photo's looks; a retake for a wish with no photo
-  // yet has none to wait for (three for a house ran out their 35 s with nothing looked at, demo film, 2026-11-03).
   const early: { url?: string; judged: Promise<Judged | null>; result?: Judged | null } = { judged: Promise.resolve(null) };
-  if (!(ctx.deep && exclude[0]))
-    void wikiFound.then((w) => {
-      const c = w.find((x) => !exclude.some((e) => key(e) === key(x.url)));
-      if (c && left() > 0) Object.assign(early, { url: c.url, judged: judge(c, plan).catch(() => null).then((j) => (early.result = j)) });
-    });
+  void wikiFound.then((w) => {
+    const c = w.find((x) => !exclude.some((e) => key(e) === key(x.url)));
+    if (c && left() > 0) Object.assign(early, { url: c.url, judged: judge(c, plan).catch(() => null).then((j) => (early.result = j)) });
+  });
   const [page, web, wiki, commons, open] = await collectedSources;
-  const shown = (await turnedDown)?.seen.replace(/\s+/g, " ").trim().slice(0, 240);
-  const lineUp: PhotoPlan = shown ? { ...plan, lookalikes: [`What the photo turned down showed: ${shown}`, ...plan.lookalikes] } : plan;
   ctx.trace?.({ step: "sources", page: page!.length, web: web!.length, wikipedia: wiki!.length, commons: commons!.length, openverse: open!.length });
   // Each source's first candidate goes into the first batch, then each one's second, and so on, in the order of
   // trust: one noisy source (Commons' loose matches for a private chef) used to fill every check and starve the rest.
@@ -563,19 +674,14 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
       }
     });
   }
-  queue.splice(ctx.deep ? 16 : 12);
+  queue.splice(12);
 
   // In order, a few at a time: size and shape first (cheap), then the two looks. The first batch with a photo of the
   // very thing, well taken, ends the hunt; anything less is held while the next batch looks for better, and the best
   // held one stands when the candidates or the time run out (no photo of the wrong thing ever stands).
-  const batch = ctx.deep ? 6 : 4;
-  const hasFullResolution = (photo: Judged) => shortSide(photo.sized) >= 1080;
-  const changesBackground = (photo: Judged) => previousImage !== null && photo.sized.alpha !== previousImage.alpha;
-  const retakeOrder = (a: Judged, b: Judged) =>
-    Number(hasFullResolution(b)) - Number(hasFullResolution(a)) || Number(changesBackground(b)) - Number(changesBackground(a));
-  // Within the same verified grade, retakes prefer 1080p and a different transparency treatment before source rank.
+  const batch = 4;
   const order = (a: Judged, b: Judged) =>
-    a.grade - b.grade || (ctx.deep ? retakeOrder(a, b) : 0) || (rank.get(a.c) ?? 2) - (rank.get(b.c) ?? 2) || (a.verdict.quality === "studio" ? -1 : 0) - (b.verdict.quality === "studio" ? -1 : 0) || queue.indexOf(a.c) - queue.indexOf(b.c);
+    a.grade - b.grade || (rank.get(a.c) ?? 2) - (rank.get(b.c) ?? 2) || (a.verdict.quality === "studio" ? -1 : 0) - (b.verdict.quality === "studio" ? -1 : 0) || queue.indexOf(a.c) - queue.indexOf(b.c);
   // The early Wikipedia look stands for its file from the most trusted source that offered it with a credit (a Commons
   // copy carries its photographer and licence, Wikipedia's its article), and ranks as that source does, though it never
   // joins the queue.
@@ -589,15 +695,15 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
   // The early look counts as one of the first batch, so a search makes no more looks than before, and it joins the
   // batch that finishes after it, so a photo of the very thing ends the hunt there as it did inside the first batch.
   for (let i = 0, n = batch - (early.url ? 1 : 0); i < queue.length && left() > 0; i += n, n = batch) {
-    const judged = await Promise.all(queue.slice(i, i + n).map((c) => judge(c, lineUp)));
+    const judged = await Promise.all(queue.slice(i, i + n).map((c) => judge(c, plan)));
     const lead = joined ? null : asTwin(early.result);
     if (early.result !== undefined) joined = true;
     const good: Judged[] = [...judged.filter((j): j is Judged => !!j), ...(lead ? [lead] : []), ...(best ? [best] : [])];
     good.sort(order);
     best = good[0] ?? null;
-    if (best?.grade === 1 && (!ctx.deep || (hasFullResolution(best) && (!previousImage || changesBackground(best))))) break;
+    if (best?.grade === 1) break;
     // A photo of the very thing gets one more batch to find a better-taken one; a broad one keeps looking.
-    if (!ctx.deep && best && best.grade === 2 && ++since > 1) break;
+    if (best && best.grade === 2 && ++since > 1) break;
   }
   // An early look still running when the batches end gets what time is left; one that already finished stands even
   // when the time is up, since within() answers nothing at once for no time.
@@ -605,6 +711,119 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
     const lead = asTwin(early.result !== undefined ? early.result : await within(early.judged, left()));
     if (lead) best = [lead, ...(best ? [best] : [])].sort(order)[0]!;
   }
+  return foundPhoto(best, plan);
+}
+
+const shortSide = (photo: PhotoCheck) => Math.min(photo.width ?? 0, photo.height ?? 0);
+
+// The Retake route reserves two looks for each of at most 12 new images. Unusable files don't use a vision slot.
+const MAX_RETAKE_JUDGMENTS = 12;
+const RETAKE_CONCURRENCY = 6;
+
+async function searchRetake(
+  ctx: PhotoSearchContext,
+  plan: PhotoPlan,
+  verify: JudgePhoto,
+  sources: RetakeSource[],
+  turnedDown: Promise<PhotoVerdict | null>,
+  turnedDownImage: Promise<ProbedImage | null>,
+  by: number,
+): Promise<FoundPhoto | null> {
+  const left = () => Math.max(0, by - Date.now());
+  const exclude = ctx.exclude ?? [];
+  const queuedKeys = new Set(exclude.map(key));
+  const checkedKeys = new Set(queuedKeys);
+  type RankedCandidate = { c: Candidate; rank: number; index: number };
+  type RankedJudgment = { result: Judged; rank: number; index: number };
+  const available: RankedCandidate[] = [];
+  const judged: RankedJudgment[] = [];
+  const pendingSources = new Set<Promise<void>>();
+  const pendingChecks = new Set<Promise<void>>();
+  const stats = { page: 0, web: 0, wikipedia: 0, commons: 0, openverse: 0, ...(sources.some((s) => s.name === "shopping") ? { shopping: 0 } : {}) };
+  let visionSlots = 0;
+  let finished = false;
+  let previousImage: ProbedImage | null = null;
+  const previous = Promise.all([turnedDown, turnedDownImage]).then(([verdict, image]) => {
+    previousImage = image;
+    if (image) checkedKeys.add(key(image.url));
+    const shown = verdict?.seen.replace(/\s+/g, " ").trim().slice(0, 240);
+    return shown ? { ...plan, lookalikes: [`What the photo turned down showed: ${shown}`, ...plan.lookalikes] } : plan;
+  });
+
+  sources.forEach(({ name, photos }, rank) => {
+    const task = photos.then((candidates) => {
+      if (finished || left() <= 0) return;
+      stats[name] = candidates.length;
+      candidates.forEach((c, index) => available.push({ c, rank, index }));
+    }, () => undefined).finally(() => pendingSources.delete(task));
+    pendingSources.add(task);
+  });
+
+  const judge = async ({ c, rank, index }: RankedCandidate) => {
+    const minSide = sources[rank]?.name === "shopping" ? 300 : 600;
+    const sized = await within(checkPhoto(c.url, ctx.fetcher, { exclude, minSide, retakeBy: by }).catch(() => null), left());
+    if (finished) return;
+    const finalKey = sized?.ok ? key(sized.url) : undefined;
+    const lineUp = finalKey ? await within(previous, left()) : null;
+    if (finished) return;
+    const duplicate = !!finalKey && checkedKeys.has(finalKey);
+    ctx.trace?.({ step: "sized", url: c.url, how: c.how, ok: !!sized?.ok && !duplicate, reasons: duplicate ? ["duplicate image address"] : sized?.reasons ?? ["no answer in time"] });
+    if (!sized?.ok || !finalKey || !lineUp || duplicate || visionSlots >= MAX_RETAKE_JUDGMENTS || left() <= 0) return;
+    checkedKeys.add(finalKey);
+    let imageData: string | undefined;
+    if (!ctx.verify) {
+      const prepared = await within(retakePhotoData(sized.url, ctx.fetcher, by).then((data) => ({ data, reason: undefined }), (error: unknown) => ({
+        data: undefined, reason: error instanceof RetakeImageError ? error.message : "image preparation failed",
+      })), left());
+      if (finished) return;
+      if (!prepared?.data) {
+        ctx.trace?.({ step: "checked", url: sized.url, how: c.how, verdict: null, reason: prepared?.reason ?? "image fetch timed out" });
+        return;
+      }
+      imageData = prepared.data;
+    }
+    if (visionSlots >= MAX_RETAKE_JUDGMENTS || left() <= 0) return;
+    visionSlots++;
+    const looked = await within(verify(sized.url, lineUp, imageData).then((verdict) => ({ verdict, reason: undefined }), () => ({ verdict: null, reason: "vision check failed" })), left());
+    if (finished) return;
+    const verdict = looked?.verdict ?? null;
+    ctx.trace?.({ step: "checked", url: sized.url, how: c.how, verdict, reason: looked?.reason ?? (verdict ? undefined : "vision check timed out") });
+    const short = shortSide(sized);
+    // Thumbnail-only structured shopping may stand in after an exact check, behind regular-size results.
+    const grade = verdict ? (short < 600 ? (verdict.exact ?? verdict.ok) ? 5 : 0 : gradeOf(verdict, short)) : 0;
+    if (verdict && grade) judged.push({ result: { c, sized, verdict, grade }, rank, index });
+  };
+
+  // Pick each available source's first lead before its second. Refill when any fetch or judgment finishes, and
+  // leave a slow source pending while making progress with the others. A passing image never closes the queue.
+  while (left() > 0) {
+    available.sort((a, b) => a.index - b.index || a.rank - b.rank);
+    while (available.length && pendingChecks.size < RETAKE_CONCURRENCY && visionSlots < MAX_RETAKE_JUDGMENTS && left() > 0) {
+      const next = available.shift()!;
+      const id = key(next.c.url);
+      if (queuedKeys.has(id)) continue;
+      queuedKeys.add(id);
+      const task = judge(next).finally(() => pendingChecks.delete(task));
+      pendingChecks.add(task);
+    }
+    const pending = visionSlots >= MAX_RETAKE_JUDGMENTS ? [...pendingChecks] : [...pendingSources, ...pendingChecks];
+    if (!pending.length) break;
+    await within(Promise.race(pending), left());
+  }
+  finished = true;
+  ctx.trace?.({ step: "sources", ...stats });
+  const fullResolution = (photo: Judged) => shortSide(photo.sized) >= 1080;
+  const changesBackground = (photo: Judged) => previousImage !== null && photo.sized.alpha !== previousImage.alpha;
+  judged.sort((a, b) => a.result.grade - b.result.grade
+    || Number(fullResolution(b.result)) - Number(fullResolution(a.result))
+    || Number(changesBackground(b.result)) - Number(changesBackground(a.result))
+    || a.rank - b.rank
+    || Number(b.result.verdict.quality === "studio") - Number(a.result.verdict.quality === "studio")
+    || a.index - b.index);
+  return foundPhoto(judged[0]?.result ?? null, plan);
+}
+
+function foundPhoto(best: Judged | null, plan: PhotoPlan): FoundPhoto | null {
   if (!best) return null;
   const { c, sized, verdict, grade } = best;
   const image: MediaImage = c.commons
@@ -746,7 +965,7 @@ export function brandPhotos(raw: string): string[] {
 
 /** How a hunt's photo search went, as counts for one log line: never a title or an address, hosts at most. */
 export interface PhotoTally {
-  sources: { page: number; web: number; wikipedia: number; commons: number; openverse: number } | null;
+  sources: { page: number; web: number; wikipedia: number; commons: number; openverse: number; shopping?: number } | null;
   web: { said: number; read: number; readOk: number; photos: number } | null;
   sized: number;
   sizedOk: number;
@@ -764,7 +983,7 @@ export interface PhotoTally {
 export function photoTally(): { seen: PhotoTally; trace: (t: PhotoTrace) => void } {
   const seen: PhotoTally = { sources: null, web: null, sized: 0, sizedOk: 0, judged: 0, unjudged: 0, setAside: {} };
   const trace = (t: PhotoTrace) => {
-    if (t.step === "sources") seen.sources = { page: t.page, web: t.web, wikipedia: t.wikipedia, commons: t.commons, openverse: t.openverse };
+    if (t.step === "sources") seen.sources = { page: t.page, web: t.web, wikipedia: t.wikipedia, commons: t.commons, openverse: t.openverse, ...(t.shopping !== undefined ? { shopping: t.shopping } : {}) };
     else if (t.step === "web") {
       const w = seen.web ?? { said: 0, read: 0, readOk: 0, photos: 0 };
       seen.web = { said: w.said + t.said.length, read: w.read + t.read.length, readOk: w.readOk + t.read.filter((r) => r.ok).length, photos: w.photos + t.read.reduce((n, r) => n + r.photos, 0) };
@@ -775,7 +994,10 @@ export function photoTally(): { seen: PhotoTally; trace: (t: PhotoTrace) => void
       else if (why) seen.setAside[why] = (seen.setAside[why] ?? 0) + 1;
     } else if (t.step === "checked") {
       if (t.verdict) seen.judged++;
-      else seen.unjudged++;
+      else {
+        seen.unjudged++;
+        if (t.reason) seen.setAside[t.reason] = (seen.setAside[t.reason] ?? 0) + 1;
+      }
     }
   };
   return { seen, trace };

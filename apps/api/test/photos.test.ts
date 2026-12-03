@@ -5,7 +5,7 @@ vi.mock("node:dns/promises", async (importOriginal) => ({ ...(await importOrigin
 import type { Draft, Meta, PriceOption } from "../src/agent/agent";
 import { mergeFast } from "../src/agent/find";
 import { wikimediaRendering } from "../src/agent/media";
-import { checkPhoto, findPhoto, gradeOf, openversePhotos, verifyPhoto, webPhotoUrls, wikipediaLeadPhotos, type FoundPhoto, type PhotoPlan, type PhotoVerdict } from "../src/agent/photos";
+import { checkPhoto, findPhoto, gradeOf, openversePhotos, photoTally, verifyPhoto, webPhotoUrls, wikipediaLeadPhotos, type FoundPhoto, type PhotoPlan, type PhotoVerdict } from "../src/agent/photos";
 import { imageResponse, jpegHeader, pngHeader } from "./images";
 
 /**
@@ -78,6 +78,49 @@ describe("the photo check", () => {
     const alias = "https://example.com/q3-download.jpg";
     const fixture = imagesAt({ [BIG]: [3000, 2000] }, (url) => url === alias ? Response.redirect(BIG, 302) : null);
     expect(await checkPhoto(alias, fixture, { exclude: [BIG] })).toMatchObject({ ok: false, url: BIG, reasons: ["already shown"] });
+  });
+
+  it("sniffs a public redirect's bytes and only retries an unsupported range once", async () => {
+    const alias = "https://shop.example/q3-download.jpg";
+    const target = "https://shop.example/images/q3.bin";
+    const calls: { url: string; range: string | null }[] = [];
+    const fetcher = (async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      expect(init?.method ?? "GET").toBe("GET");
+      expect(init?.redirect).toBe("manual");
+      expect(headers.get("accept")).toContain("image/jpeg");
+      const range = headers.get("range");
+      calls.push({ url, range });
+      if (url === alias) return new Response(null, { status: 302, headers: { location: "/images/q3.bin" } });
+      if (range) return new Response(null, { status: 416 });
+      return imageResponse(jpegHeader(1500, 1200), "application/octet-stream");
+    }) as typeof fetch;
+    expect(await checkPhoto(alias, fetcher, { retakeBy: Date.now() + 2_000 })).toMatchObject({ ok: true, url: target, width: 1500, height: 1200 });
+    expect(calls.map(({ url, range }) => [url, range !== null])).toEqual([[alias, true], [target, true], [alias, false], [target, false]]);
+  });
+
+  it("does not retry blocks, parse interstitials as images, or follow unsafe redirects", async () => {
+    const blocked = "https://shop.example/blocked.jpg";
+    const interstitial = "https://shop.example/web-page.jpg";
+    const unsafe = "https://shop.example/redirect.jpg";
+    const transient = "https://shop.example/temporary.jpg";
+    const web = vi.fn(async (input: string | URL) => {
+      switch (String(input)) {
+        case blocked: return new Response(null, { status: 403 });
+        case interstitial: return new Response("<!doctype html><title>Sign in</title>", { headers: { "content-type": "image/jpeg" } });
+        case unsafe: return Response.redirect("http://127.0.0.1/image.jpg", 302);
+        case transient: return new Response(null, { status: 502 });
+        default: throw new Error("Unexpected fetch");
+      }
+    });
+    const fetcher = web as unknown as typeof fetch;
+    const by = Date.now() + 2_000;
+    expect((await checkPhoto(blocked, fetcher, { retakeBy: by })).reasons).toEqual(["image host blocked or rate limited the request"]);
+    expect((await checkPhoto(interstitial, fetcher, { retakeBy: by })).reasons).toEqual(["image URL returned a web page"]);
+    expect((await checkPhoto(unsafe, fetcher, { retakeBy: by })).reasons).toEqual(["unsafe or invalid image address or redirect"]);
+    expect((await checkPhoto(transient, fetcher, { retakeBy: by })).reasons).toEqual(["image host HTTP 502"]);
+    expect(web.mock.calls.map(([url]) => String(url))).toEqual([blocked, interstitial, unsafe, transient, transient]);
   });
 });
 
@@ -271,6 +314,92 @@ describe("the photo search (owner, 2026-10-29: 'Not any photo will do!!', 'right
       verify: passing([BIG, MAKER, opaque, cutout]),
     });
     expect(found?.image).toMatchObject({ url: cutout, width: 1440, height: 1080 });
+  });
+
+  it("judges public photos before shopping settles and keeps looking after a full-resolution pass", async () => {
+    const cutout = "https://merchant.example/photos/q3-cutout.png";
+    const alternative = "https://merchant.example/photos/q3-profile.jpg";
+    let scraped!: (urls: string[]) => void;
+    const shoppingPhotos = new Promise<string[]>((resolve) => { scraped = resolve; });
+    const web = imagesAt({ [BIG]: [2000, 1500], [MAKER]: [2000, 1500], [alternative]: [2000, 1500] }, (url) => {
+      if (url === cutout) return imageResponse(pngHeader(1440, 1080), "application/octet-stream");
+      return wikipedia({})(url);
+    });
+    const { seen, trace } = photoTally();
+    const asked: string[] = [];
+    const verify = passing([BIG, MAKER, alternative, cutout], asked);
+    const found = await findPhoto(planMeta(leicaPlan()), leica, {
+      deep: true, exclude: [BIG], by: Date.now() + 1_000, fetcher: web, webPhotos: async () => [MAKER], shoppingPhotos, trace,
+      verify: async (url) => {
+        if (url === MAKER) scraped([cutout, alternative]);
+        return verify(url);
+      },
+    });
+    expect(asked.slice(0, 2)).toEqual([BIG, MAKER]);
+    expect(asked.slice(2).sort()).toEqual([cutout, alternative].sort());
+    expect(found).toMatchObject({ how: "web", image: { url: cutout } });
+    expect(seen.sources?.shopping).toBe(2);
+    expect(seen.judged).toBe(3);
+  });
+
+  it("moves beyond invalid or duplicate candidates without spending the twelve new-photo checks", async () => {
+    const missing = Array.from({ length: 17 }, (_, i) => `https://shop.example/missing-${i}.jpg`);
+    const valid = Array.from({ length: 14 }, (_, i) => `https://merchant.example/q3-${i}.jpg`);
+    const alias = "https://shop.example/alias.jpg";
+    const web = imagesAt(Object.fromEntries(valid.map((url) => [url, [1600, 1200] as [number, number]])), (url) =>
+      url === alias ? Response.redirect(valid[0]!, 302) : wikipedia({})(url));
+    const asked: string[] = [];
+    const { seen, trace } = photoTally();
+    const found = await findPhoto(planMeta(leicaPlan()), leica, {
+      deep: true, fetcher: web, webPhotos: async () => [...missing, valid[0]!, alias, ...valid.slice(1)], verify: passing(valid, asked), trace,
+    });
+    expect(found).not.toBeNull();
+    expect(asked).toHaveLength(12);
+    expect(new Set(asked).size).toBe(12);
+    expect(seen.setAside).toMatchObject({ "image no longer available": 17, "duplicate image address": 1 });
+  });
+
+  it("uses a structured shopping thumbnail only as a verified fallback", async () => {
+    const thumb = "https://merchant.example/q3-from-shopping.jpg";
+    const tinyPublic = "https://shop.example/q3-web-320.jpg";
+    const web = imagesAt({ [thumb]: [420, 329], [tinyPublic]: [420, 329], [MAKER]: [1500, 1200] }, wikipedia({}));
+    const asked: string[] = [];
+    const context = { deep: true, fetcher: web, webPhotos: async () => [tinyPublic], shoppingPhotos: Promise.resolve([thumb]) };
+    expect(await findPhoto(planMeta(leicaPlan()), leica, { ...context, verify: passing([thumb], asked) }))
+      .toMatchObject({ how: "web", grade: 5, image: { url: thumb, width: 420, height: 329 } });
+    expect(asked).toEqual([thumb]);
+    expect(await findPhoto(planMeta(leicaPlan()), leica, { ...context, verify: async () => ({ seen: "similar", fits: [[], []], quality: "studio", clean: true, ok: false, exact: false, near: true }) })).toBeNull();
+    expect(await findPhoto(planMeta(leicaPlan()), leica, { ...context, webPhotos: async () => [MAKER], verify: passing([thumb, MAKER]) }))
+      .toMatchObject({ image: { url: MAKER } });
+  });
+
+  it("gives both real Retake looks sniffed image bytes and counts a failed full read", async () => {
+    const unavailable = "https://shop.example/q3-session.jpg";
+    const web = (async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === unavailable) {
+        const range = new Headers(init?.headers).has("range");
+        return range ? imageResponse(jpegHeader(1500, 1200), "image/jpeg") : new Response("<html>Sign in</html>");
+      }
+      if (url === MAKER) return imageResponse(jpegHeader(1500, 1200), "application/octet-stream");
+      return wikipedia({})(url) ?? new Response(null, { status: 404 });
+    }) as typeof fetch;
+    const plan = leicaPlan({ lookalikes: [] });
+    const calls: string[] = [];
+    const meta: Meta = {
+      responses: async (body) => {
+        const input = body.input as { content: { text?: string; image_url?: string }[] }[];
+        const content = input[0]!.content;
+        calls.push(content[1]!.image_url!);
+        const letter = content[0]!.text!.split("\n").find((line) => line.endsWith(plan.identity))!.charAt(0);
+        return { text: JSON.stringify({ seen: plan.identity, fits: [letter], subject: true, quality: "studio", clean: true }) } as never;
+      },
+    };
+    const { seen, trace } = photoTally();
+    const found = await findPhoto(meta, leica, { deep: true, fetcher: web, plan: Promise.resolve(plan), webPhotos: async () => [unavailable, MAKER], trace });
+    expect(found?.image.url).toBe(MAKER);
+    expect(calls).toEqual(Array(2).fill(`data:image/jpeg;base64,${Buffer.from(jpegHeader(1500, 1200)).toString("base64")}`));
+    expect(seen).toMatchObject({ sizedOk: 2, judged: 1, unjudged: 1, setAside: { "image URL returned a web page": 1 } });
   });
 
   it("plans from the wish's own title when the model can't, and gives up with null when nothing passes", async () => {
