@@ -17,7 +17,9 @@ import { admittedInferencePolicy, inferenceFor, inferenceReady, type InferenceDe
 import { RateLimiter, clientIp } from "./ratelimit";
 import { SpendLimitError } from "./spend";
 import { photoReference, readSantaPhoto } from "./santa-photo";
-import { findSantaRetailer, type SantaCandidateEvent } from "./santa-retailer";
+import { findSantaRetailer, santaProductMatches, type SantaCandidateEvent } from "./santa-retailer";
+import { directSellerUrl } from "./seller-candidates";
+import type { StructuredListing, StructuredShopping } from "./structured-shopping";
 import { readSellerLinkPage, sellerUrl } from "./wish-seller-link";
 
 export type { SantaCandidateEvent } from "./santa-retailer";
@@ -38,7 +40,9 @@ const SANTA_SITE = /^https:\/\/(?:[a-z0-9-]+\.)?santas-hit-list\.pages\.dev$/;
 export const santaOrigin = (origin: string) => SANTA_SITE.test(origin) || origin === "http://localhost:5173";
 
 type Product = { url: string; store: string; sku?: string; photo?: string };
-export type SantaPrice = { name: string; kind: "checked" | "estimate" | "manual"; priceCents: number | null; currency: string; source?: string; checkedAt?: string; product?: Product };
+type DirectPrice = { name: string; kind: "checked" | "estimate" | "manual"; priceCents: number | null; currency: string; source?: string; checkedAt?: string; product?: Product };
+type ListedPrice = { name: string; kind: "listed"; priceCents: number; currency: string; merchant: string; listedAt: string; product: Product & { photo: string } };
+export type SantaPrice = DirectPrice | ListedPrice;
 export interface SantaDiscovery {
   funding: "credit-only";
   /** One result per input, in order. The adapter owns its independent credit checks and must honor cancellation. */
@@ -49,6 +53,7 @@ type SantaDeps = InferenceDeps & {
   webFetch?: Fetcher;
   hostedHunt?: HostedHunt;
   santaDiscovery?: SantaDiscovery;
+  shopping?: StructuredShopping;
   /** Explicitly supplied by synthetic smoke or fixture tests. The production route does not log candidate URLs. */
   onCandidate?: (event: SantaCandidateEvent) => void;
 };
@@ -76,7 +81,7 @@ export async function ensureSantaUser(db: Db): Promise<void> {
     [SANTA_USER_ID, AI_CONSENT_VERSION],
   );
 }
-const manual = (name: string): SantaPrice => ({ name, kind: "manual", priceCents: null, currency: "USD" });
+const manual = (name: string): DirectPrice => ({ name, kind: "manual", priceCents: null, currency: "USD" });
 
 async function product(url: string, store: string, sku: string | undefined, image: string | undefined, deps: SantaDeps): Promise<Product> {
   const photo = await photoReference(image, url, deps.jwtSecret, deps.now());
@@ -137,7 +142,7 @@ export function santaRequest(texts: string[]): Record<string, unknown> {
 const estimates = z.object({ items: z.array(z.object({
   name: z.string().max(200), estimateCents: z.number(),
 })).max(SANTA_MAX_ITEMS) });
-function readEstimates(text: string, texts: string[]): SantaPrice[] {
+function readEstimates(text: string, texts: string[]): DirectPrice[] {
   let parsed: z.infer<typeof estimates> | null = null;
   try { parsed = estimates.parse(JSON.parse(text)); } catch { /* every gift falls back to manual */ }
   if (parsed?.items.length !== texts.length) return texts.map(manual);
@@ -148,7 +153,7 @@ function readEstimates(text: string, texts: string[]): SantaPrice[] {
   });
 }
 
-async function discoverProducts(texts: string[], deps: SantaDeps, signal: AbortSignal, estimatesReady: boolean): Promise<(SantaPrice | null)[]> {
+async function discoverProducts(texts: string[], deps: SantaDeps, signal: AbortSignal, estimatesReady: boolean): Promise<(DirectPrice | null)[]> {
   const discovery = estimatesReady ? deps.santaDiscovery : undefined;
   const hosted = deps.hostedHunt;
   const injected = discovery?.funding === "credit-only"
@@ -177,37 +182,96 @@ async function discoverProducts(texts: string[], deps: SantaDeps, signal: AbortS
   }));
 }
 
-async function priceTexts(texts: string[], deps: SantaDeps): Promise<SantaPrice[]> {
+const currencies = new Set(Intl.supportedValuesOf("currency"));
+const retrievalDate = z.string().datetime({ offset: true });
+
+async function listedPrice(said: string, listings: readonly StructuredListing[], deps: SantaDeps): Promise<ListedPrice | null> {
+  for (const listing of listings) {
+    const url = directSellerUrl(listing.url);
+    const merchant = tidy(listing.merchant);
+    const name = tidy(listing.name, 120);
+    const priceCents = Math.round(listing.price.amount * 100);
+    if (!url || !merchant || !name || !Number.isSafeInteger(priceCents) || priceCents < 1 || priceCents > MAX_ESTIMATE_CENTS ||
+      !currencies.has(listing.price.currency) || !retrievalDate.safeParse(listing.listedAt).success ||
+      !santaProductMatches(said, listing, "shopping")) continue;
+    const found = await product(url, merchant, listing.sku, listing.image, deps);
+    if (!found.photo) continue;
+    return { name, kind: "listed", priceCents, currency: listing.price.currency, merchant, listedAt: listing.listedAt,
+      product: { ...found, photo: found.photo } };
+  }
+  return null;
+}
+
+async function discoverListings(texts: string[], shopping: StructuredShopping, deps: SantaDeps, signal: AbortSignal) {
+  const shoppingMs = 17_000;
+  const shoppingSignal = AbortSignal.any([signal, AbortSignal.timeout(shoppingMs)]);
+  return Promise.all(texts.map(async (said) => {
+    try {
+      const listings = await within(shopping.find(said, shoppingSignal, SANTA_USER_ID), shoppingMs);
+      return listings ? await listedPrice(said, listings, deps) : null;
+    } catch { return null; }
+  }));
+}
+
+async function checkListing(said: string, listing: ListedPrice | null, deps: SantaDeps, signal: AbortSignal): Promise<SantaPrice | null> {
+  if (!listing || signal.aborted) return listing;
+  try {
+    const match = await within(findSantaRetailer(said, [{ url: listing.product.url, name: listing.name }],
+      deps.webFetch ?? publicFetch, deps.onCandidate), 5_000);
+    if (signal.aborted || match?.offer?.kind !== "checked" || match.url !== listing.product.url ||
+      listing.product.sku && match.sku && listing.product.sku !== match.sku) return listing;
+    const name = tidy(match.name, 120) || listing.name;
+    const checked = await product(match.url, listing.merchant, match.sku, match.image, deps);
+    return { name, kind: "checked", priceCents: Math.round(match.offer.amount * 100), currency: match.offer.currency,
+      source: host(match.url), checkedAt: deps.now().toISOString(), product: { ...checked, photo: checked.photo ?? listing.product.photo } };
+  } catch { return listing; }
+}
+
+async function fallbackPrices(texts: string[], deps: SantaDeps, estimatesFunded: boolean, requestSignal?: AbortSignal): Promise<DirectPrice[]> {
+  if (estimatesFunded) {
+    try { await inferenceReady(deps, SANTA_USER_ID, SANTA_PERSON_USD); }
+    catch { estimatesFunded = false; }
+  }
+  const deadline = AbortSignal.timeout(21_000);
+  const signal = requestSignal ? AbortSignal.any([requestSignal, deadline]) : deadline;
+  const found = await discoverProducts(texts, deps, signal, estimatesFunded);
+  const missing = texts.filter((_, i) => found[i]?.priceCents == null);
+  if (!missing.length) return found.map((item, i) => item ?? manual(texts[i]!));
+  let estimates = missing.map(manual);
+  if (estimatesFunded) {
+    try {
+      const meta = inferenceFor(deps, SANTA_USER_ID, "santa", { personUsd: SANTA_PERSON_USD, signal });
+      estimates = readEstimates((await meta.responses(santaRequest(missing))).text, missing);
+    } catch (e) {
+      console.warn("santa estimate unavailable", e instanceof SpendLimitError ? "budget" : "other");
+    }
+  }
+  let next = 0;
+  return found.map((item) => {
+    if (item && item.priceCents !== null) return item;
+    const estimate = estimates[next++]!;
+    return item ? { ...estimate, name: item.name, product: item.product } : estimate;
+  });
+}
+
+async function priceTexts(texts: string[], deps: SantaDeps, listedMode: boolean, requestSignal: AbortSignal): Promise<SantaPrice[]> {
   try {
     let estimatesFunded = false;
     try {
       estimatesFunded = admittedInferencePolicy(deps.inference, deps.now().getTime()).funding.paymentMethodOnFile === false;
     } catch { /* Hosted discovery can run under its separate policy. */ }
-    if (!estimatesFunded && !deps.hostedHunt) return texts.map(manual);
+    const shopping = listedMode ? deps.shopping : undefined;
+    if (!estimatesFunded && !deps.hostedHunt && !shopping) return texts.map(manual);
     await ensureSantaUser(deps.db);
-    if (estimatesFunded) {
-      try { await inferenceReady(deps, SANTA_USER_ID, SANTA_PERSON_USD); }
-      catch { estimatesFunded = false; }
-    }
-    const signal = AbortSignal.timeout(21_000);
-    const found = await discoverProducts(texts, deps, signal, estimatesFunded);
-    const missing = texts.filter((_, i) => found[i]?.priceCents == null);
-    if (!missing.length) return found.map((item, i) => item ?? manual(texts[i]!));
-    let estimates = missing.map(manual);
-    if (estimatesFunded) {
-      try {
-        const meta = inferenceFor(deps, SANTA_USER_ID, "santa", { personUsd: SANTA_PERSON_USD, signal });
-        estimates = readEstimates((await meta.responses(santaRequest(missing))).text, missing);
-      } catch (e) {
-        console.warn("santa estimate unavailable", e instanceof SpendLimitError ? "budget" : "other");
-      }
-    }
+    if (!shopping) return await fallbackPrices(texts, deps, estimatesFunded);
+    const listings = await discoverListings(texts, shopping, deps, requestSignal);
+    const missing = texts.filter((_, i) => !listings[i]);
+    const [found, fallback] = await Promise.all([
+      Promise.all(listings.map((listing, i) => checkListing(texts[i]!, listing, deps, requestSignal))),
+      missing.length ? fallbackPrices(missing, deps, estimatesFunded, requestSignal) : [],
+    ]);
     let next = 0;
-    return found.map((item) => {
-      if (item && item.priceCents !== null) return item;
-      const estimate = estimates[next++]!;
-      return item ? { ...estimate, name: item.name, product: item.product } : estimate;
-    });
+    return found.map((listing) => listing ?? fallback[next++]!);
   } catch (e) {
     // Fixed metadata only. Budget spent, AI off or a provider error all leave the price for the person to type.
     console.warn("santa estimate unavailable", e instanceof SpendLimitError ? "budget" : "other");
@@ -240,7 +304,7 @@ export function santaRoutes(deps: SantaDeps) {
     const texts = items.flatMap((i) => ("text" in i ? [i.text] : []));
     const [links, guesses] = await Promise.all([
       Promise.all(items.map((i) => ("url" in i ? priceLink(i.url, deps) : null))),
-      texts.length ? priceTexts(texts, deps) : Promise.resolve([] as SantaPrice[]),
+      texts.length ? priceTexts(texts, deps, c.req.query("listed") === "1", c.req.raw.signal) : Promise.resolve([] as SantaPrice[]),
     ]);
     let next = 0;
     return c.json({ items: items.map((_, i) => links[i] ?? guesses[next++]!) });

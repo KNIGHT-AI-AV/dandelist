@@ -31,17 +31,21 @@ const differentProduct = (name: string, wish: string) => {
 };
 
 /** All literal model/brand/variant words still have to be present. Only broad product classes have aliases. */
-export function santaProductMatches(wish: string, identity: SellerLead): boolean {
+export function santaProductMatches(wish: string, identity: SellerLead, evidence?: "shopping"): boolean {
   const requested = words(wish);
   if (!requested.size || differentProduct(identity.name, wish)) return false;
   const named = compounds([identity.name, identity.brand, identity.sku, identity.color, identity.dialColor, identity.size].filter(Boolean).join(" "));
   const classification = normalize([identity.name, identity.category, identity.description].filter(Boolean).join(" "));
+  const shoppingTitle = evidence === "shopping" ? normalize([identity.brand, identity.name].filter(Boolean).join(" ")) : "";
   const isbn = /^97[89]\d{10}$/.test(identity.sku ?? "");
   const pictureBook = /\b(?:picture books?|board books?|illustrated(?:\s+children['’]s)? books?|illustrated story|read[ -]aloud)\b/.test(classification) ||
     (isbn && /\billustrat(?:ed|ions?|or)\b/.test(classification));
-  const childBook = pictureBook && /\b(?:kids|board books?|read[ -]aloud|bedtime)\b/.test(classification);
-  const golfClub = /\bgolf\b/.test(classification) && /\b(?:clubs?|drivers?|putters?|irons?|wedges?)\b/.test(classification);
-  const toy = /\b(?:toys?|playsets?|play vehicles?|pretend play|die[ -]cast|remote[ -]control)\b/.test(classification);
+  const childBook = pictureBook && (/\b(?:kids|board books?|read[ -]aloud|bedtime)\b/.test(classification) ||
+    (!!shoppingTitle && /\byoung readers\b/.test(classification)));
+  const namedGolfClub = /\b(?:callaway|taylormade|titleist|pxg)\b/.test(shoppingTitle) && /\b(?:drivers?|putters?|irons?|wedges?)\b/.test(shoppingTitle);
+  const golfClub = namedGolfClub || (/\bgolf\b/.test(classification) && /\b(?:clubs?|drivers?|putters?|irons?|wedges?)\b/.test(classification));
+  const legoVehicle = /\blego\b/.test(shoppingTitle) && /\b(?:building set|lego (?:city|duplo|technic)|lego rides)\b/.test(shoppingTitle);
+  const toy = legoVehicle || /\b(?:toys?|playsets?|play vehicles?|pretend play|die[ -]cast|remote[ -]control)\b/.test(classification);
   const dial = requested.has("dial");
   const dialColors = (label: string) => [...COLORS].filter((color) =>
     new RegExp("\\b" + color + "\\s+dial\\b|\\bdial\\s*:\\s*(?:mint\\s+)?" + color + "\\b").test(normalize(label)));

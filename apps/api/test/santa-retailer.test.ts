@@ -1,9 +1,10 @@
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate, type Db } from "../src/db";
-import { santaRoutes, type SantaCandidateEvent } from "../src/santa";
+import { SANTA_USER_ID, santaRoutes, type SantaCandidateEvent } from "../src/santa";
 import { santaProductMatches } from "../src/santa-retailer";
 import { directSellerUrl, searchProduct, type SellerCandidate } from "../src/seller-candidates";
+import type { StructuredListing } from "../src/structured-shopping";
 
 vi.mock("node:dns/promises", async (original) => ({
   ...(await original<object>()), lookup: async () => [{ address: "93.184.215.14", family: 4 }],
@@ -113,6 +114,74 @@ describe("Santa retailer discovery", () => {
     expect(searchProduct({ name: "Product", url, offer: { amount: 25, currency: "USD", label: "per month" } }, url)?.price).toBeUndefined();
   });
 
+  it("finds the five structured gifts, verifies one seller price and uses hosted discovery only for a thin result or a legacy client", async () => {
+    const [, fire, fireUrl] = tests[0];
+    const [, driver, clubUrl] = tests[1];
+    const [, book, bookUrl] = tests[2];
+    const [, perfume, perfumeUrl] = tests[3];
+    const [, watch, watchUrl] = tests[4];
+    const listedAt = "2026-12-03T02:59:00.000Z";
+    const merchants = ["Target", "DICK'S Sporting Goods", "Barnes & Noble", "CHANEL", "Authorized Watch Dealer"];
+    const blackDriver = driver.replace(" Driver", " Black Driver");
+    const names = [fire, blackDriver, book, perfume, watch];
+    const details: Partial<StructuredListing>[] = [
+      {}, { brand: "TaylorMade" }, { description: "A richly illustrated picture book for young readers." },
+      { brand: "CHANEL" }, { brand: "Rolex", description: "The watch features a mint green dial." },
+    ];
+    const byWish = new Map(tests.map(([wish, , url, amount], i): [string, StructuredListing] => [wish,
+      { name: names[i]!, url, merchant: merchants[i]!, image: "https://encrypted-tbn0.gstatic.com/shopping?q=fixture", listedAt,
+        price: { amount: amount ?? 18500, currency: "USD" }, ...details[i] },
+    ]));
+    const wrongVariantUrl = "https://retailer.example/blue-golf-driver";
+    const accessoryUrl = "https://retailer.example/driver-headcover";
+    const fallbackWish = "art supplies";
+    const fallbackUrl = "https://retailer.example/art-supplies";
+    const primary = (name: string, url: string, price: number) => responseHtml(page(name,
+      { "@type": "Product", name, url, offers: offer(url, price) }, `<p>USD ${price.toFixed(2)}</p><button>Add to cart</button>`));
+    const read = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === fireUrl) return primary(fire, fireUrl, 32.99);
+      if (url === fallbackUrl) return primary("Art supplies kit", fallbackUrl, 28);
+      return new Response(null, { status: url === bookUrl ? 429 : 403 });
+    });
+    const shopping = { find: vi.fn(async (wish: string, _signal: AbortSignal, _userId: string) => {
+      const listing = byWish.get(wish);
+      if (!listing) return [];
+      if (wish === tests[1][0]) return [
+        { ...listing, name: driver + " Headcover", url: accessoryUrl },
+        { ...listing, name: blackDriver.replace("Black", "Blue"), url: wrongVariantUrl },
+        listing,
+      ];
+      return [listing];
+    }) };
+    const fallback = vi.fn(async (wish: string) => wish === fallbackWish ? [{ name: "Art supplies kit", url: fallbackUrl }] : []);
+    const app = santaRoutes({ db, now, jwtSecret: secret, webFetch: read as typeof fetch, shopping, hostedHunt: { find: fallback } });
+    const request = (path: string, descriptions: string[]) => app.request(path, { method: "POST",
+      body: JSON.stringify({ items: descriptions.map((text) => ({ text })) }) });
+    const res = await request("/price?listed=1", [...tests.map(([wish]) => wish), fallbackWish]);
+    const { items } = (await res.json()) as { items: Record<string, unknown>[] };
+    expect(res.status).toBe(200);
+    expect(items[0]).toMatchObject({ name: fire, kind: "checked", priceCents: 3299, source: "target.com", checkedAt: now().toISOString(),
+      product: { url: fireUrl, store: merchants[0], photo: expect.stringMatching(/^\/santa\/photo\//) } });
+    expect(items.slice(1, 5)).toMatchObject([clubUrl, bookUrl, perfumeUrl, watchUrl].map((url, i) => ({
+      name: names[i + 1], kind: "listed", merchant: merchants[i + 1], listedAt, priceCents: [64999, 1999, 15800, 1850000][i], currency: "USD",
+      product: { url, store: merchants[i + 1], photo: expect.stringMatching(/^\/santa\/photo\//) },
+    })));
+    for (const result of items.slice(1, 5)) {
+      expect(result).not.toHaveProperty("checkedAt");
+      expect(result).not.toHaveProperty("source");
+    }
+    expect(items[5]).toMatchObject({ name: "Art supplies kit", kind: "checked", priceCents: 2800 });
+    expect(fallback.mock.calls.map(([wish]) => wish)).toEqual([fallbackWish]);
+    expect(shopping.find.mock.calls.map(([, , user]) => user)).toEqual(Array(6).fill(SANTA_USER_ID));
+    expect(read.mock.calls.map(([url]) => url)).not.toContain(wrongVariantUrl);
+    expect(read.mock.calls.map(([url]) => url)).not.toContain(accessoryUrl);
+    const old = await request("/price", [tests[0][0]]);
+    expect(await old.json()).toMatchObject({ items: [{ kind: "manual", name: tests[0][0] }] });
+    expect(shopping.find).toHaveBeenCalledTimes(6);
+    expect(fallback.mock.calls.map(([wish]) => wish)).toEqual([fallbackWish, tests[0][0]]);
+  });
+
   it("does not substitute a similar model, brand, color, format or accessory", () => {
     expect(santaProductMatches("Sony WH-1000XM5", { name: "Sony WH-1000XM50" })).toBe(false);
     expect(santaProductMatches("Chanel No. 5", { name: "CHANEL N°19 Eau de Parfum Spray" })).toBe(false);
@@ -120,5 +189,7 @@ describe("Santa retailer discovery", () => {
     expect(santaProductMatches("firetruck toy", { name: "Ford fire truck", category: "Commercial trucks" })).toBe(false);
     expect(santaProductMatches("kids' dinosaur picture book", { name: "Dinosaur Guide", category: "Adult reference books" })).toBe(false);
     expect(santaProductMatches("black luxury golf club", { name: "Black TaylorMade Driver Headcover", category: "Golf Clubs" })).toBe(false);
+    expect(santaProductMatches("firetruck toy", { name: "LEGO City Rides Fire Truck" }, "shopping")).toBe(true);
+    expect(santaProductMatches("firetruck toy", { name: "LEGO City Fire Truck replacement wheel" }, "shopping")).toBe(false);
   });
 });
