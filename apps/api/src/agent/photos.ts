@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { SEARCH_INCLUDE, searchResults } from "../dream/context";
+import { MembershipError } from "../membership-errors";
+import { SpendLimitError } from "../spend-reservations";
 import type { Draft, Meta } from "./agent";
 import { CLAUDE_IMAGE_BYTES, COMMONS_UA, commonsImage, commonsPhotos, flickrRendering, imageInfo, photoData, probeImage, shopifyRendering, wikimediaRendering, type CommonsPhoto, type MediaImage, type MediaKind, type ProbedImage } from "./media";
 import { photoCandidates, readProduct, wishWords } from "./quick";
@@ -49,6 +51,8 @@ export interface PhotoCheck {
   alpha?: boolean;
   /** Why it failed, in plain words, for the agent and the logs. */
   reasons: string[];
+  /** It failed because the image could not be read, not because of what it is. */
+  fetch?: boolean;
 }
 
 /** What the two looks said about one photo. */
@@ -84,7 +88,9 @@ export interface FoundPhoto {
 /** Names that mark a picture as something other than a photograph of the thing. */
 const NOT_A_PHOTO = /logo|icon|sprite|avatar|favicon|placeholder|blank|pixel|badge|flag[_ .-]|banner|emblem|coat[_ -]of[_ -]arms|seal[_ .-]of|locator|location[_ -]map|[_ -]map[_ .-]|map[_ -]of|diagram|chart|signature|wordmark|\.svg(\?|$)|\.gif(\?|$)/i;
 
-const key = (raw: string) => raw.replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase();
+/** One address per image; a Wikimedia rendering (…/thumb/a/ab/F.jpg/1280px-F.jpg) is its original's file (…/a/ab/F.jpg). */
+const key = (raw: string) => raw.replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase()
+  .replace(/^(https:\/\/upload\.wikimedia\.org\/wikipedia\/[^/]+\/)thumb\/([0-9a-f]\/[0-9a-f]{2}\/[^/]+)\/\d+px-[^/]+$/, "$1$2");
 const unfence = (text: string) => text.replace(/^```(?:json)?\s*|\s*```$/g, "");
 
 /**
@@ -103,10 +109,17 @@ export async function checkPhoto(url: string, fetcher: Fetcher, opts: { exclude?
   if (opts.exclude?.some((x) => key(x) === key(url))) reasons.push("already shown");
   if (NOT_A_PHOTO.test(path)) reasons.push("named like a logo, map, flag or diagram");
   if (reasons.length) return { ok: false, url, reasons };
-  const retake = opts.retakeBy === undefined ? undefined : await readRetakeImage(url, fetcher, opts.retakeBy, true);
-  if (retake && "reason" in retake) return { ok: false, url, reasons: [retake.reason] };
+  let retake = opts.retakeBy === undefined ? undefined : await readRetakeImage(url, fetcher, opts.retakeBy, true);
+  // Wikimedia rate-limits reads of original files far harder than its cached renderings (measured 2026-12-03: originals
+  // 429 with Retry-After 600, the 1280 px rendering of the same file 206).
+  const rendering = retake && "reason" in retake && retake.reason === BLOCKED ? wikimediaRendering(url, 1280) : null;
+  if (rendering && rendering !== url) {
+    const again = await readRetakeImage(rendering, fetcher, opts.retakeBy!, true);
+    if ("image" in again) retake = again;
+  }
+  if (retake && "reason" in retake) return { ok: false, url, reasons: [retake.reason], fetch: true };
   const img = retake?.image ?? await probeImage(url, fetcher);
-  if (!img) return { ok: false, url, reasons: ["didn't open as an image"] };
+  if (!img) return { ok: false, url, reasons: ["didn't open as an image"], fetch: true };
   if (opts.exclude?.some((x) => key(x) === key(img.url))) reasons.push("already shown");
   if (retake && img.url !== url) {
     try {
@@ -126,7 +139,21 @@ export async function checkPhoto(url: string, fetcher: Fetcher, opts: { exclude?
 const RETAKE_IMAGE_ACCEPT = "image/jpeg,image/png;q=0.95,image/webp;q=0.9,image/gif;q=0.5";
 const RETAKE_PROBE_BYTES = 256 * 1024;
 const RETAKE_TRANSIENT_STATUS = new Set([408, 425, 500, 502, 503, 504]);
-type RetakeImageRead = { image: ProbedImage; bytes: Buffer } | { reason: string; retry?: "same" | "without-range" };
+const BLOCKED = "image host blocked or rate limited the request";
+/** A rate-limited image read waits once for the host's Retry-After, or this long without one... */
+const RATE_LIMIT_WAIT_MS = 750;
+/** ...and not at all when the host asks for longer than this (Wikimedia's penalty is ten minutes). */
+const RATE_LIMIT_MAX_WAIT_MS = 2_000;
+type RetakeImageRead = { image: ProbedImage; bytes: Buffer } | { reason: string; retry?: "same" | "without-range" | "backoff"; waitMs?: number };
+
+/** How long a 429, or a 503 that says it is rate limiting, asks us to wait before one more read; undefined when not worth it. */
+function rateLimitWait(res: Response): number | undefined {
+  if (res.status !== 429 && res.status !== 503) return undefined;
+  const header = res.headers.get("retry-after")?.trim();
+  const asked = !header ? RATE_LIMIT_WAIT_MS : /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+  if (!Number.isFinite(asked) || asked > RATE_LIMIT_MAX_WAIT_MS) return undefined;
+  return Math.max(0, asked) + Math.floor(Math.random() * 150);
+}
 
 async function readRetakeImage(raw: string, fetcher: Fetcher, by: number, prefixOnly: boolean): Promise<RetakeImageRead> {
   const end = Math.min(by, Date.now() + 6_000);
@@ -146,7 +173,10 @@ async function readRetakeImage(raw: string, fetcher: Fetcher, by: number, prefix
         || (res.status === 503 && (html || res.headers.has("retry-after")));
       if (blocked || !res.ok || (!prefixOnly && res.status === 206)) {
         void drop(res);
-        if (blocked) return { reason: "image host blocked or rate limited the request" };
+        if (blocked) {
+          const waitMs = rateLimitWait(res);
+          return waitMs === undefined ? { reason: BLOCKED } : { reason: BLOCKED, retry: "backoff", waitMs };
+        }
         if (res.status === 404 || res.status === 410) return { reason: "image no longer available" };
         if (res.status >= 300 && res.status < 400) return { reason: "too many or invalid image redirects" };
         if (res.status === 206) return { reason: "image host sent only part of the image" };
@@ -189,7 +219,13 @@ async function readRetakeImage(raw: string, fetcher: Fetcher, by: number, prefix
     }
   };
   const first = await read(prefixOnly);
-  return "reason" in first && first.retry && Date.now() < end ? read(first.retry === "same" && prefixOnly) : first;
+  if (!("reason" in first) || !first.retry || Date.now() >= end) return first;
+  if (first.retry !== "backoff") return read(first.retry === "same" && prefixOnly);
+  // One more read after the wait, only when a read still fits before the deadline.
+  const waitMs = first.waitMs ?? RATE_LIMIT_WAIT_MS;
+  if (Date.now() + waitMs + 500 >= end) return first;
+  await new Promise((resolve) => setTimeout(resolve, waitMs));
+  return read(prefixOnly);
 }
 
 class RetakeImageError extends Error {}
@@ -206,7 +242,7 @@ async function retakePhotoData(raw: string, fetcher: Fetcher, by: number): Promi
       digest: createHash("sha256").update(result.bytes).digest("hex"),
     };
     reason = result.reason;
-    if (reason === "image host blocked or rate limited the request" || reason === "image URL returned a web page" || reason.startsWith("unsafe")) break;
+    if (reason === BLOCKED || reason === "image URL returned a web page" || reason.startsWith("unsafe")) break;
   }
   throw new RetakeImageError(reason);
 }
@@ -528,8 +564,11 @@ export type PhotoTrace =
   | { step: "plan"; plan: PhotoPlan }
   | { step: "sources"; page: number; web: number; wikipedia: number; commons: number; openverse: number; shopping?: number }
   | { step: "web"; said: string[]; read: { url: string; ok: boolean; photos: number }[] }
-  | { step: "sized"; url: string; how: FoundPhoto["how"]; ok: boolean; reasons: string[] }
-  | { step: "checked"; url: string; how: FoundPhoto["how"]; verdict: PhotoVerdict | null; reason?: string };
+  | { step: "sized"; url: string; how: FoundPhoto["how"]; ok: boolean; reasons: string[]; code?: FailureCode }
+  | { step: "checked"; url: string; how: FoundPhoto["how"]; verdict: PhotoVerdict | null; reason?: string; code?: FailureCode };
+
+/** Why a photo went unjudged: its image couldn't be read, the vision call failed, or the AI allowance refused the call. */
+export type FailureCode = "fetch" | "vision" | "budget";
 
 /**
  * The best photograph of exactly this wish, picked out of a line-up twice, or null when none passes in time (no photo beats a wrong
@@ -729,6 +768,24 @@ const shortSide = (photo: PhotoCheck) => Math.min(photo.width ?? 0, photo.height
 // The Retake route reserves two looks for each of at most 12 new images. Unusable files don't use a vision slot.
 const MAX_RETAKE_JUDGMENTS = 12;
 const RETAKE_CONCURRENCY = 6;
+/**
+ * Wish cards are 232 pt tall and filled edge to edge (CARD_TALL, apps/mobile/components/list/metrics.ts): a photo fills
+ * one at 2x with this short side. Smaller photos are thumbnails.
+ */
+export const CARD_PHOTO_MIN_SIDE = 464;
+/** A verified shopping thumbnail under card size still beats no photo, down to the card at 1x. */
+export const THUMBNAIL_MIN_SIDE = 232;
+/**
+ * A retake's looks share one run allowance (the policy's callUsd, $0.05) and each holds about $0.015 until it settles,
+ * so one photo's two looks at a time fit it; more were refused and logged as vision failures (2026-12-03 QA).
+ */
+const RETAKE_VISION_CONCURRENCY = 1;
+/** A look the allowance refused asks again once held looks have settled, this many times at most. */
+const RETAKE_BUDGET_TRIES = 4;
+const RETAKE_BUDGET_WAIT_MS = 750;
+/** A vision call that failed any other way gets one more try. */
+const RETAKE_VISION_TRIES = 2;
+const budgetRefusal = (error: unknown) => error instanceof SpendLimitError || error instanceof MembershipError;
 
 async function searchRetake(
   ctx: PhotoSearchContext,
@@ -745,10 +802,16 @@ async function searchRetake(
   const checkedDigests = new Set<string>();
   type RankedCandidate = { c: Candidate; rank: number; index: number };
   type RankedJudgment = { result: Judged; rank: number; index: number };
+  /** A sized, readable photo waiting for its looks. */
+  type Ready = RankedCandidate & { sized: PhotoCheck; lineUp: PhotoPlan; imageData?: string; small: boolean; budgetTries: number; visionTries: number; notBefore: number };
   const available: RankedCandidate[] = [];
+  /** Card-size photos are looked at first; thumbnails only once no card-size photo can still pass. */
+  const ready: Ready[] = [];
+  const small: Ready[] = [];
   const judged: RankedJudgment[] = [];
   const pendingSources = new Set<Promise<void>>();
   const pendingChecks = new Set<Promise<void>>();
+  const pendingLooks = new Set<Promise<void>>();
   const stats = { page: 0, web: 0, wikipedia: 0, commons: 0, openverse: 0, ...(sources.some((s) => s.name === "shopping") ? { shopping: 0 } : {}) };
   let visionSlots = 0;
   let finished = false;
@@ -770,15 +833,16 @@ async function searchRetake(
     pendingSources.add(task);
   });
 
-  const judge = async ({ c, rank, index }: RankedCandidate) => {
-    const minSide = sources[rank]?.name === "shopping" ? 300 : 600;
+  // Size and read each photo (cheap), then queue it for its looks: card-size photos first, thumbnails behind them.
+  const prepare = async ({ c, rank, index }: RankedCandidate) => {
+    const minSide = sources[rank]?.name === "shopping" ? THUMBNAIL_MIN_SIDE : CARD_PHOTO_MIN_SIDE;
     const sized = await within(checkPhoto(c.url, ctx.fetcher, { exclude, minSide, retakeBy: by }).catch(() => null), left());
     if (finished) return;
     const finalKey = sized?.ok ? key(sized.url) : undefined;
     const lineUp = finalKey ? await within(previous, left()) : null;
     if (finished) return;
     const duplicate = !!finalKey && checkedKeys.has(finalKey);
-    ctx.trace?.({ step: "sized", url: c.url, how: c.how, ok: !!sized?.ok && !duplicate, reasons: duplicate ? ["duplicate image address"] : sized?.reasons ?? ["no answer in time"] });
+    ctx.trace?.({ step: "sized", url: c.url, how: c.how, ok: !!sized?.ok && !duplicate, reasons: duplicate ? ["duplicate image address"] : sized?.reasons ?? ["no answer in time"], ...(sized?.fetch ? { code: "fetch" as const } : {}) });
     if (!sized?.ok || !finalKey || !lineUp || duplicate || visionSlots >= MAX_RETAKE_JUDGMENTS || left() <= 0) return;
     checkedKeys.add(finalKey);
     let imageData: string | undefined;
@@ -788,7 +852,7 @@ async function searchRetake(
       })), left());
       if (finished) return;
       if (!loaded?.photo) {
-        ctx.trace?.({ step: "checked", url: sized.url, how: c.how, verdict: null, reason: loaded?.reason ?? "image fetch timed out" });
+        ctx.trace?.({ step: "checked", url: sized.url, how: c.how, verdict: null, reason: loaded?.reason ?? "image fetch timed out", code: "fetch" });
         return;
       }
       if (checkedDigests.has(loaded.photo.digest)) {
@@ -798,32 +862,73 @@ async function searchRetake(
       checkedDigests.add(loaded.photo.digest);
       imageData = loaded.photo.data;
     }
-    if (visionSlots >= MAX_RETAKE_JUDGMENTS || left() <= 0) return;
+    const isSmall = shortSide(sized) < CARD_PHOTO_MIN_SIDE;
+    (isSmall ? small : ready).push({ c, rank, index, sized, lineUp, imageData, small: isSmall, budgetTries: 0, visionTries: 0, notBefore: 0 });
+  };
+
+  // A refused allowance or a failed call puts the photo back in line: a valid photo is never dropped while time remains.
+  const look = async (entry: Ready): Promise<void> => {
     visionSlots++;
-    const looked = await within(verify(sized.url, lineUp, imageData).then((verdict) => ({ verdict, reason: undefined }), () => ({ verdict: null, reason: "vision check failed" })), left());
+    const { c, sized } = entry;
+    const looked = await within(verify(sized.url, entry.lineUp, entry.imageData).then((verdict) => ({ verdict, error: undefined as unknown }), (error: unknown) => ({ verdict: null, error })), left());
     if (finished) return;
+    const again = (list: Ready[]) => void list.push(entry);
+    if (looked && !looked.verdict && budgetRefusal(looked.error)) {
+      // A refused hold reached no model, so it spends no new-photo check.
+      visionSlots--;
+      if (++entry.budgetTries < RETAKE_BUDGET_TRIES) {
+        entry.notBefore = Date.now() + RETAKE_BUDGET_WAIT_MS;
+        return again(entry.small ? small : ready);
+      }
+      ctx.trace?.({ step: "checked", url: sized.url, how: c.how, verdict: null, reason: "vision allowance refused", code: "budget" });
+      return;
+    }
+    if (looked && !looked.verdict && ++entry.visionTries < RETAKE_VISION_TRIES) return again(entry.small ? small : ready);
     const verdict = looked?.verdict ?? null;
-    ctx.trace?.({ step: "checked", url: sized.url, how: c.how, verdict, reason: looked?.reason ?? (verdict ? undefined : "vision check timed out") });
+    ctx.trace?.({ step: "checked", url: sized.url, how: c.how, verdict, ...(verdict ? {} : { reason: looked ? "vision check failed" : "vision check timed out", code: "vision" as const }) });
     const short = shortSide(sized);
-    // Thumbnail-only structured shopping may stand in after an exact check, behind regular-size results.
-    const grade = verdict ? (short < 600 ? (verdict.exact ?? verdict.ok) ? 5 : 0 : gradeOf(verdict, short)) : 0;
-    if (verdict && grade) judged.push({ result: { c, sized, verdict, grade }, rank, index });
+    // A thumbnail stands in only after an exact check, behind every card-size result.
+    const grade = verdict ? (short < CARD_PHOTO_MIN_SIDE ? (verdict.exact ?? verdict.ok) ? 5 : 0 : gradeOf(verdict, short)) : 0;
+    if (verdict && grade) judged.push({ result: { c, sized, verdict, grade }, rank: entry.rank, index: entry.index });
+  };
+
+  const byLead = (a: RankedCandidate, b: RankedCandidate) => a.index - b.index || a.rank - b.rank;
+  const take = (list: Ready[]) => {
+    list.sort(byLead);
+    const at = list.findIndex((e) => e.notBefore <= Date.now());
+    return at < 0 ? undefined : list.splice(at, 1)[0];
+  };
+  const nextLook = () => {
+    const card = take(ready);
+    if (card) return card;
+    // Prefer full size: a thumbnail waits until no card-size photo is queued, coming or being looked at, and none passed.
+    const cardMayStillPass = ready.length || available.length || pendingSources.size || pendingChecks.size || pendingLooks.size;
+    if (cardMayStillPass || judged.some((j) => shortSide(j.result.sized) >= CARD_PHOTO_MIN_SIDE)) return undefined;
+    return take(small);
   };
 
   // Pick each available source's first lead before its second. Refill when any fetch or judgment finishes, and
   // leave a slow source pending while making progress with the others. A passing image never closes the queue.
   while (left() > 0) {
-    available.sort((a, b) => a.index - b.index || a.rank - b.rank);
+    available.sort(byLead);
     while (available.length && pendingChecks.size < RETAKE_CONCURRENCY && visionSlots < MAX_RETAKE_JUDGMENTS && left() > 0) {
       const next = available.shift()!;
       const id = key(next.c.url);
       if (queuedKeys.has(id)) continue;
       queuedKeys.add(id);
-      const task = judge(next).finally(() => pendingChecks.delete(task));
+      const task = prepare(next).finally(() => pendingChecks.delete(task));
       pendingChecks.add(task);
     }
-    const pending = visionSlots >= MAX_RETAKE_JUDGMENTS ? [...pendingChecks] : [...pendingSources, ...pendingChecks];
-    if (!pending.length) break;
+    while (pendingLooks.size < RETAKE_VISION_CONCURRENCY && visionSlots < MAX_RETAKE_JUDGMENTS && left() > 0) {
+      const entry = nextLook();
+      if (!entry) break;
+      const task = look(entry).finally(() => pendingLooks.delete(task));
+      pendingLooks.add(task);
+    }
+    const pending = [...pendingLooks, ...pendingChecks, ...(visionSlots >= MAX_RETAKE_JUDGMENTS ? [] : pendingSources)];
+    const waits = visionSlots >= MAX_RETAKE_JUDGMENTS ? [] : [...ready, ...small].map((e) => e.notBefore - Date.now()).filter((ms) => ms > 0);
+    if (!pending.length && !waits.length) break;
+    if (waits.length) pending.push(new Promise((resolve) => setTimeout(resolve, Math.min(...waits))));
     await within(Promise.race(pending), left());
   }
   finished = true;
@@ -988,6 +1093,8 @@ export interface PhotoTally {
   judged: number;
   unjudged: number;
   setAside: Record<string, number>;
+  /** Photos lost to each kind of failure, so an image host, the model and the allowance are told apart. */
+  failures: Record<FailureCode, number>;
 }
 
 /**
@@ -997,8 +1104,9 @@ export interface PhotoTally {
  * judged.
  */
 export function photoTally(): { seen: PhotoTally; trace: (t: PhotoTrace) => void } {
-  const seen: PhotoTally = { sources: null, web: null, sized: 0, sizedOk: 0, judged: 0, unjudged: 0, setAside: {} };
+  const seen: PhotoTally = { sources: null, web: null, sized: 0, sizedOk: 0, judged: 0, unjudged: 0, setAside: {}, failures: { fetch: 0, vision: 0, budget: 0 } };
   const trace = (t: PhotoTrace) => {
+    if ((t.step === "sized" && !t.ok || t.step === "checked" && !t.verdict) && t.code) seen.failures[t.code]++;
     if (t.step === "sources") seen.sources = { page: t.page, web: t.web, wikipedia: t.wikipedia, commons: t.commons, openverse: t.openverse, ...(t.shopping !== undefined ? { shopping: t.shopping } : {}) };
     else if (t.step === "web") {
       const w = seen.web ?? { said: 0, read: 0, readOk: 0, photos: 0 };

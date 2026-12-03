@@ -220,6 +220,18 @@ it("asks the shopping provider for the club's finish on a color-specific golf wi
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
+it("prefers a listing's full-size product image to its inline thumbnail", async () => {
+  const thumb = await sharp({ create: { width: 300, height: 300, channels: 3, background: "#2f5d2f" } }).webp().toBuffer();
+  const full = "https://cdn.shop.example/lego-bonsai-10281-front.jpg";
+  const fetcher = vi.fn(async () => Response.json([{
+    type: "product", title: "LEGO Bonsai Tree 10281", merchant: "Brick Shop", price: 49.99, currency: "USD",
+    productUrl: "https://www.google.com/search?ibp=oshop&prds=catalogid%3A445566&hl=en&gl=us&udm=28",
+    thumbnail: `data:image/webp;base64,${thumb.toString("base64")}`, images: [full], scrapedAt: clock.toISOString(),
+  }]));
+  const [listing] = await readShoppingListings(fetcher as typeof fetch, "https://api.apify.com/v2", {}, "LEGO Bonsai Tree 10281", requestSignal(), () => clock);
+  expect(listing?.image).toBe(full);
+});
+
 it("returns a checked retailer price through Santa even with the ordinary inference route off", async () => {
   const hostedHunt = createHostedHunt({ db, now: () => clock,
     fetcher: (async () => claudeReply()) as typeof fetch,

@@ -127,7 +127,8 @@ function shoppingListings(raw: unknown, readAt: Date): StructuredListing[] {
     const conditionText = [row.condition, name].filter(Boolean).join(" ");
     const condition: StructuredListing["condition"] = /\b(?:refurbished|renewed)\b/i.test(conditionText) ? "refurbished"
       : /\b(?:used|pre[ -]?owned|open[ -]?box)\b/i.test(conditionText) ? "pre-owned" : undefined;
-    const image = [row.thumbnail ?? "", ...(row.images ?? []).slice(0, 3)].map(shoppingImage).find(Boolean);
+    // A full-size product image fills the wish card; the inline thumbnail is the fallback.
+    const image = [...(row.images ?? []).slice(0, 3), row.thumbnail ?? ""].map(shoppingImage).find(Boolean);
     return [{ name, url, merchant, price: { amount: row.price, currency: row.currency }, image, condition,
       brand: row.brand ? displayText(row.brand).slice(0, 120) : undefined,
       description: row.description ? displayText(row.description).slice(0, 500) : undefined,

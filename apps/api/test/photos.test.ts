@@ -6,6 +6,7 @@ import type { Draft, Meta, PriceOption } from "../src/agent/agent";
 import { mergeFast } from "../src/agent/find";
 import { wikimediaRendering } from "../src/agent/media";
 import { checkPhoto, findPhoto, gradeOf, openversePhotos, photoTally, verifyPhoto, webPhotoUrls, wikipediaLeadPhotos, type FoundPhoto, type PhotoPlan, type PhotoVerdict } from "../src/agent/photos";
+import { SpendLimitError } from "../src/spend-reservations";
 import { imageResponse, jpegHeader, pngHeader } from "./images";
 
 /**
@@ -455,6 +456,116 @@ describe("the photo search (owner, 2026-10-29: 'Not any photo will do!!', 'right
     const web = imagesAt({ [BIG]: [5184, 3456] }, wikipedia({ "Leica Q3": { source: BIG, width: 5184, height: 3456 } }));
     expect((await findPhoto(broken, leica, { fetcher: web, webPhotos: async () => [], verify: passing([BIG]) }))?.image.url).toBe(BIG);
     expect(await findPhoto(broken, { ...leica, title: "Nothing known" }, { fetcher: imagesAt({}, () => Response.json({ query: {} })), webPhotos: async () => [], verify: passing([]) })).toBeNull();
+  });
+});
+
+/**
+ * The 2026-12-03 QA Retake found a photo for 1 of 3 products: eight vision checks were refused by the retake's own run
+ * allowance and logged as vision failures, Wikimedia rate-limited 22 image reads, and every LEGO shopping thumbnail fell
+ * under the old 300 px floor though it was the very set.
+ */
+describe("a retake keeps going while a valid photo remains (2026-12-03 QA: 1 of 3)", () => {
+  const card = "https://merchant.example/q3-card.jpg";
+  const other = "https://merchant.example/q3-other.jpg";
+  const thumb = "https://merchant.example/q3-shopping-thumb.jpg";
+
+  it("retries a rate-limited image host once after a short Retry-After, and not after a long one", async () => {
+    const brief = "https://shop.example/q3-rate-limited.jpg";
+    const penalised = "https://shop.example/q3-penalised.jpg";
+    let briefReads = 0;
+    const web = vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      if (url === brief) return ++briefReads === 1 ? new Response(null, { status: 429, headers: { "retry-after": "1" } }) : imageResponse(jpegHeader(1500, 1200), "image/jpeg");
+      if (url === penalised) return new Response(null, { status: 429, headers: { "retry-after": "600" } });
+      throw new Error("Unexpected fetch");
+    });
+    const fetcher = web as unknown as typeof fetch;
+    const started = Date.now();
+    expect(await checkPhoto(brief, fetcher, { retakeBy: Date.now() + 5_000 })).toMatchObject({ ok: true, width: 1500, height: 1200 });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
+    expect((await checkPhoto(penalised, fetcher, { retakeBy: Date.now() + 5_000 })).reasons).toEqual(["image host blocked or rate limited the request"]);
+    expect(web.mock.calls.map(([url]) => String(url))).toEqual([brief, brief, penalised]);
+  });
+
+  it("reads a rate-limited Wikimedia original through its 1280 px rendering, and knows the rendering is the same file", async () => {
+    const original = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Leica_Q3_studio.jpg";
+    const rendering = wikimediaRendering(original, 1280)!;
+    const web = (async (input: string | URL) => String(input) === rendering
+      ? imageResponse(jpegHeader(1280, 853), "image/jpeg")
+      : new Response(null, { status: 429, headers: { "retry-after": "600" } })) as typeof fetch;
+    const by = Date.now() + 5_000;
+    expect(await checkPhoto(original, web, { retakeBy: by })).toMatchObject({ ok: true, url: rendering, width: 1280, height: 853 });
+    expect((await checkPhoto(rendering, web, { retakeBy: by, exclude: [original] })).reasons).toEqual(["already shown"]);
+    expect((await checkPhoto(original, web, { retakeBy: by, exclude: [rendering] })).reasons).toEqual(["already shown"]);
+  });
+
+  it("looks again at a photo the run's allowance refused once it frees, without spending a new-photo check on the refusal", async () => {
+    const web = imagesAt({ [card]: [1600, 1200] }, wikipedia({}));
+    const asked: string[] = [];
+    const pass = passing([card], asked);
+    let refusals = 0;
+    const { seen, trace } = photoTally();
+    const found = await findPhoto(planMeta(leicaPlan()), leica, {
+      deep: true, fetcher: web, by: Date.now() + 8_000, webPhotos: async () => [card], trace,
+      verify: async (url) => (refusals++ < 2 ? Promise.reject(new SpendLimitError("daily")) : pass(url)),
+    });
+    expect(found?.image.url).toBe(card);
+    expect(asked).toEqual([card]);
+    expect(seen).toMatchObject({ judged: 1, unjudged: 0, failures: { fetch: 0, vision: 0, budget: 0 } });
+  });
+
+  it("names a refused allowance, a failed vision call and a failed image read with separate codes", async () => {
+    const refused = "https://merchant.example/q3-refused.jpg";
+    const broken = "https://merchant.example/q3-vision-error.jpg";
+    const blocked = "https://merchant.example/q3-blocked.jpg";
+    const web = imagesAt({ [refused]: [1600, 1200], [broken]: [1600, 1200] }, (url) =>
+      url === blocked ? new Response(null, { status: 403 }) : wikipedia({})(url));
+    const { seen, trace } = photoTally();
+    const found = await findPhoto(planMeta(leicaPlan()), leica, {
+      deep: true, fetcher: web, by: Date.now() + 8_000, webPhotos: async () => [refused, broken, blocked], trace,
+      verify: async (url) => Promise.reject(url === refused ? new SpendLimitError("daily") : new Error("provider 500")),
+    });
+    expect(found).toBeNull();
+    expect(seen.failures).toEqual({ fetch: 1, vision: 1, budget: 1 });
+    expect(seen.setAside).toMatchObject({ "vision allowance refused": 1, "vision check failed": 1, "image host blocked or rate limited the request": 1 });
+  });
+
+  it("falls back to another verified photo of the product when a vision check fails, never the failed or turned-down one", async () => {
+    const web = imagesAt({ [BIG]: [5184, 3456], [card]: [1600, 1200], [other]: [1600, 1200] }, wikipedia({}));
+    const asked: string[] = [];
+    const pass = passing([BIG, other], asked);
+    const found = await findPhoto(planMeta(leicaPlan()), leica, {
+      deep: true, fetcher: web, exclude: [BIG], by: Date.now() + 8_000, webPhotos: async () => [card, other],
+      verify: async (url) => (url === card ? (asked.push(url), Promise.reject(new Error("provider 500"))) : pass(url)),
+    });
+    expect(found?.image.url).toBe(other);
+    expect(asked.filter((url) => url === card)).toHaveLength(2);
+  });
+
+  it("checks a shopping thumbnail only when no card-size photo passes", async () => {
+    const web = imagesAt({ [card]: [1600, 1200], [thumb]: [300, 300] }, wikipedia({}));
+    const context = { deep: true, fetcher: web, webPhotos: async () => [card], shoppingPhotos: Promise.resolve([thumb]) };
+    const askedWhenCardPasses: string[] = [];
+    expect(await findPhoto(planMeta(leicaPlan()), leica, { ...context, verify: passing([card, thumb], askedWhenCardPasses) }))
+      .toMatchObject({ image: { url: card } });
+    expect(askedWhenCardPasses).toEqual([card]);
+    const askedWhenOnlyThumbPasses: string[] = [];
+    expect(await findPhoto(planMeta(leicaPlan()), leica, { ...context, verify: passing([thumb], askedWhenOnlyThumbPasses) }))
+      .toMatchObject({ grade: 5, image: { url: thumb } });
+    expect(askedWhenOnlyThumbPasses).toEqual([card, thumb]);
+  });
+
+  it("shows the very set's verified shopping thumbnail under 300 px rather than no photo", async () => {
+    const web = imagesAt({ [thumb]: [273, 267] }, wikipedia({}));
+    expect(await findPhoto(planMeta(leicaPlan()), leica, { deep: true, fetcher: web, webPhotos: async () => [], shoppingPhotos: Promise.resolve([thumb]), verify: passing([thumb]) }))
+      .toMatchObject({ grade: 5, image: { url: thumb, width: 273, height: 267 } });
+  });
+
+  it("takes a public photo that fills a 232 pt wish card at 2x though it is under 600 px", async () => {
+    const fills = "https://merchant.example/q3-640.jpg";
+    const web = imagesAt({ [fills]: [640, 480] }, wikipedia({}));
+    expect(await findPhoto(planMeta(leicaPlan()), leica, { deep: true, fetcher: web, webPhotos: async () => [fills], verify: passing([fills]) }))
+      .toMatchObject({ image: { url: fills, width: 640, height: 480 } });
   });
 });
 
