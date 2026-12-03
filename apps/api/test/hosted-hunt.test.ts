@@ -8,6 +8,7 @@ import { createHostedHunt } from "../src/hosted-hunt";
 import type { NoMetaPolicy } from "../src/inference-policy";
 import { ensureSantaUser, SANTA_USER_ID, santaRoutes } from "../src/santa";
 import { readStoredShoppingPhoto, storeShoppingThumbnail } from "../src/shopping-thumbnails";
+import { readShoppingListings } from "../src/structured-shopping";
 
 vi.mock("node:dns/promises", async (original) => ({
   ...(await original<object>()), lookup: async () => [{ address: "93.184.215.14", family: 4 }],
@@ -208,6 +209,15 @@ it("reserves the shared Apify budget for pinned shopping, accepts catalog detail
   expect(rows).toHaveLength(1);
   expect(Number(rows[0]?.usd)).toBe(0.05);
   expect(rows[0]?.settled_at).toBeTruthy();
+});
+
+it("asks the shopping provider for the club's finish on a color-specific golf wish", async () => {
+  const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+    expect(JSON.parse(String(init?.body)).queries).toEqual(["black finish luxury golf club"]);
+    return Response.json([]);
+  });
+  await readShoppingListings(fetcher as typeof fetch, "https://api.apify.com/v2", {}, "black luxury golf club", requestSignal(), () => clock);
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
 it("returns a checked retailer price through Santa even with the ordinary inference route off", async () => {

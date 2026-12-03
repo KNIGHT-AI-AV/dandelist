@@ -21,6 +21,7 @@ import { findSantaRetailer, santaProductMatches, type SantaCandidateEvent } from
 import { directSellerUrl } from "./seller-candidates";
 import { readStoredShoppingPhoto, storeShoppingThumbnail } from "./shopping-thumbnails";
 import { shoppingProductUrl, type StructuredListing, type StructuredShopping } from "./structured-shopping";
+import { isVerifiedPictureBook, pictureBookTitles, pictureBookWish } from "./picture-book-evidence";
 import { readSellerLinkPage, sellerUrl } from "./wish-seller-link";
 
 export type { SantaCandidateEvent } from "./santa-retailer";
@@ -200,13 +201,12 @@ async function retakeListingPhoto(name: string, url: string, direct: string | un
   } catch { return; }
 }
 
-async function listedPrice(said: string, listings: readonly StructuredListing[], deps: SantaDeps): Promise<ListedPrice | null> {
+async function listedPrice(said: string, listings: readonly StructuredListing[], deps: SantaDeps, signal: AbortSignal): Promise<ListedPrice | null> {
   const requestedCondition = /\b(?:refurbished|renewed)\b/i.test(said) ? "refurbished"
     : /\b(?:pre[ -]?owned|second[ -]?hand|open[ -]?box|used)\b/i.test(said) ? "pre-owned" : undefined;
   const requestedNew = explicitNew.test(said);
   const wish = said.replace(conditionWords, " ").replace(explicitNew, " ");
-  const ranked = [...listings].sort((a, b) => Number(!!a.condition) - Number(!!b.condition));
-  for (const listing of ranked) {
+  const eligible = [...listings].sort((a, b) => Number(!!a.condition) - Number(!!b.condition)).flatMap(listing => {
     const url = shoppingProductUrl(listing.url);
     const merchant = tidy(listing.merchant);
     const name = tidy(listing.name, 120);
@@ -214,16 +214,23 @@ async function listedPrice(said: string, listings: readonly StructuredListing[],
     const matchName = listing.condition ? listing.name.replace(conditionWords, " ") : listing.name;
     if (!url || !merchant || !name || !Number.isSafeInteger(priceCents) || priceCents < 1 || priceCents > MAX_ESTIMATE_CENTS ||
       !currencies.has(listing.price.currency) || !retrievalDate.safeParse(listing.listedAt).success ||
-      (requestedNew && listing.condition) || (requestedCondition && requestedCondition !== listing.condition) ||
-      !santaProductMatches(wish, { ...listing, name: matchName }, "shopping")) continue;
-    const image = listing.image;
-    const photo = image?.startsWith("data:") ? await storeShoppingThumbnail(image, deps.db, deps.jwtSecret, deps.now()).catch(() => undefined)
-      : image?.startsWith("https://") ? await photoReference(image, url, deps.jwtSecret, deps.now()) : undefined;
-    return { name, kind: "listed", priceCents, currency: listing.price.currency, merchant, listedAt: listing.listedAt,
-      ...(listing.condition ? { condition: listing.condition } : {}),
-      product: { url, store: merchant, ...(listing.sku ? { sku: listing.sku } : {}), ...(photo ? { photo } : {}) } };
+      (requestedNew && listing.condition) || (requestedCondition && requestedCondition !== listing.condition)) return [];
+    return [{ listing, url, merchant, name, priceCents, matchName }];
+  });
+  let selected = eligible.find(({ listing, matchName }) => santaProductMatches(wish, { ...listing, name: matchName }, "shopping"));
+  if (!selected && pictureBookWish(wish) && eligible.length) {
+    const verified = await pictureBookTitles(eligible.map(({ matchName }) => matchName), deps.webFetch ?? publicFetch, deps.now(), signal);
+    selected = eligible.find(({ listing, matchName }) => isVerifiedPictureBook(matchName, verified) &&
+      santaProductMatches(wish, { ...listing, name: matchName, category: "kids' picture book" }, "shopping"));
   }
-  return null;
+  if (!selected) return null;
+  const { listing, url, merchant, name, priceCents } = selected;
+  const image = listing.image;
+  const photo = image?.startsWith("data:") ? await storeShoppingThumbnail(image, deps.db, deps.jwtSecret, deps.now()).catch(() => undefined)
+    : image?.startsWith("https://") ? await photoReference(image, url, deps.jwtSecret, deps.now()) : undefined;
+  return { name, kind: "listed", priceCents, currency: listing.price.currency, merchant, listedAt: listing.listedAt,
+    ...(listing.condition ? { condition: listing.condition } : {}),
+    product: { url, store: merchant, ...(listing.sku ? { sku: listing.sku } : {}), ...(photo ? { photo } : {}) } };
 }
 
 async function discoverListings(texts: string[], shopping: StructuredShopping, deps: SantaDeps, signal: AbortSignal) {
@@ -232,7 +239,7 @@ async function discoverListings(texts: string[], shopping: StructuredShopping, d
   return Promise.all(texts.map(async (said) => {
     try {
       const listings = await within(shopping.find(said, shoppingSignal, SANTA_USER_ID), shoppingMs);
-      return listings ? await listedPrice(said, listings, deps) : null;
+      return listings ? await listedPrice(said, listings, deps, shoppingSignal) : null;
     } catch { return null; }
   }));
 }

@@ -247,4 +247,32 @@ describe("Santa retailer discovery", () => {
     expect(failed.items[0]).toMatchObject({ kind: "listed", priceCents: 3499 });
     expect(failed.items[0]?.product).not.toHaveProperty("photo");
   });
+
+  it("uses exact catalog subjects to qualify a named picture book without taking the catalog's price", async () => {
+    const listedAt = now().toISOString();
+    const titleUrl = (id: string) => "https://www.google.com/search?ibp=oshop&prds=catalogid%3A" + id;
+    const wrong = { name: "Dinosaurs A Visual Encyclopedia 2nd Edition", merchant: "Target", listedAt,
+      price: { amount: 12.41, currency: "USD" }, url: titleUrl("8805418828226601888") };
+    const picture = { name: "Danny and the Dinosaur", merchant: "Christianbook.com", listedAt,
+      price: { amount: 4.34, currency: "USD" }, url: titleUrl("3400838628283364092") };
+    const read = vi.fn(async (input: string | URL | Request) => {
+      const target = new URL(String(input));
+      expect(target.origin + target.pathname).toBe("https://openlibrary.org/search.json");
+      expect(target.searchParams.get("q")).toContain('title:"Danny and the Dinosaur"');
+      return Response.json({ docs: [
+        { title: wrong.name, subject: ["Dinosaurs", "Reference"] },
+        { title: "Danny and the Dinosaur Go to Camp", subject: ["Illustrated children's books"] },
+        { title: picture.name, subject: ["Dinosaurs", "Illustrated children's books"], price: 1.50 },
+      ] });
+    });
+    const app = santaRoutes({ db, now, jwtSecret: secret, webFetch: read as typeof fetch,
+      shopping: { find: async () => [wrong, picture] } });
+    const response = await app.request("/price?listed=1", { method: "POST", body: JSON.stringify({ items: [
+      { text: "kids' dinosaur picture book" },
+    ] }) });
+    expect(await response.json()).toMatchObject({
+      items: [{ kind: "listed", name: picture.name, merchant: picture.merchant, priceCents: 434, product: { url: picture.url } }],
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
 });

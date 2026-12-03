@@ -31,6 +31,14 @@ const actorBuild = "0.1.9";
 const actorId = "tGBnfJfiebEvrQbSl";
 const productLimit = 8;
 
+function shoppingLookupText(query: string): string {
+  // A finish modifier near the actual club helps avoid results with dark bags or accessories.
+  const club = /\b(?:golf clubs?|golf drivers?|golf irons?|golf putters?|golf wedges?)\b/i;
+  const color = /\b(black|white|red|blue|green|silver|gold|gray|grey)\b/i;
+  if (!club.test(query) || /\bfinish\b/i.test(query) || !color.test(query)) return query;
+  return query.replace(color, "$1 finish");
+}
+
 export async function readShoppingListings(
   fetcher: typeof fetch, origin: string, headers: Record<string, string>, query: string, signal: AbortSignal, now: () => Date,
 ): Promise<StructuredListing[]> {
@@ -41,7 +49,7 @@ export async function readShoppingListings(
   });
   const response = await fetcher(origin + "/actors/" + actorId + "/run-sync-get-dataset-items?" + params, {
     method: "POST", headers, signal, redirect: "error",
-    body: JSON.stringify({ queries: [query], country: "us", language: "en", maxResultsPerQuery: productLimit,
+    body: JSON.stringify({ queries: [shoppingLookupText(query)], country: "us", language: "en", maxResultsPerQuery: productLimit,
       includeSellers: false, deepSearch: false, inlineImages: true }),
   });
   if (!response.ok) { await response.body?.cancel(); return []; }
