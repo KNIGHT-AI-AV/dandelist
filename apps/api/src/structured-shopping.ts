@@ -10,7 +10,10 @@ export interface StructuredListing {
   name: string;
   url: string;
   merchant: string;
+  /** The image every consumer shares, inline thumbnail first: Santa signs it and has no fallback for an unreadable one. */
   image?: string;
+  /** A full-size product image, when the listing has one. Only Retake prefers it (retakeImages). */
+  fullImage?: string;
   price: { amount: number; currency: string };
   listedAt: string;
   condition?: "pre-owned" | "refurbished";
@@ -55,6 +58,11 @@ export async function readShoppingListings(
   if (!response.ok) { await response.body?.cancel(); return []; }
   const { bytes, truncated } = await readCapped(response, 1024 * 1024);
   return truncated ? [] : shoppingListings(JSON.parse(bytes.toString("utf8")), now());
+}
+
+/** Retake's images for a listing: the full-size one fills the wish card, and the inline thumbnail stays behind it as the fallback. */
+export function retakeImages(listing: StructuredListing): string[] {
+  return [...new Set([listing.fullImage, listing.image].filter((image): image is string => !!image))];
 }
 
 /** A real merchant URL or a Google Shopping detail view that identifies a single catalog product. */
@@ -127,9 +135,9 @@ function shoppingListings(raw: unknown, readAt: Date): StructuredListing[] {
     const conditionText = [row.condition, name].filter(Boolean).join(" ");
     const condition: StructuredListing["condition"] = /\b(?:refurbished|renewed)\b/i.test(conditionText) ? "refurbished"
       : /\b(?:used|pre[ -]?owned|open[ -]?box)\b/i.test(conditionText) ? "pre-owned" : undefined;
-    // A full-size product image fills the wish card; the inline thumbnail is the fallback.
-    const image = [...(row.images ?? []).slice(0, 3), row.thumbnail ?? ""].map(shoppingImage).find(Boolean);
-    return [{ name, url, merchant, price: { amount: row.price, currency: row.currency }, image, condition,
+    const image = [row.thumbnail ?? "", ...(row.images ?? []).slice(0, 3)].map(shoppingImage).find(Boolean);
+    const fullImage = (row.images ?? []).slice(0, 3).map(shoppingImage).find((u) => u?.startsWith("https://"));
+    return [{ name, url, merchant, price: { amount: row.price, currency: row.currency }, image, ...(fullImage ? { fullImage } : {}), condition,
       brand: row.brand ? displayText(row.brand).slice(0, 120) : undefined,
       description: row.description ? displayText(row.description).slice(0, 500) : undefined,
       listedAt: capturedAt.toISOString() }];

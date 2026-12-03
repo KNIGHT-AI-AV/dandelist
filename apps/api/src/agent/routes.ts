@@ -18,6 +18,7 @@ import { PHOTO_CHECK, findPhoto, photoTally, photoUrlsFromPages } from "./photos
 import type { HostedHunt } from "../hosted-hunt";
 import { directSellerUrl } from "../seller-candidates";
 import { readStoredShoppingPhoto, storeShoppingThumbnail } from "../shopping-thumbnails";
+import { retakeImages } from "../structured-shopping";
 import { publicFetch, type Fetcher } from "./tools";
 import { pgArchive, type Archive } from "../archive/archive";
 import { MAX_CLIP_BYTES, TRANSCRIBES_PER_USER_PER_DAY, WISH_KEYWORDS, cleanTranscript, clipProblem, readWav } from "./transcribe";
@@ -256,10 +257,11 @@ export function agentRoutes(deps: AgentDeps) {
         const shoppingPhotos = shopping?.find(subject.title, AbortSignal.any([stop.signal, AbortSignal.timeout(RETAKE_SHOPPING_MS)]),
           userId, { requireAdmission: !!deps.entitlementsEnabled }).then(async rows => {
           if (stop.signal.aborted) return [];
-          const images = await Promise.all(rows.slice(0, 4).map(async row => {
-            if (row.image?.startsWith("https://")) return row.image;
-            if (!thumbnailOrigin || !row.image?.startsWith("data:")) return;
-            const path = await storeShoppingThumbnail(row.image, db, deps.jwtSecret, deps.now());
+          // Each listing's full-size image first, its inline thumbnail kept behind it in case that can't be read.
+          const images = await Promise.all(rows.slice(0, 4).flatMap(retakeImages).map(async image => {
+            if (image.startsWith("https://")) return image;
+            if (!thumbnailOrigin || !image.startsWith("data:")) return;
+            const path = await storeShoppingThumbnail(image, db, deps.jwtSecret, deps.now());
             if (path) return new URL(path, thumbnailOrigin).href;
           }));
           const merchantPages = rows.flatMap(row => directSellerUrl(row.url) ?? []);

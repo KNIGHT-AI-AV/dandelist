@@ -8,7 +8,7 @@ import { createHostedHunt } from "../src/hosted-hunt";
 import type { NoMetaPolicy } from "../src/inference-policy";
 import { ensureSantaUser, SANTA_USER_ID, santaRoutes } from "../src/santa";
 import { readStoredShoppingPhoto, storeShoppingThumbnail } from "../src/shopping-thumbnails";
-import { readShoppingListings } from "../src/structured-shopping";
+import { readShoppingListings, retakeImages } from "../src/structured-shopping";
 
 vi.mock("node:dns/promises", async (original) => ({
   ...(await original<object>()), lookup: async () => [{ address: "93.184.215.14", family: 4 }],
@@ -220,16 +220,20 @@ it("asks the shopping provider for the club's finish on a color-specific golf wi
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
-it("prefers a listing's full-size product image to its inline thumbnail", async () => {
+it("keeps a listing's inline thumbnail as its shared image and gives Retake the full-size image first", async () => {
+  // Santa signs the shared image and has no fallback when an external one can't be read (Codex's 2026-12-03 review).
   const thumb = await sharp({ create: { width: 300, height: 300, channels: 3, background: "#2f5d2f" } }).webp().toBuffer();
+  const inline = `data:image/webp;base64,${thumb.toString("base64")}`;
   const full = "https://cdn.shop.example/lego-bonsai-10281-front.jpg";
   const fetcher = vi.fn(async () => Response.json([{
     type: "product", title: "LEGO Bonsai Tree 10281", merchant: "Brick Shop", price: 49.99, currency: "USD",
     productUrl: "https://www.google.com/search?ibp=oshop&prds=catalogid%3A445566&hl=en&gl=us&udm=28",
-    thumbnail: `data:image/webp;base64,${thumb.toString("base64")}`, images: [full], scrapedAt: clock.toISOString(),
+    thumbnail: inline, images: [full], scrapedAt: clock.toISOString(),
   }]));
   const [listing] = await readShoppingListings(fetcher as typeof fetch, "https://api.apify.com/v2", {}, "LEGO Bonsai Tree 10281", requestSignal(), () => clock);
-  expect(listing?.image).toBe(full);
+  expect(listing?.image).toBe(inline);
+  expect(retakeImages(listing!)).toEqual([full, inline]);
+  expect(retakeImages({ ...listing!, fullImage: undefined })).toEqual([inline]);
 });
 
 it("returns a checked retailer price through Santa even with the ordinary inference route off", async () => {
