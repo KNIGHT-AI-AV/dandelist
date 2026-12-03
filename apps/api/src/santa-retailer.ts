@@ -37,6 +37,8 @@ export function santaProductMatches(wish: string, identity: SellerLead, evidence
   const named = compounds([identity.name, identity.brand, identity.sku, identity.color, identity.dialColor, identity.size].filter(Boolean).join(" "));
   const classification = normalize([identity.name, identity.category, identity.description].filter(Boolean).join(" "));
   const shoppingTitle = evidence === "shopping" ? normalize([identity.brand, identity.name].filter(Boolean).join(" ")) : "";
+  const shoppingColor = evidence === "shopping" && identity.brand
+    ? words(normalize(identity.name).replace(normalize(identity.brand), " ")) : undefined;
   const isbn = /^97[89]\d{10}$/.test(identity.sku ?? "");
   const pictureBook = /\b(?:picture books?|board books?|illustrated(?:\s+children['’]s)? books?|illustrated story|read[ -]aloud)\b/.test(classification) ||
     (isbn && /\billustrat(?:ed|ions?|or)\b/.test(classification));
@@ -61,6 +63,7 @@ export function santaProductMatches(wish: string, identity: SellerLead, evidence
     if (dial && COLORS.has(term)) return hasDialColor(term);
     if (term === "dial" && [...requested].some((value) => COLORS.has(value) && hasDialColor(value))) return true;
     if (COLORS.has(term) && identity.color) return words(identity.color).has(term);
+    if (COLORS.has(term) && shoppingColor) return shoppingColor.has(term);
     return named.has(term) ||
       (term === "toy" && toy) ||
       ((term === "picture" || term === "book") && pictureBook) ||

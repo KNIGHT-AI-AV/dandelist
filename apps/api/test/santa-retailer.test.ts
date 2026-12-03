@@ -4,11 +4,14 @@ import { migrate, type Db } from "../src/db";
 import { SANTA_USER_ID, santaRoutes, type SantaCandidateEvent } from "../src/santa";
 import { santaProductMatches } from "../src/santa-retailer";
 import { directSellerUrl, searchProduct, type SellerCandidate } from "../src/seller-candidates";
+import { readStoredShoppingPhoto, storeShoppingThumbnail } from "../src/shopping-thumbnails";
 import type { StructuredListing } from "../src/structured-shopping";
 
 vi.mock("node:dns/promises", async (original) => ({
   ...(await original<object>()), lookup: async () => [{ address: "93.184.215.14", family: 4 }],
 }));
+
+vi.mock("../src/shopping-thumbnails", () => ({ storeShoppingThumbnail: vi.fn(), readStoredShoppingPhoto: vi.fn() }));
 
 const tests = [
   ["firetruck toy", "DRIVEN by Battat Large Toy Fire Engine", "https://www.target.com/p/-/A-51121387", 34.99],
@@ -191,5 +194,57 @@ describe("Santa retailer discovery", () => {
     expect(santaProductMatches("black luxury golf club", { name: "Black TaylorMade Driver Headcover", category: "Golf Clubs" })).toBe(false);
     expect(santaProductMatches("firetruck toy", { name: "LEGO City Rides Fire Truck" }, "shopping")).toBe(true);
     expect(santaProductMatches("firetruck toy", { name: "LEGO City Fire Truck replacement wheel" }, "shopping")).toBe(false);
+    expect(santaProductMatches("green firetruck toy", { name: "Green Toys Fire Truck", brand: "Green Toys" }, "shopping")).toBe(false);
+  });
+
+  it("uses real shopping details as links, chooses new over pre-owned, and keeps image lookup optional", async () => {
+    const detail = (id: string) => `https://www.google.com/search?ibp=oshop&prds=catalogid%3A${id}`;
+    const listedAt = now().toISOString();
+    const used: StructuredListing = { name: "Green Toys Fire Truck", brand: "Green Toys", url: detail("12926117072443549972"),
+      condition: "pre-owned", merchant: "eBay", price: { amount: 9.07, currency: "USD" }, listedAt };
+    const fresh: StructuredListing = { name: "Fire Truck Green Toys", brand: "Green Toys", url: detail("4445082155935387366"),
+      merchant: "Walmart", price: { amount: 18.69, currency: "USD" }, listedAt };
+    const direct = { ...fresh, url: "https://www.walmart.com/ip/fire-truck-fixture/123456" };
+    const inaccurate = { ...fresh, url: "https://www.google.com/search?q=firetruck", merchant: "General search" };
+    const retake = vi.fn(async (name: string, _signal: AbortSignal, _sellerUrl?: string) => name === fresh.name ? photo : undefined);
+    const directRead = vi.fn(async (_input: string | URL | Request) => new Response(null, { status: 404 }));
+    const app = santaRoutes({ db, now, jwtSecret: secret, webFetch: directRead as typeof fetch, shoppingPhoto: retake,
+      shopping: { find: async (wish) => wish.startsWith("A new") ? [used, direct] : [inaccurate, used, fresh] } });
+    const response = await app.request("/price?listed=1", { method: "POST", body: JSON.stringify({ items: [
+      { text: "firetruck toy" }, { text: "pre-owned firetruck toy" }, { text: "A new firetruck toy" },
+    ] }) });
+    const { items } = (await response.json()) as { items: Record<string, unknown>[] };
+    expect(items[0]).toMatchObject({ kind: "listed", merchant: "Walmart", priceCents: 1869,
+      product: { url: fresh.url, photo: expect.stringMatching(/^\/santa\/photo\//) } });
+    expect(items[1]).toMatchObject({ kind: "listed", merchant: "eBay", priceCents: 907, condition: "pre-owned", product: { url: used.url } });
+    expect(items[1]?.product).not.toHaveProperty("photo");
+    expect(items[2]).toMatchObject({ kind: "listed", product: { url: direct.url, photo: expect.stringMatching(/^\/santa\/photo\//) } });
+    expect(retake.mock.calls.map(([name]) => name)).toEqual(expect.arrayContaining([fresh.name, used.name]));
+    expect(retake.mock.calls.map(([, , url]) => url).filter(Boolean)).toEqual([direct.url]);
+    expect(directRead.mock.calls.map(([url]) => String(url))).toEqual([direct.url]);
+  });
+
+  it("stores a shopping thumbnail behind the signed photo route and keeps the listing if storage fails", async () => {
+    const inline = "data:image/webp;base64,UklGRg==";
+    const reference = "/santa/photo/test.token.secret";
+    const scopedPath = "/photo/test.token.secret";
+    const bytes = Buffer.from("fixture WebP response");
+    vi.mocked(storeShoppingThumbnail).mockResolvedValueOnce(reference).mockRejectedValueOnce(new Error("storage unavailable"));
+    vi.mocked(readStoredShoppingPhoto).mockResolvedValueOnce({ bytes, type: "image/webp", ttl: 60 });
+    const thumbnail = { name: "DRIVEN Toy Fire Truck", merchant: "Target", image: inline, listedAt: now().toISOString(),
+      url: "https://www.google.com/search?ibp=oshop&prds=catalogid%3A4445082155935387366", price: { amount: 34.99, currency: "USD" } };
+    const app = santaRoutes({ db, now, jwtSecret: secret, shopping: { find: async () => [thumbnail] } });
+    const add = async () => app.request("/price?listed=1", { method: "POST", body: JSON.stringify({ items: [{ text: "firetruck toy" }] }) });
+    const priced = await (await add()).json();
+    expect(priced).toMatchObject({ items: [{ kind: "listed", product: { photo: reference } }] });
+    expect(JSON.stringify(priced)).not.toContain(inline);
+    expect(storeShoppingThumbnail).toHaveBeenCalledWith(inline, db, secret, now());
+    const image = await app.request(scopedPath);
+    expect(readStoredShoppingPhoto).toHaveBeenCalledWith("test.token.secret", db, secret, now());
+    expect(image.headers.get("Content-Type")).toBe("image/webp");
+    expect(Buffer.from(await image.arrayBuffer())).toEqual(bytes);
+    const failed = (await (await add()).json()) as { items: Record<string, unknown>[] };
+    expect(failed.items[0]).toMatchObject({ kind: "listed", priceCents: 3499 });
+    expect(failed.items[0]?.product).not.toHaveProperty("photo");
   });
 });
