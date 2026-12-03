@@ -1,6 +1,6 @@
 /**
  * Exercises the real Santa and Retake HTTP handlers in-process with synthetic inputs and a local DB.
- * Run with --help for offline replay and dedicated credit-only QA configuration.
+ * Run with --help for public-page replay and dedicated credit-only QA configuration.
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -10,6 +10,7 @@ import { migrate, openDb } from "../src/db";
 import { EntitlementService } from "../src/entitlements";
 import { createHostedHunt, type HostedHunt } from "../src/hosted-hunt";
 import { admittedInferencePolicy, type InferenceSetup } from "../src/inference";
+import { santaRoutes, type SantaPrice } from "../src/santa";
 
 const [route, mode, fixture] = process.argv.slice(2);
 if (!route || route === "--help") {
@@ -60,26 +61,37 @@ try {
     console.log("synthetic search", JSON.stringify({ query, purpose, candidates: matches.map(({ name, url }) => ({ name, url })) }));
     return matches;
   } };
-  let code = "";
-  const app = createApp({ db, now, inference: vision, hostedHunt, webOrigins: [], entitlementsEnabled: route === "retake",
-    jwtSecret: randomUUID(), codePepper: randomUUID(), mailer: { sendCode: async (_to, next) => { code = next; } },
-  });
-  const post = (path: string, body: unknown, token?: string) => app.request(path, {
-    method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: JSON.stringify(body),
-  });
-
   if (route === "santa") {
-    const response = await post("/santa/price", { items: wishes.map(text => ({ text })) });
-    const result = await response.json();
-    console.log("synthetic Santa result", JSON.stringify({ status: response.status, result }));
-    const namedOffers = result.items?.filter((item: { name?: string; priceCents?: number; product?: { url?: string; photo?: string } }) =>
-      item.name && Number.isSafeInteger(item.priceCents) && item.priceCents! > 0 && item.product?.url && item.product.photo);
-    console.log("synthetic Santa named offers with price and photo", namedOffers?.length ?? 0);
-    if (!response.ok || namedOffers?.length !== wishes.length) {
+    const santa = santaRoutes({ db, now, hostedHunt, jwtSecret: randomUUID(),
+      onCandidate: event => console.log("synthetic Santa candidate", JSON.stringify(event)),
+    });
+    const response = await santa.request("/price", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: wishes.map(text => ({ text })) }),
+    });
+    const result = await response.json() as { items?: SantaPrice[] };
+    console.log("synthetic Santa result", JSON.stringify({
+      status: response.status,
+      items: result.items?.map(item => ({ name: item.name, kind: item.kind, priceCents: item.priceCents,
+        currency: item.currency, url: item.product?.url, photo: !!item.product?.photo })),
+    }));
+    const namedOffers = (result.items ?? []).filter(item =>
+      item.name && item.priceCents !== null && Number.isSafeInteger(item.priceCents) && item.priceCents > 0 && item.product?.url && item.product.photo);
+    console.log("synthetic Santa named offers with price and photo", JSON.stringify({
+      named: namedOffers.length, checked: namedOffers.filter(item => item.kind === "checked").length,
+    }));
+    if (!response.ok || namedOffers.length !== wishes.length) {
       process.exitCode = 1;
     }
   } else {
+    let code = "";
+    const app = createApp({ db, now, inference: vision, hostedHunt, webOrigins: [], entitlementsEnabled: true,
+      jwtSecret: randomUUID(), codePepper: randomUUID(), mailer: { sendCode: async (_to, next) => { code = next; } },
+    });
+    const post = (path: string, body: unknown, token?: string) => app.request(path, {
+      method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
     const email = "retake-smoke@example.invalid";
     if (!(await post("/auth/email/start", { email })).ok || !code) throw new Error("Unable to create the local synthetic account");
     const signed = await post("/auth/email/verify", { email, code });
