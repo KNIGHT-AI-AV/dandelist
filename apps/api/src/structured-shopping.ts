@@ -64,6 +64,9 @@ export function shoppingProductUrl(raw: string): string | undefined {
   out.searchParams.set("prds", detail);
   const query = url.searchParams.get("q");
   if (query) out.searchParams.set("q", displayText(query).slice(0, 200));
+  for (const [key, value] of [["hl", "en"], ["gl", "us"], ["udm", "28"]] as const) {
+    if (url.searchParams.get(key) === value) out.searchParams.set(key, value);
+  }
   return out.href;
 }
 

@@ -178,7 +178,7 @@ it("reserves the shared Apify budget for pinned shopping, accepts catalog detail
     expect(url.searchParams.get("timeout")).toBe("90");
     expect(init?.redirect).toBe("error");
     expect(JSON.parse(String(init?.body))).toMatchObject({ queries: [wish], maxResultsPerQuery: 8, includeSellers: false, inlineImages: true });
-    const productUrl = "https://www.google.com/search?ibp=oshop&prds=catalogid:123456";
+    const productUrl = "https://www.google.com/search?ibp=oshop&prds=catalogid:123456&hl=en&gl=us&udm=28&utm_source=fixture";
     const row = { type: "product", title: wish, brand: "Leica", merchant: "Camera Shop", currency: "USD",
       price: 5995, productUrl, scrapedAt: clock.toISOString() };
     return Response.json([
@@ -196,7 +196,7 @@ it("reserves the shared Apify budget for pinned shopping, accepts catalog detail
   expect(results).toHaveLength(2);
   expect(results).toMatchObject([{
     name: wish, merchant: "Camera Shop", price: { amount: 5995, currency: "USD" },
-    url: "https://www.google.com/search?ibp=oshop&prds=catalogid%3A123456",
+    url: "https://www.google.com/search?ibp=oshop&prds=catalogid%3A123456&hl=en&gl=us&udm=28",
     image: "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:fixture", brand: "Leica", listedAt: clock.toISOString(),
   }, { merchant: "Used Camera Shop", price: { amount: 3995, currency: "USD" }, condition: "pre-owned", image: undefined }]);
   used = 3.98;
