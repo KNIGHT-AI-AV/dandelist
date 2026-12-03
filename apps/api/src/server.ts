@@ -37,6 +37,19 @@ const readPolicy = (value?: string): unknown => {
 };
 const now = () => new Date();
 const hostedKey = env.HOSTED_HUNT_ANTHROPIC_API_KEY;
+const hostedHunt = createHostedHunt({
+  db, now,
+  claude: hostedKey && hostedKey !== env.ANTHROPIC_API_KEY ? {
+    apiKey: hostedKey,
+    policy: readPolicy(env.HOSTED_HUNT_FUNDING_POLICY),
+    workspaceVerified: env.HOSTED_HUNT_CLAUDE_WORKSPACE_VERIFIED,
+  } : undefined,
+  apify: env.HOSTED_HUNT_APIFY_API_TOKEN ? {
+    token: env.HOSTED_HUNT_APIFY_API_TOKEN,
+    creditOnlyVerified: env.HOSTED_HUNT_APIFY_FREE_VERIFIED,
+    shoppingEnabled: env.HOSTED_HUNT_APIFY_SHOPPING_ENABLED,
+  } : undefined,
+});
 const deps: Parameters<typeof createApp>[0] = {
   db,
   mailer: env.RESEND_API_KEY ? resendMailer(env.RESEND_API_KEY, env.MAIL_FROM, fetch, env.MAIL_REPLY_TO) : consoleMailer(),
@@ -53,18 +66,8 @@ const deps: Parameters<typeof createApp>[0] = {
     keyOrganizationVerified: env.INFERENCE_KEY_ORG_VERIFIED,
     policy: readPolicy(env.INFERENCE_FUNDING_POLICY),
   },
-  hostedHunt: createHostedHunt({
-    db, now,
-    claude: hostedKey && hostedKey !== env.ANTHROPIC_API_KEY ? {
-      apiKey: hostedKey,
-      policy: readPolicy(env.HOSTED_HUNT_FUNDING_POLICY),
-      workspaceVerified: env.HOSTED_HUNT_CLAUDE_WORKSPACE_VERIFIED,
-    } : undefined,
-    apify: env.HOSTED_HUNT_APIFY_API_TOKEN ? {
-      token: env.HOSTED_HUNT_APIFY_API_TOKEN,
-      creditOnlyVerified: env.HOSTED_HUNT_APIFY_FREE_VERIFIED,
-    } : undefined,
-  }),
+  hostedHunt,
+  shopping: hostedHunt?.shopping,
   spendCaps: { dailyUsd: env.SPEND_DAILY_USD, totalUsd: env.SPEND_TOTAL_USD },
   // This cutover admits only the verified direct-Claude funding route; no unverified paid scraper route.
   apify: undefined,

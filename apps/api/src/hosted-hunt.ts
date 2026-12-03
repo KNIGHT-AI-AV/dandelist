@@ -8,10 +8,11 @@ import { haikuMaximumCharge } from "./inference";
 import { createNoMetaDispatcher, readNoMetaPolicy } from "./inference-policy";
 import { membershipReservation } from "./membership-lifecycle";
 import { directSellerUrl, searchProduct, type SellerCandidate } from "./seller-candidates";
+import { readShoppingListings, SHOPPING_RUN_CAP, type StructuredShopping } from "./structured-shopping";
 
 type Purpose = "photo" | "santa";
 type Discovery = (query: string, purpose: Purpose, signal: AbortSignal, userId: string, requireAdmission?: boolean) => Promise<SellerCandidate[]>;
-export type HostedHunt = { find: Discovery };
+export type HostedHunt = { find: Discovery; shopping?: StructuredShopping };
 
 const DAY_CAP = 3;
 const MONTH_CAP = 20;
@@ -31,7 +32,7 @@ interface HuntOptions {
   db: Db;
   now: () => Date;
   claude?: { apiKey: string; policy: unknown; workspaceVerified: boolean };
-  apify?: { token: string; creditOnlyVerified: boolean };
+  apify?: { token: string; creditOnlyVerified: boolean; shoppingEnabled?: boolean };
   fetcher?: typeof fetch;
 }
 
@@ -58,6 +59,10 @@ function claudeCandidates(text: string, sourceUrls: string[]): SellerCandidate[]
 }
 
 type Budget = { max: number; dayCap: number; cycleCap: number; cycleStart: string; cycleEnd: number; providerUsage: number };
+
+function huntQuery(text: string) {
+  return text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").trim().slice(0, 200);
+}
 
 export function createHostedHunt(opts: HuntOptions): HostedHunt | undefined {
   const apify = opts.apify?.creditOnlyVerified && opts.apify.token ? opts.apify : undefined;
@@ -168,19 +173,26 @@ export function createHostedHunt(opts: HuntOptions): HostedHunt | undefined {
     return dispatch({ capability: "web-search", body, maximumChargeUsd: reserveUsd, signal });
   }
 
-  async function fromApify(query: string, purpose: Purpose, signal: AbortSignal, userId: string, requireAdmission?: boolean) {
-    if (!apify) return [];
-    const headers = { Authorization: `Bearer ${apify.token}`, "Content-Type": "application/json" };
+  const apifyHeaders = apify && { Authorization: `Bearer ${apify.token}`, "Content-Type": "application/json" };
+  async function freeApifyBudget(max: number, headers: Record<string, string>, signal: AbortSignal): Promise<Budget | undefined> {
     const response = await sendFetch(`${apifyOrigin}/users/me/limits`, { headers, signal, redirect: "error" });
-    if (!response.ok) { await response.body?.cancel(); return []; }
+    if (!response.ok) { await response.body?.cancel(); return; }
     const data = usage.parse(await response.json()).data;
     const at = opts.now().getTime();
     const { startAt: cycleStart, endAt } = data.monthlyUsageCycle;
     const cycleEnd = Date.parse(endAt);
-    if (at < Date.parse(cycleStart) || at >= cycleEnd) return [];
+    if (at < Date.parse(cycleStart) || at >= cycleEnd) return;
     const limit = data.limits.maxMonthlyUsageUsd * 0.8;
-    return useBudget("apify", purpose, { max: APIFY_RUN_CAP, dayCap: limit, cycleCap: limit,
-      cycleStart, cycleEnd, providerUsage: data.current.monthlyUsageUsd }, signal, userId, requireAdmission, async (markSent) => {
+    if (data.current.monthlyUsageUsd + max > limit) return;
+    return { max, dayCap: limit, cycleCap: limit, cycleStart, cycleEnd, providerUsage: data.current.monthlyUsageUsd };
+  }
+
+  async function fromApify(query: string, purpose: Purpose, signal: AbortSignal, userId: string, requireAdmission?: boolean) {
+    const headers = apifyHeaders;
+    if (!headers) return [];
+    const budget = await freeApifyBudget(APIFY_RUN_CAP, headers, signal);
+    if (!budget) return [];
+    return useBudget("apify", purpose, budget, signal, userId, requireAdmission, async (markSent) => {
       signal.throwIfAborted();
       markSent();
       const output = await sendFetch(`${apifyOrigin}/actors/apify~google-search-scraper/run-sync-get-dataset-items?timeout=15&maxTotalChargeUsd=${APIFY_RUN_CAP}&format=json`, {
@@ -201,11 +213,30 @@ export function createHostedHunt(opts: HuntOptions): HostedHunt | undefined {
     });
   }
 
-  return { async find(text, purpose, signal, userId, requireAdmission) {
-    const query = text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").trim().slice(0, 200);
-    if (!query || signal.aborted) return [];
-    const found = await queuedClaude(query, purpose, signal, userId, requireAdmission).catch(() => []);
-    if (found.length || signal.aborted) return found;
-    return fromApify(query, purpose, signal, userId, requireAdmission).catch(() => []);
-  } };
+  const shopping: StructuredShopping | undefined = apifyHeaders && apify?.shoppingEnabled ? {
+    async find(text, signal, userId) {
+      const query = huntQuery(text);
+      if (!query || signal.aborted) return [];
+      const budget = await freeApifyBudget(SHOPPING_RUN_CAP, apifyHeaders, signal);
+      if (!budget) return [];
+      return useBudget("apify", "santa", budget, signal, userId, false, async (markSent) => {
+        signal.throwIfAborted();
+        markSent();
+        const result = await readShoppingListings(sendFetch, apifyOrigin, apifyHeaders, query, signal, opts.now);
+        // The synchronous dataset response contains results, while the provider settles the charge separately.
+        return { result, usd: SHOPPING_RUN_CAP };
+      });
+    },
+  } : undefined;
+
+  return {
+    shopping,
+    async find(text, purpose, signal, userId, requireAdmission) {
+      const query = huntQuery(text);
+      if (!query || signal.aborted) return [];
+      const found = await queuedClaude(query, purpose, signal, userId, requireAdmission).catch(() => []);
+      if (found.length || signal.aborted) return found;
+      return fromApify(query, purpose, signal, userId, requireAdmission).catch(() => []);
+    },
+  };
 }

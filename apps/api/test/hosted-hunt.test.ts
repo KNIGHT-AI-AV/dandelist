@@ -161,6 +161,52 @@ it("holds an uncertain charge and sends nothing for an expired funding receipt o
   expect(Number(rows[0]?.usd)).toBeLessThanOrEqual(1.5);
 });
 
+it("reserves the shared Apify budget for a pinned shopping run and rejects incomplete or misleading offers", async () => {
+  let used = 3.8;
+  const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/v2/users/me/limits") {
+      return Response.json({ data: { monthlyUsageCycle: { startAt: cycleStart, endAt: cycleEnd },
+        limits: { maxMonthlyUsageUsd: 5 }, current: { monthlyUsageUsd: used } } });
+    }
+    expect(url.pathname).toBe("/v2/actors/tGBnfJfiebEvrQbSl/run-sync-get-dataset-items");
+    expect(url.searchParams.get("build")).toBe("0.1.9");
+    expect(url.searchParams.get("forcePermissionLevel")).toBe("LIMITED_PERMISSIONS");
+    expect(url.searchParams.get("maxTotalChargeUsd")).toBe("0.05");
+    expect(init?.redirect).toBe("error");
+    expect(JSON.parse(String(init?.body))).toMatchObject({ queries: [wish], maxResultsPerQuery: 3, includeSellers: true });
+    const offer = { title: wish, merchant: "Camera Shop", price: 5995, currency: "USD", url: href };
+    return Response.json([{ type: "product", title: wish, brand: "Leica", offersIncluded: true, scrapedAt: clock.toISOString(),
+      thumbnail: "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:fixture",
+      offers: [
+        { ...offer, url: "https://www.google.com/url?q=fixture" },
+        { ...offer, url: href + "?variant=used", condition: "Pre-owned" },
+        { ...offer, url: href + "?variant=monthly", priceText: "$99 monthly" },
+        { ...offer, url: href + "?variant=reserved", availability: "Preorder" },
+        { ...offer, url: href + "?variant=black&utm_source=fixture" },
+      ],
+    }]);
+  });
+  const apify = { token: "fixture-apify-key", creditOnlyVerified: true };
+  const options = { db, now: () => clock, fetcher: fetcher as typeof fetch };
+  expect(createHostedHunt({ ...options, apify })?.shopping).toBeUndefined();
+  const shopping = createHostedHunt({ ...options, apify: { ...apify, shoppingEnabled: true } })?.shopping!;
+  expect(await shopping.find(wish, requestSignal(), SANTA_USER_ID)).toEqual([{
+    name: wish, merchant: "Camera Shop", price: { amount: 5995, currency: "USD" }, url: href + "?variant=black",
+    image: "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:fixture", brand: "Leica",
+    listedAt: clock.toISOString(), description: undefined,
+  }]);
+  used = 3.98;
+  expect(await shopping.find(wish, requestSignal(), SANTA_USER_ID)).toEqual([]);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  const { rows } = await db.query<{ usd: string; settled_at: Date | null }>(
+    "select usd, settled_at from hosted_hunt_spend where provider = 'apify' and purpose = 'santa'",
+  );
+  expect(rows).toHaveLength(1);
+  expect(Number(rows[0]?.usd)).toBe(0.05);
+  expect(rows[0]?.settled_at).toBeTruthy();
+});
+
 it("returns a checked retailer price through Santa even with the ordinary inference route off", async () => {
   const hostedHunt = createHostedHunt({ db, now: () => clock,
     fetcher: (async () => claudeReply()) as typeof fetch,
