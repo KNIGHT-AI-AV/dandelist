@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 
 // Image hosts resolve to a public documentation address, so no test touches real DNS.
@@ -559,6 +560,40 @@ describe("a retake keeps going while a valid photo remains (2026-12-03 QA: 1 of 
     const web = imagesAt({ [thumb]: [273, 267] }, wikipedia({}));
     expect(await findPhoto(planMeta(leicaPlan()), leica, { deep: true, fetcher: web, webPhotos: async () => [], shoppingPhotos: Promise.resolve([thumb]), verify: passing([thumb]) }))
       .toMatchObject({ grade: 5, image: { url: thumb, width: 273, height: 267 } });
+  });
+
+  it("keeps looking past a smaller near-copy of the photo turned down, but takes a larger one", async () => {
+    // The QA Apple case: the same studio shot of a polishing cloth, 3141 px turned down, came back at 438 px.
+    const cloth = (size: number, tone: string) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100">
+      <rect width="100" height="100" fill="#fff"/><rect x="8" y="8" width="84" height="84" rx="9" fill="${tone}"/><circle cx="82" cy="80" r="4" fill="#bbb"/></svg>`)).jpeg().toBuffer();
+    const watch = (size: number) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100">
+      <rect width="100" height="100" fill="#fff"/><rect x="40" y="0" width="20" height="100" fill="#333"/><circle cx="50" cy="50" r="26" fill="#111"/><circle cx="50" cy="50" r="20" fill="#2a6"/></svg>`)).jpeg().toBuffer();
+    const turnedDown = "https://shop.example/cloth-studio-2400.jpg";
+    const smallerCopy = "https://shop.example/cloth-thumb-800.jpg";
+    const largerCopy = "https://shop.example/cloth-studio-3000.jpg";
+    const different = "https://shop.example/another-view-800.jpg";
+    const files = new Map([[turnedDown, await cloth(2400, "#eee")], [smallerCopy, await cloth(800, "#e8e8e8")], [largerCopy, await cloth(3000, "#e6e6e6")], [different, await watch(800)]]);
+    const web = (async (input: string | URL) => {
+      const bytes = files.get(String(input));
+      return bytes ? imageResponse(bytes, "image/jpeg") : wikipedia({})(String(input)) ?? new Response(null, { status: 404 });
+    }) as typeof fetch;
+    const plan = leicaPlan({ lookalikes: [] });
+    const looked: string[] = [];
+    const meta: Meta = {
+      responses: async (body) => {
+        const content = (body.input as { content: { text?: string; image_url?: string }[] }[])[0]!.content;
+        looked.push([...files].find(([, bytes]) => content[1]!.image_url === `data:image/jpeg;base64,${bytes.toString("base64")}`)?.[0] ?? "?");
+        const letter = content[0]!.text!.split("\n").find((line) => [plan.identity, leica.title].includes(line.slice(3)))!.charAt(0);
+        return { text: JSON.stringify({ seen: plan.identity, fits: [letter], subject: true, quality: "studio", clean: true }) } as never;
+      },
+    };
+    const { seen, trace } = photoTally();
+    const found = await findPhoto(meta, leica, { deep: true, fetcher: web, exclude: [turnedDown], plan: Promise.resolve(plan), webPhotos: async () => [smallerCopy, different], trace });
+    expect(found?.image.url).toBe(different);
+    expect(looked).not.toContain(smallerCopy);
+    expect(seen.setAside).toMatchObject({ "a smaller near-copy of the photo turned down": 1 });
+    const larger = await findPhoto(meta, leica, { deep: true, fetcher: web, exclude: [turnedDown], plan: Promise.resolve(plan), webPhotos: async () => [largerCopy] });
+    expect(larger?.image.url).toBe(largerCopy);
   });
 
   it("takes a public photo that fills a 232 pt wish card at 2x though it is under 600 px", async () => {

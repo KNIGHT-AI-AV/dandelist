@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import sharp from "sharp";
 import { z } from "zod";
 import { SEARCH_INCLUDE, searchResults } from "../dream/context";
 import { MembershipError } from "../membership-errors";
@@ -557,7 +558,36 @@ type Candidate = { url: string; how: FoundPhoto["how"]; credit?: string; license
 type Judged = { c: Candidate; sized: PhotoCheck; verdict: PhotoVerdict; grade: number };
 type RetakeSource = { name: FoundPhoto["how"] | "shopping"; photos: Promise<Candidate[]> };
 type JudgePhoto = (url: string, plan: PhotoPlan, imageData?: string) => Promise<PhotoVerdict>;
-type PreviousPhoto = { verdict: PhotoVerdict | null; image: ProbedImage | null; digest?: string };
+type PreviousPhoto = { verdict: PhotoVerdict | null; image: ProbedImage | null; digest?: string; shape?: PhotoShape | null };
+
+/** A picture's coarse shape, the same across sizes and re-encodings: a 64-bit difference hash and a contrast-normalised 16x16 grey grid. */
+type PhotoShape = { bits: Uint8Array; grid: number[]; width: number; height: number };
+const dataBytes = (dataUri: string) => Buffer.from(dataUri.slice(dataUri.indexOf(",") + 1), "base64");
+async function photoShape(bytes: Buffer): Promise<PhotoShape | null> {
+  try {
+    const { width = 0, height = 0 } = await sharp(bytes, { limitInputPixels: 40_000_000 }).metadata();
+    const grey = (w: number, h: number) => sharp(bytes, { limitInputPixels: 40_000_000 }).flatten({ background: "#ffffff" }).greyscale().resize(w, h, { fit: "fill" }).raw().toBuffer();
+    const [d, g] = await Promise.all([grey(9, 8), grey(16, 16)]);
+    const bits = new Uint8Array(64);
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits[y * 8 + x] = d[y * 9 + x]! > d[y * 9 + x + 1]! ? 1 : 0;
+    const lo = Math.min(...g), hi = Math.max(...g);
+    return { bits, grid: [...g].map((v) => (hi > lo ? (v - lo) / (hi - lo) : 0)), width, height };
+  } catch {
+    return null;
+  }
+}
+/**
+ * The same photo again, re-encoded or resized. Measured on the 2026-12-03 QA pairs: the Apple cloth's 438 px copy of the
+ * 3141 px shot turned down scored 13 bits and 0.12; different photos of the same product 22-28 bits and 0.24-0.26.
+ */
+const NEAR_COPY_BITS = 16;
+const NEAR_COPY_GRID = 0.17;
+function nearCopy(a: PhotoShape, b: PhotoShape): boolean {
+  let bits = 0;
+  for (let i = 0; i < 64; i++) if (a.bits[i] !== b.bits[i]) bits++;
+  const grid = a.grid.reduce((sum, v, i) => sum + Math.abs(v - b.grid[i]!), 0) / a.grid.length;
+  return bits <= NEAR_COPY_BITS && grid <= NEAR_COPY_GRID;
+}
 
 /** One step of a hunt, for the eval and diagnosis scripts. */
 export type PhotoTrace =
@@ -682,7 +712,9 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
     const open = { name: "openverse", photos: openSource } as const;
     const merchant: RetakeSource[] = shopping ? [{ name: "shopping", photos: shopping.then((urls) => urls.map((url) => ({ url, how: "web" }))) }] : [];
     const sources = thing ? [page, web, ...merchant, wiki, commons, open] : [commons, wiki, open, page, web, ...merchant];
-    const previous = Promise.all([turnedDown, turnedDownImage, previousData]).then(([verdict, image, prepared]) => ({ verdict, image, digest: prepared?.digest }));
+    const previous = Promise.all([turnedDown, turnedDownImage, previousData]).then(async ([verdict, image, prepared]) => ({
+      verdict, image, digest: prepared?.digest, shape: prepared ? await within(photoShape(dataBytes(prepared.data)), Math.min(3_000, left())) : null,
+    }));
     return searchRetake(ctx, plan, verify, sources, previous, by);
   }
 
@@ -816,8 +848,10 @@ async function searchRetake(
   let visionSlots = 0;
   let finished = false;
   let previousImage: ProbedImage | null = null;
-  const previous = previousPhoto.then(({ verdict, image, digest }) => {
+  let previousShape: PhotoShape | null = null;
+  const previous = previousPhoto.then(({ verdict, image, digest, shape }) => {
     previousImage = image;
+    previousShape = shape ?? null;
     if (image) checkedKeys.add(key(image.url));
     if (digest) checkedDigests.add(digest);
     const shown = verdict?.seen.replace(/\s+/g, " ").trim().slice(0, 240);
@@ -861,6 +895,17 @@ async function searchRetake(
       }
       checkedDigests.add(loaded.photo.digest);
       imageData = loaded.photo.data;
+      // A smaller copy of what the person turned down is not a new photo: keep looking (owner's QA, 2026-12-03).
+      const turnedDown = previousShape as PhotoShape | null;
+      const turnedDownSide = previousImage ? Math.min((previousImage as ProbedImage).width, (previousImage as ProbedImage).height) : turnedDown ? Math.min(turnedDown.width, turnedDown.height) : 0;
+      if (turnedDown && shortSide(sized) < turnedDownSide) {
+        const shape = await within(photoShape(dataBytes(imageData)), Math.min(3_000, left()));
+        if (finished) return;
+        if (shape && nearCopy(shape, turnedDown)) {
+          ctx.trace?.({ step: "checked", url: sized.url, how: c.how, verdict: null, reason: "a smaller near-copy of the photo turned down" });
+          return;
+        }
+      }
     }
     const isSmall = shortSide(sized) < CARD_PHOTO_MIN_SIDE;
     (isSmall ? small : ready).push({ c, rank, index, sized, lineUp, imageData, small: isSmall, budgetTries: 0, visionTries: 0, notBefore: 0 });
