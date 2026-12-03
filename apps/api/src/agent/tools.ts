@@ -15,6 +15,15 @@ const TIMEOUT_MS = 8000;
 export const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
 
 type SellerProduct = { name: string; sku?: string; image?: string };
+export type SellerLead = SellerProduct & {
+  brand?: string;
+  category?: string;
+  color?: string;
+  dialColor?: string;
+  size?: string;
+  description?: string;
+  advertisedPrice?: { amount: number; currency: string };
+};
 export interface PageResult {
   ok: boolean;
   url: string;
@@ -287,6 +296,92 @@ function sellerRecord(html: string, pageUrl?: URL) {
 
 /** A product can show its identity and picture while its price is unavailable or ambiguous. */
 export const sellerProduct = (html: string, pageUrl?: URL): SellerProduct | undefined => sellerRecord(html, pageUrl)?.identity;
+
+const productLabel = (value: unknown, max: number) => typeof value === "string" ? plain(value).slice(0, max) || undefined : undefined;
+const labelKey = (value: string) => plain(value).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g, "");
+const objectOf = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+
+/** The Barnes & Noble edition ID selects the product; their default-title parameter is presentation only. */
+function sameSelectedListing(raw: unknown, page: URL): boolean {
+  if (sameListing(raw, page)) return true;
+  if (page.hostname !== "www.barnesandnoble.com" || typeof raw !== "string" || !URL.canParse(raw, page.href)) return false;
+  const a = new URL(raw, page), b = new URL(page.href);
+  for (const link of [a, b]) if (link.searchParams.get("Title") === "Default Title") link.searchParams.delete("Title");
+  return /^\d{13}$/.test(b.searchParams.get("ean") ?? "") && sameListing(a.href, b);
+}
+
+function canonicalForProduct(html: string, page: URL): boolean {
+  const canonicals = Array.from(html.matchAll(/<link\b[^>]*>/gi), ([tag]) => tag)
+    .filter((tag) => attr(tag, "rel")?.toLowerCase() === "canonical");
+  if (canonicals.length !== 1) return false;
+  const href = attr(canonicals[0]!, "href");
+  if (sameListing(href, page)) return true;
+  // Target may spell the same catalog number with or without the descriptive slug.
+  if (!href || page.hostname !== "www.target.com" || !URL.canParse(href, page.href)) return false;
+  const canonical = new URL(href, page);
+  const targetId = /^\/p\/(?:[^/]+\/)?-\/A-(\d+)\/?$/i;
+  const id = targetId.exec(page.pathname)?.[1];
+  return !!id && canonical.origin === page.origin && !canonical.search && !canonical.hash && !page.search &&
+    targetId.exec(canonical.pathname)?.[1] === id;
+}
+
+function advertisedOffer(raw: unknown, page: URL): SellerLead["advertisedPrice"] {
+  const [offer, ...others] = [raw].flat().map(objectOf);
+  if (!offer || others.length || !schemaType(offer, "Offer") || schemaType(offer, "AggregateOffer") ||
+      priceBasis(offer) !== "price" || offer.url !== undefined && !sameSelectedListing(offer.url, page) ||
+      offer.availability !== undefined && !schemaTerm(offer.availability, "InStock") && !schemaTerm(offer.availability, "LimitedAvailability") ||
+      ["includesObject", "eligibleQuantity", "priceValidUntil", "validFrom", "validThrough", "priceSpecification"].some((key) => key in offer) ||
+      PRICE_CONTEXT.test(String(offer.description ?? ""))) return;
+  const rawPrice = String(offer.price ?? "");
+  const amount = Number(rawPrice), currency = String(offer.priceCurrency ?? "");
+  if (decimalPrice.test(rawPrice) && amount > 0 && amount <= 10_000_000_000 && currencies.has(currency)) {
+    return { amount, currency };
+  }
+}
+
+/** Identify the seller's selected product for discovery. Markup prices here are estimates, not checked offers. */
+export function sellerLead(html: string, page: URL, verifiedProduct?: SellerProduct): SellerLead | undefined {
+  const content = sellerContent(html);
+  const headings = new Set([...content.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)]
+    .map((match) => labelKey(match[1]!)).filter(Boolean));
+  if (headings.size !== 1) return;
+  const heading = headings.values().next().value;
+  const canonical = canonicalForProduct(html, page);
+  const ogTitle = productLabel(meta(html, "og:title"), 200);
+  const matches = new Map<string, SellerLead>();
+  for (const node of structuredObjects(html)) {
+    if (!schemaType(node, "Product")) continue;
+    const name = productLabel(node.name, 200);
+    if (!name) continue;
+    const sku = Number.isSafeInteger(node.sku) ? String(node.sku) : productLabel(node.sku, 100);
+    const exactUrl = sameSelectedListing(node.url, page);
+    // A canonical variant can omit Product.url. Its product and share names must agree on that exact page.
+    const canonicalMatch = node.url === undefined && canonical && !!sku && !!ogTitle && labelKey(name) === labelKey(ogTitle);
+    const known = node.url === undefined && name === verifiedProduct?.name && sku === verifiedProduct.sku;
+    if (!exactUrl && !canonicalMatch && !known) continue;
+    if (labelKey(name) !== heading && (!ogTitle || labelKey(ogTitle) !== labelKey(name))) continue;
+    if (["hasVariant", "variesBy"].some((key) => key in node)) continue;
+    const picture = [node.image].flat()[0];
+    const image = productLabel(objectOf(picture)?.url ?? objectOf(picture)?.contentUrl ?? picture, 1000);
+    const brand = productLabel(objectOf(node.brand)?.name ?? node.brand, 100);
+    const category = productLabel(node.category, 140);
+    const color = productLabel(node.color, 80);
+    const size = productLabel(objectOf(node.size)?.name ?? node.size, 80);
+    const description = productLabel(node.description, 650);
+    const dial = [node.additionalProperty].flat().map(objectOf)
+      .find((property) => /^dial(?:[ -]+colou?r)?$/i.test(String(property?.name ?? "")));
+    const dialColor = productLabel(dial?.value, 60);
+    const advertisedPrice = advertisedOffer(node.offers, page);
+    const found = { name, sku, image, brand, category, color, size, description, dialColor, advertisedPrice };
+    matches.set(JSON.stringify(found), found);
+  }
+  if (matches.size) return matches.size === 1 ? matches.values().next().value : undefined;
+  // Some sellers omit JSON-LD on direct product pages. Their canonical product share card must agree with the visible title.
+  if (canonical && ogTitle && heading === labelKey(ogTitle) && /^product$/i.test(meta(html, "og:type") ?? "")) {
+    return { name: ogTitle, image: productLabel(meta(html, "og:image"), 1000) };
+  }
+}
 
 /** An enabled, SKU-bound order form confirms this specific offer is orderable without submitting it. */
 function appleOrderPrice(content: string, pageUrl: URL, sku: string, amount: number): boolean {

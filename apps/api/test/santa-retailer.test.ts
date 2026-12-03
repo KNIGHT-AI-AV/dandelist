@@ -1,0 +1,124 @@
+import { PGlite } from "@electric-sql/pglite";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { migrate, type Db } from "../src/db";
+import { santaRoutes, type SantaCandidateEvent } from "../src/santa";
+import { santaProductMatches } from "../src/santa-retailer";
+import { directSellerUrl, searchProduct, type SellerCandidate } from "../src/seller-candidates";
+
+vi.mock("node:dns/promises", async (original) => ({
+  ...(await original<object>()), lookup: async () => [{ address: "93.184.215.14", family: 4 }],
+}));
+
+const tests = [
+  ["firetruck toy", "DRIVEN by Battat Large Toy Fire Engine", "https://www.target.com/p/-/A-51121387", 34.99],
+  ["black luxury golf club", "TaylorMade Qi35 Designer Series Driver", "https://www.dickssportinggoods.com/p/qi35-black-driver/fixture", 649.99],
+  ["kids' dinosaur picture book", "How Do Dinosaurs Say Good Night?", "https://www.barnesandnoble.com/w/dinosaurs/1111829940?Title=Default+Title&ean=9780590316811", 19.99],
+  ["Chanel No. 5", "N°5 Eau de Parfum Spray – 1.7 OZ", "https://www.chanel.com/us/fragrance/p/125430/n5-eau-de-parfum-spray/", 158],
+  ["Rolex Sky-Dweller green dial", "Rolex Sky-Dweller watch – m336934-0001", "https://www.rolex.com/watches/sky-dweller/m336934-0001", null],
+] as const;
+
+const photo = "https://images.example/product-600.png";
+const now = () => new Date("2026-12-03T03:00:00Z");
+const secret = "synthetic-santa-fixture-secret-key";
+const responseHtml = (source: string) => new Response(source, { headers: { "Content-Type": "text/html" } });
+const offer = (url: string, price: number) =>
+  ({ "@type": "Offer", price: price.toFixed(2), priceCurrency: "USD", availability: "https://schema.org/InStock", url });
+const page = (name: string, selected: unknown, rendered: string, head = "") =>
+  "<html><head>" + head + "<title>" + name + "</title><script type=\"application/ld+json\">" + JSON.stringify(selected) +
+  "</script></head><body><h1>" + name + "</h1>" + rendered + "</body></html>";
+
+let pg: PGlite, db: Db;
+beforeAll(async () => {
+  pg = new PGlite();
+  db = { query: (sql, params) => pg.query(sql, params) as never, exec: sql => pg.exec(sql) };
+  await migrate(db);
+});
+afterAll(async () => { await pg?.close(); });
+
+describe("Santa retailer discovery", () => {
+  it("replays the five synthetic wishes with named seller products and differentiated price proof", async () => {
+    const [, fire, fireUrl, firePrice] = tests[0];
+    const [, driver, clubUrl, clubPrice] = tests[1];
+    const [, book, bookUrl, bookPrice] = tests[2];
+    const [, perfume, perfumeUrl, perfumePrice] = tests[3];
+    const [, watch, watchUrl] = tests[4];
+    const edition = bookUrl.replace("Title=Default+Title&", "");
+    const wrongEdition = edition.replace("9780590316811", "9780545153515");
+    const primary = (name: string, url: string, price: number, extra = {}) =>
+      ({ "@type": "Product", name, url, image: photo, offers: offer(url, price), ...extra });
+    const noNamedOfferUrl = "https://fixture.example/driver-guide";
+    const badClubUrl = "https://fixture.example/blue-driver";
+    const pages = new Map<string, () => Response>([
+      [fireUrl, () => responseHtml(page(fire, primary(fire, fireUrl, firePrice), "<p>USD 34.99</p><button>Add to cart</button>"))],
+      [clubUrl, () => responseHtml(page(driver, primary(driver, clubUrl, clubPrice, { color: "Black", category: "Golf Clubs" }),
+        "<p>USD 649.99</p><button>Add to cart</button>"))],
+      [badClubUrl, () => responseHtml(page(driver, primary(driver, badClubUrl, 333, { color: "Blue", category: "Golf Clubs" }), "<p>USD 333.00</p>"))],
+      [bookUrl, () => responseHtml(page(book, [{ "@type": "ProductGroup", name: book, hasVariant: [
+        primary(book, wrongEdition, 7.99, { sku: "9780545153515", category: "Children's Picture Books" }),
+        primary(book, edition, bookPrice, { sku: "9780590316811", category: "Children's Picture Books" }),
+      ] }], "<p>USD 19.99</p>"))],
+      [perfumeUrl, () => new Response(null, { status: 403 })],
+      [watchUrl, () => responseHtml(page("Sky-Dweller Oyster, 42 mm", {
+        "@type": "Product", name: watch, sku: "m336934-0001", brand: { name: "Rolex" }, image: photo,
+        description: "The Oyster Perpetual Sky-Dweller features a mint green dial.",
+      }, "<p>Contact a retailer</p>", '<link rel="canonical" href="' + watchUrl + '"><meta property="og:title" content="' + watch + '">'))],
+    ]);
+    const headings = new Map<string, SellerCandidate[]>(tests.map(([wish, name, url]) =>
+      [wish, [{ name: name + " | Retailer product page", url }]]));
+    headings.set(tests[1][0], [
+      { name: "Golf driver headcover", url: noNamedOfferUrl },
+      { name: driver, url: badClubUrl },
+      { name: driver + " | Store page", url: clubUrl + "?utm_source=search" },
+    ]);
+    headings.set(tests[3][0], [{ name: "CHANEL fragrance page", url: perfumeUrl, searchProduct: searchProduct({
+      name: perfume, brand: "CHANEL", url: perfumeUrl, image: photo, price: { amount: perfumePrice, currency: "USD" },
+    }, perfumeUrl) }]);
+    const reader = vi.fn(async (input: string | Request | URL) =>
+      pages.get(String(input))?.() ?? new Response(null, { status: 404 }));
+    const events: SantaCandidateEvent[] = [];
+    const app = santaRoutes({ db, now, jwtSecret: secret, webFetch: reader as typeof fetch,
+      hostedHunt: { find: async (wish) => headings.get(wish) ?? [] }, onCandidate: (event) => events.push(event) });
+    const response = await app.request("/price", {
+      method: "POST", body: JSON.stringify({ items: tests.map(([text]) => ({ text })) }),
+    });
+    expect(response.status).toBe(200);
+    const { items } = (await response.json()) as { items: Record<string, unknown>[] };
+    expect(items).toMatchObject([
+      { name: fire, kind: "checked", priceCents: 3499, source: "target.com", product: { url: fireUrl, photo: expect.stringMatching(/^\/santa\/photo\//) } },
+      { name: driver, kind: "checked", priceCents: 64999, product: { url: clubUrl, photo: expect.stringMatching(/^\/santa\/photo\//) } },
+      { name: book, kind: "estimate", priceCents: 1999, product: { url: bookUrl, sku: "9780590316811", photo: expect.stringMatching(/^\/santa\/photo\//) } },
+      { name: perfume, kind: "estimate", priceCents: 15800, product: { url: perfumeUrl, photo: expect.stringMatching(/^\/santa\/photo\//) } },
+      { name: watch, kind: "manual", priceCents: null, product: { url: watchUrl, sku: "m336934-0001", photo: expect.stringMatching(/^\/santa\/photo\//) } },
+    ]);
+    for (const item of items.slice(2)) {
+      expect(item).not.toHaveProperty("checkedAt");
+      expect(item).not.toHaveProperty("source");
+    }
+    expect(reader.mock.calls.map(([url]) => String(url))).not.toContain(noNamedOfferUrl);
+    expect(events).toEqual(expect.arrayContaining([
+      { url: noNamedOfferUrl, reason: "identity_miss" },
+      { url: badClubUrl, reason: "identity_miss", status: 200 },
+      { url: clubUrl, reason: "verified", status: 200 },
+      { url: bookUrl, reason: "no_verified_offer", status: 200 },
+      { url: perfumeUrl, reason: "search_result_estimate", status: 403 },
+    ]));
+  });
+
+  it("retains URL variant selectors and refuses unbound, organic-only or ambiguous product prices", () => {
+    const url = "https://shop.example/item?sku=125430";
+    expect(directSellerUrl(url + "&utm_source=search")).toBe(url);
+    expect(directSellerUrl("https://www.google.co.uk/url?q=" + encodeURIComponent(url))).toBeUndefined();
+    expect(searchProduct({ name: "Product", price: 25, currency: "USD" }, url)).toBeUndefined();
+    expect(searchProduct({ name: "Product", url: url.replace("125430", "125431"), price: 25, currency: "USD" }, url)).toBeUndefined();
+    expect(searchProduct({ name: "Product", url, offer: { amount: 25, currency: "USD", label: "per month" } }, url)?.price).toBeUndefined();
+  });
+
+  it("does not substitute a similar model, brand, color, format or accessory", () => {
+    expect(santaProductMatches("Sony WH-1000XM5", { name: "Sony WH-1000XM50" })).toBe(false);
+    expect(santaProductMatches("Chanel No. 5", { name: "CHANEL N°19 Eau de Parfum Spray" })).toBe(false);
+    expect(santaProductMatches("Rolex Sky-Dweller green dial", { name: "Rolex Sky-Dweller with green strap and blue dial" })).toBe(false);
+    expect(santaProductMatches("firetruck toy", { name: "Ford fire truck", category: "Commercial trucks" })).toBe(false);
+    expect(santaProductMatches("kids' dinosaur picture book", { name: "Dinosaur Guide", category: "Adult reference books" })).toBe(false);
+    expect(santaProductMatches("black luxury golf club", { name: "Black TaylorMade Driver Headcover", category: "Golf Clubs" })).toBe(false);
+  });
+});

@@ -7,10 +7,10 @@ import { searchResults } from "./dream/context";
 import { haikuMaximumCharge } from "./inference";
 import { createNoMetaDispatcher, readNoMetaPolicy } from "./inference-policy";
 import { membershipReservation } from "./membership-lifecycle";
+import { directSellerUrl, searchProduct, type SellerCandidate } from "./seller-candidates";
 
 type Purpose = "photo" | "santa";
-type Candidate = { name: string; url: string };
-type Discovery = (query: string, purpose: Purpose, signal: AbortSignal, userId: string, requireAdmission?: boolean) => Promise<Candidate[]>;
+type Discovery = (query: string, purpose: Purpose, signal: AbortSignal, userId: string, requireAdmission?: boolean) => Promise<SellerCandidate[]>;
 export type HostedHunt = { find: Discovery };
 
 const DAY_CAP = 3;
@@ -24,7 +24,8 @@ const usage = z.object({ data: z.object({
   limits: z.object({ maxMonthlyUsageUsd: z.number().positive().max(5) }),
   current: z.object({ monthlyUsageUsd: z.number().finite().nonnegative() }),
 }) });
-const organic = z.array(z.object({ organicResults: z.array(z.object({ title: z.string(), url: z.string() })) }));
+const organic = z.array(z.object({ organicResults: z.array(z.unknown()).optional() }));
+const organicResult = z.object({ title: z.string(), url: z.string(), productInfo: z.unknown().optional() });
 
 interface HuntOptions {
   db: Db;
@@ -35,28 +36,25 @@ interface HuntOptions {
 }
 
 /** Accept candidates only. Price, photo identity and orderability still come from the existing first-party readers. */
-function directCandidates(rows: Candidate[], limit = 4): Candidate[] {
+function directCandidates(rows: SellerCandidate[], limit = 4): SellerCandidate[] {
   const seen = new Set<string>();
-  return rows.flatMap(({ name, url }) => {
-    if (url.length > 2048) return [];
-    try {
-      const link = new URL(url);
-      if (link.protocol !== "https:" || link.username || link.password || link.port || link.hash ||
-          /(?:^|\.)(?:google\.[a-z.]+|gstatic\.com|googleadservices\.com)$/i.test(link.hostname) || seen.has(link.href)) return [];
-      seen.add(link.href);
-      return [{ name: name.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").trim().slice(0, 200), url: link.href }];
-    } catch { return []; }
+  return rows.flatMap(({ name, url, searchProduct }) => {
+    const link = directSellerUrl(url);
+    if (!link || seen.has(link)) return [];
+    seen.add(link);
+    return [{ name: name.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").trim().slice(0, 200), url: link,
+      ...(searchProduct ? { searchProduct } : {}) }];
   }).slice(0, limit);
 }
 
 const candidates = z.array(z.object({ name: z.string(), url: z.string() }).strict()).max(6);
 
-function claudeCandidates(text: string, sourceUrls: string[]): Candidate[] {
-  let offered: Candidate[] = [];
+function claudeCandidates(text: string, sourceUrls: string[]): SellerCandidate[] {
+  let offered: SellerCandidate[] = [];
   try { offered = candidates.parse(JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""))); } catch { /* No structured offer. */ }
   // Use URLs returned by the search itself. Free-form links from the model alone are not evidence.
   const sources = new Set(directCandidates(sourceUrls.map(url => ({ name: "", url })), sourceUrls.length).map(row => row.url));
-  return directCandidates(offered).filter(row => sources.has(row.url));
+  return directCandidates(offered, 6).filter(row => sources.has(row.url)).slice(0, 4);
 }
 
 type Budget = { max: number; dayCap: number; cycleCap: number; cycleStart: string; cycleEnd: number; providerUsage: number };
@@ -190,7 +188,14 @@ export function createHostedHunt(opts: HuntOptions): HostedHunt | undefined {
         body: JSON.stringify({ queries: query, maxPagesPerQuery: 1, countryCode: "us", languageCode: "en" }),
       });
       if (!output.ok) { await output.body?.cancel(); return { result: [], usd: APIFY_RUN_CAP }; }
-      const rows = organic.parse(await output.json()).flatMap(({ organicResults }) => organicResults.map(row => ({ name: row.title, url: row.url })));
+      const rows = organic.parse(await output.json()).flatMap(({ organicResults }) => (organicResults ?? []).flatMap((raw) => {
+        const entry = organicResult.safeParse(raw);
+        if (!entry.success) return [];
+        const url = directSellerUrl(entry.data.url);
+        if (!url) return [];
+        const proof = purpose === "santa" ? searchProduct(entry.data.productInfo, url) : undefined;
+        return [{ name: entry.data.title, url, ...(proof ? { searchProduct: proof } : {}) }];
+      }));
       // Dataset contents do not prove the final charge. Keep the capped estimate until the account settles it.
       return { result: directCandidates(rows), usd: APIFY_RUN_CAP };
     });

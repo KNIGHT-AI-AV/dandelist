@@ -7,7 +7,7 @@
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import { bareName, quickFindProduct } from "./agent/quick";
+import { bareName } from "./agent/quick";
 import { publicFetch, type Fetcher } from "./agent/tools";
 import { within } from "./agent/time";
 import { AI_CONSENT_VERSION } from "./consent";
@@ -17,8 +17,10 @@ import { admittedInferencePolicy, inferenceFor, inferenceReady, type InferenceDe
 import { RateLimiter, clientIp } from "./ratelimit";
 import { SpendLimitError } from "./spend";
 import { photoReference, readSantaPhoto } from "./santa-photo";
+import { findSantaRetailer, type SantaCandidateEvent } from "./santa-retailer";
 import { readSellerLinkPage, sellerUrl } from "./wish-seller-link";
 
+export type { SantaCandidateEvent } from "./santa-retailer";
 /** The service account Santa's spending is recorded under. Created on first use, not by a migration, so it never
  * appears in a deployment's user counts until Santa actually spends. The .invalid address never receives mail. */
 export const SANTA_USER_ID = "5a17a000-0000-4000-8000-000000000001";
@@ -42,7 +44,14 @@ export interface SantaDiscovery {
   /** One result per input, in order. The adapter owns its independent credit checks and must honor cancellation. */
   find(texts: readonly string[], signal: AbortSignal): Promise<readonly ({ name: string; urls: readonly string[] } | null)[]>;
 }
-type SantaDeps = InferenceDeps & { jwtSecret: string; webFetch?: Fetcher; hostedHunt?: HostedHunt; santaDiscovery?: SantaDiscovery };
+type SantaDeps = InferenceDeps & {
+  jwtSecret: string;
+  webFetch?: Fetcher;
+  hostedHunt?: HostedHunt;
+  santaDiscovery?: SantaDiscovery;
+  /** Explicitly supplied by synthetic smoke or fixture tests. The production route does not log candidate URLs. */
+  onCandidate?: (event: SantaCandidateEvent) => void;
+};
 
 const item = z.union([
   z.object({ text: z.string().trim().min(1).max(SANTA_MAX_TEXT) }).strict(),
@@ -139,15 +148,6 @@ function readEstimates(text: string, texts: string[]): SantaPrice[] {
   });
 }
 
-function directSellerUrl(raw: string): string | undefined {
-  const parsed = sellerUrl.safeParse(raw);
-  if (!parsed.success) return;
-  const url = new URL(parsed.data);
-  const host = url.hostname.replace(/\.$/, "");
-  if (url.protocol !== "https:" || url.hash || /(?:^|\.)(?:google\.com|googleadservices\.com|gstatic\.com)$/i.test(host)) return;
-  return url.href;
-}
-
 async function discoverProducts(texts: string[], deps: SantaDeps, signal: AbortSignal, estimatesReady: boolean): Promise<(SantaPrice | null)[]> {
   const discovery = estimatesReady ? deps.santaDiscovery : undefined;
   const hosted = deps.hostedHunt;
@@ -159,22 +159,18 @@ async function discoverProducts(texts: string[], deps: SantaDeps, signal: AbortS
     const hostedMatches = !injected && hosted
       ? await within(hosted.find(said, "santa", hostedSignal, SANTA_USER_ID).catch(() => []), 12_000)
       : undefined;
-    const candidate = injected?.length === texts.length ? injected[i] : hostedMatches?.length
-      ? { name: hostedMatches[0]!.name || said, urls: hostedMatches.map(row => row.url) }
-      : null;
+    const match = injected?.length === texts.length ? injected[i] : undefined;
+    const candidates = match?.urls.map((url) => ({ name: match.name, url })) ?? hostedMatches ?? [];
     if (signal.aborted) return null;
-    if (!candidate?.name || candidate.name.length > 200) return null;
-    const urls = [...new Set(candidate.urls.slice(0, 2).map(directSellerUrl).filter((url): url is string => !!url))];
-    if (!urls.length) return null;
     try {
-      const page = await quickFindProduct(said, candidate.name, urls, deps.webFetch ?? publicFetch);
-      const identified = page?.sellerProduct;
-      if (!page || !identified || !directSellerUrl(page.url)) return null;
-      const offer = page.sellerOffer;
-      const found = await product(page.url, page.siteName, identified.sku, identified.image, deps);
-      if (!offer) return { ...manual(tidy(identified.name, 120)), product: found };
-      return { name: tidy(offer.name, 120), kind: "checked", priceCents: Math.round(offer.amount * 100), currency: offer.currency,
-        source: host(page.url), checkedAt: deps.now().toISOString(), product: found };
+      const match = await findSantaRetailer(said, candidates, deps.webFetch ?? publicFetch, deps.onCandidate);
+      if (!match || signal.aborted) return null;
+      const found = await product(match.url, match.store, match.sku, match.image, deps);
+      const name = tidy(match.name, 120);
+      const offer = match.offer;
+      if (!offer) return { ...manual(name), product: found };
+      return { name, kind: offer.kind, priceCents: Math.round(offer.amount * 100), currency: offer.currency,
+        ...(offer.kind === "checked" ? { source: host(match.url), checkedAt: deps.now().toISOString() } : {}), product: found };
     } catch {
       return null;
     }
@@ -195,7 +191,7 @@ async function priceTexts(texts: string[], deps: SantaDeps): Promise<SantaPrice[
     }
     const signal = AbortSignal.timeout(21_000);
     const found = await discoverProducts(texts, deps, signal, estimatesFunded);
-    const missing = texts.filter((_, i) => found[i]?.kind !== "checked");
+    const missing = texts.filter((_, i) => found[i]?.priceCents == null);
     if (!missing.length) return found.map((item, i) => item ?? manual(texts[i]!));
     let estimates = missing.map(manual);
     if (estimatesFunded) {
@@ -208,7 +204,7 @@ async function priceTexts(texts: string[], deps: SantaDeps): Promise<SantaPrice[
     }
     let next = 0;
     return found.map((item) => {
-      if (item?.kind === "checked") return item;
+      if (item && item.priceCents !== null) return item;
       const estimate = estimates[next++]!;
       return item ? { ...estimate, name: item.name, product: item.product } : estimate;
     });

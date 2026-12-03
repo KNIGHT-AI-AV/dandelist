@@ -7,7 +7,7 @@ import { clip, withLine } from "./lines";
 import { commonsImage, commonsPhotos, probeImage, type MediaImage, type MediaKind } from "./media";
 import { within } from "./time";
 import { partyOf, perPersonApplies, personPrice } from "./person-price";
-import { fxRate, htmlToText, matchesSellerOffer, pageShowsPrice, priceMentions, readCapped, safeGet, sellerOffer, sellerProduct, structuredPrices, type Fetcher, type MarkupPrice, type PageResult } from "./tools";
+import { fxRate, htmlToText, matchesSellerOffer, pageShowsPrice, priceMentions, readCapped, safeGet, sellerLead, sellerOffer, sellerProduct, structuredPrices, type Fetcher, type MarkupPrice, type PageResult, type SellerLead } from "./tools";
 
 /**
  * The fast first card (owner, 2026-10-29: "the first card needs to give you is the one that you actually just made").
@@ -76,6 +76,7 @@ export interface ProductPage {
   product: boolean;
   sellerOffer?: PageResult["sellerOffer"];
   sellerProduct?: PageResult["sellerProduct"];
+  sellerLead?: SellerLead;
 }
 
 function metaContent(html: string, prop: string): string | undefined {
@@ -109,7 +110,7 @@ export const bareName = (s: string) =>
     .trim()
     .slice(0, 140);
 
-export async function readProduct(raw: string, fetcher: Fetcher, timeoutMs = PAGE_MS, requireInStock = false): Promise<ProductPage> {
+export async function readProduct(raw: string, fetcher: Fetcher, timeoutMs = PAGE_MS, requireInStock = false, discoverLead = false): Promise<ProductPage> {
   const empty: ProductPage = { ok: false, url: raw, status: 0, name: "", title: "", siteName: "", text: "", prices: [], productImages: [], product: false };
   try {
     const { res, url } = await safeGet(raw, fetcher, { Accept: "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9" }, timeoutMs);
@@ -118,7 +119,7 @@ export async function readProduct(raw: string, fetcher: Fetcher, timeoutMs = PAG
       await res.body?.cancel().catch(() => undefined);
       return { ...empty, url: base, status: res.status };
     }
-    const { bytes, truncated } = await readCapped(res, MAX_BYTES);
+    const { bytes, truncated } = await readCapped(res, discoverLead ? 2_100_000 : MAX_BYTES);
     const html = new TextDecoder().decode(bytes);
     const { data, images } = listingData(html);
     const title = htmlToText(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "").slice(0, 200);
@@ -129,6 +130,7 @@ export async function readProduct(raw: string, fetcher: Fetcher, timeoutMs = PAG
     const ogType = metaContent(html, "og:type") ?? "";
     const offer = requireInStock && !truncated ? sellerOffer(html, prices, url, true) : undefined;
     const product = requireInStock && !truncated ? offer ?? sellerProduct(html, url) : undefined;
+    const lead = discoverLead && !truncated ? sellerLead(html, url, product) : undefined;
     return {
       ok: true,
       url: base,
@@ -145,6 +147,7 @@ export async function readProduct(raw: string, fetcher: Fetcher, timeoutMs = PAG
       product: !!(data.price || productImages.length || /product/i.test(ogType) || metaContent(html, "product:price:amount")),
       ...(offer ? { sellerOffer: offer } : {}),
       ...(product ? { sellerProduct: product } : {}),
+      ...(lead ? { sellerLead: lead } : {}),
     };
   } catch {
     return empty;
@@ -161,29 +164,6 @@ async function readProductCandidates<T extends { url: string }>(
     await onPage?.(page);
     return { c, page };
   }));
-}
-
-const SHOPPING_WORDS = new Set(["luxury", "premium", "gift", "please", "new"]);
-const OTHER_PRODUCT = /\b(?:manual|guide|replica|replacement|strap|headcover|case|attachment|lens|charger|refurbished|used|toy)\b/gi;
-
-/** Confirm the proposed identity on the retailer's own product page before displaying it. */
-export async function quickFindProduct(wish: string, name: string, urls: readonly string[], fetcher: Fetcher): Promise<ProductPage | undefined> {
-  const requested = wishWords(wish).filter((word) => !SHOPPING_WORDS.has(word));
-  const part = (value: string) => [...value.matchAll(OTHER_PRODUCT)].map(([term]) => term.toLowerCase());
-  const numbers = wish.match(/\b\d+(?:\.\d+)?\b/g) ?? [];
-  const modelTerms = requested.filter((word) => /[a-z]/.test(word) && /\d/.test(word));
-  if (!requested.length || part(name).some((term) => !part(wish).includes(term))) return;
-  const candidates = urls.slice(0, 2).map((url) => ({ url }));
-  const pages = (await readProductCandidates(candidates, fetcher, () => PAGE_MS, true)).map(({ page }) => page);
-  const matches = pages.filter((page) => {
-    const productName = page.sellerProduct?.name ?? "";
-    const listedNumbers = new Set(productName.match(/\b\d+(?:\.\d+)?\b/g) ?? []);
-    return page.ok && !!productName && squash(productName) === squash(name) &&
-      numbers.every((number) => listedNumbers.has(number)) &&
-      modelTerms.every((term) => subjectWords(productName).includes(term)) &&
-      namesWish({ name: productName, title: "", text: "" }, requested, false);
-  });
-  return matches.find((page) => page.sellerOffer) ?? matches[0];
 }
 
 /* ---------- does a page show this wish ---------- */
