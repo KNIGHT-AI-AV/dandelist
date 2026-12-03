@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { SEARCH_INCLUDE, searchResults } from "../dream/context";
 import type { Draft, Meta } from "./agent";
@@ -192,14 +193,18 @@ async function readRetakeImage(raw: string, fetcher: Fetcher, by: number, prefix
 }
 
 class RetakeImageError extends Error {}
+type RetakePhotoData = { data: string; digest: string };
 
-async function retakePhotoData(raw: string, fetcher: Fetcher, by: number): Promise<string> {
+async function retakePhotoData(raw: string, fetcher: Fetcher, by: number): Promise<RetakePhotoData> {
   const urls = [...new Set([wikimediaRendering(raw, 1280), flickrRendering(raw), shopifyRendering(raw, 1280), raw].filter((url): url is string => !!url))];
   let reason = "image fetch timed out";
   for (const url of urls) {
     if (Date.now() >= by) break;
     const result = await readRetakeImage(url, fetcher, by, false);
-    if ("image" in result) return `data:image/${result.image.type};base64,${result.bytes.toString("base64")}`;
+    if ("image" in result) return {
+      data: `data:image/${result.image.type};base64,${result.bytes.toString("base64")}`,
+      digest: createHash("sha256").update(result.bytes).digest("hex"),
+    };
     reason = result.reason;
     if (reason === "image host blocked or rate limited the request" || reason === "image URL returned a web page" || reason.startsWith("unsafe")) break;
   }
@@ -516,6 +521,7 @@ type Candidate = { url: string; how: FoundPhoto["how"]; credit?: string; license
 type Judged = { c: Candidate; sized: PhotoCheck; verdict: PhotoVerdict; grade: number };
 type RetakeSource = { name: FoundPhoto["how"] | "shopping"; photos: Promise<Candidate[]> };
 type JudgePhoto = (url: string, plan: PhotoPlan, imageData?: string) => Promise<PhotoVerdict>;
+type PreviousPhoto = { verdict: PhotoVerdict | null; image: ProbedImage | null; digest?: string };
 
 /** One step of a hunt, for the eval and diagnosis scripts. */
 export type PhotoTrace =
@@ -578,15 +584,18 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
   // and what they saw joins every new photo's line-up, so a photo that is only that thing again can't stand (one that
   // fits the wish as well still can). Waiting for those looks and then planning at more effort ran 4 of 24 retakes
   // out of their 35 s (2026-10-29); Muse Wonder ran out on most.
+  const previousData = ctx.deep && exclude[0] && !ctx.verify
+    ? within(retakePhotoData(exclude[0], ctx.fetcher, Math.min(by, Date.now() + 6_000)).catch(() => null), Math.min(6_000, left()))
+    : Promise.resolve(null);
   const lookAtPrevious = async (url: string) => {
-    const imageData = ctx.verify ? undefined : await retakePhotoData(url, ctx.fetcher, Math.min(by, Date.now() + 6_000));
-    if (left() > 0) return verify(url, fallbackPlan(subject), imageData);
+    const imageData = ctx.verify ? undefined : (await previousData)?.data;
+    if ((ctx.verify || imageData) && left() > 0) return verify(url, fallbackPlan(subject), imageData);
     return null;
   };
   const turnedDown = ctx.deep && exclude[0] ? within(lookAtPrevious(exclude[0]).catch(() => null), Math.min(10_000, left())) : Promise.resolve(null);
   const turnedDownImage = ctx.deep && exclude[0] ? within(readRetakeImage(exclude[0], ctx.fetcher, by, true).then((r) => "image" in r ? r.image : null), Math.min(6_000, left())) : Promise.resolve(null);
   // Attach a rejection handler before planning so an optional source that failed quickly stays optional.
-  const shopping = ctx.deep && subject.kind === "buy" && ctx.shoppingPhotos?.catch(() => []);
+  const shopping = ctx.deep && (subject.kind === "buy" || subject.kind === "own") && ctx.shoppingPhotos?.catch(() => []);
   const plan = (await within(ctx.plan ?? photoPlan(meta, subject, { model, effort }), left())) ?? fallbackPlan(subject);
   const thing = plan.kind === "product" || plan.kind === "vehicle" || plan.kind === "other";
   ctx.trace?.({ step: "plan", plan });
@@ -634,7 +643,8 @@ async function searchPhoto(meta: Meta, subject: PhotoSubject, ctx: PhotoSearchCo
     const open = { name: "openverse", photos: openSource } as const;
     const merchant: RetakeSource[] = shopping ? [{ name: "shopping", photos: shopping.then((urls) => urls.map((url) => ({ url, how: "web" }))) }] : [];
     const sources = thing ? [page, web, ...merchant, wiki, commons, open] : [commons, wiki, open, page, web, ...merchant];
-    return searchRetake(ctx, plan, verify, sources, turnedDown, turnedDownImage, by);
+    const previous = Promise.all([turnedDown, turnedDownImage, previousData]).then(([verdict, image, prepared]) => ({ verdict, image, digest: prepared?.digest }));
+    return searchRetake(ctx, plan, verify, sources, previous, by);
   }
 
   const collectedSources = Promise.all([pageSource, webSource, wikiFound, commonsSource, openSource].map((p) => p.catch(() => [] as Candidate[])));
@@ -725,14 +735,14 @@ async function searchRetake(
   plan: PhotoPlan,
   verify: JudgePhoto,
   sources: RetakeSource[],
-  turnedDown: Promise<PhotoVerdict | null>,
-  turnedDownImage: Promise<ProbedImage | null>,
+  previousPhoto: Promise<PreviousPhoto>,
   by: number,
 ): Promise<FoundPhoto | null> {
   const left = () => Math.max(0, by - Date.now());
   const exclude = ctx.exclude ?? [];
   const queuedKeys = new Set(exclude.map(key));
   const checkedKeys = new Set(queuedKeys);
+  const checkedDigests = new Set<string>();
   type RankedCandidate = { c: Candidate; rank: number; index: number };
   type RankedJudgment = { result: Judged; rank: number; index: number };
   const available: RankedCandidate[] = [];
@@ -743,9 +753,10 @@ async function searchRetake(
   let visionSlots = 0;
   let finished = false;
   let previousImage: ProbedImage | null = null;
-  const previous = Promise.all([turnedDown, turnedDownImage]).then(([verdict, image]) => {
+  const previous = previousPhoto.then(({ verdict, image, digest }) => {
     previousImage = image;
     if (image) checkedKeys.add(key(image.url));
+    if (digest) checkedDigests.add(digest);
     const shown = verdict?.seen.replace(/\s+/g, " ").trim().slice(0, 240);
     return shown ? { ...plan, lookalikes: [`What the photo turned down showed: ${shown}`, ...plan.lookalikes] } : plan;
   });
@@ -772,15 +783,20 @@ async function searchRetake(
     checkedKeys.add(finalKey);
     let imageData: string | undefined;
     if (!ctx.verify) {
-      const prepared = await within(retakePhotoData(sized.url, ctx.fetcher, by).then((data) => ({ data, reason: undefined }), (error: unknown) => ({
-        data: undefined, reason: error instanceof RetakeImageError ? error.message : "image preparation failed",
+      const loaded = await within(retakePhotoData(sized.url, ctx.fetcher, by).then((photo) => ({ photo, reason: undefined }), (error: unknown) => ({
+        photo: undefined, reason: error instanceof RetakeImageError ? error.message : "image preparation failed",
       })), left());
       if (finished) return;
-      if (!prepared?.data) {
-        ctx.trace?.({ step: "checked", url: sized.url, how: c.how, verdict: null, reason: prepared?.reason ?? "image fetch timed out" });
+      if (!loaded?.photo) {
+        ctx.trace?.({ step: "checked", url: sized.url, how: c.how, verdict: null, reason: loaded?.reason ?? "image fetch timed out" });
         return;
       }
-      imageData = prepared.data;
+      if (checkedDigests.has(loaded.photo.digest)) {
+        ctx.trace?.({ step: "checked", url: sized.url, how: c.how, verdict: null, reason: "duplicate image content" });
+        return;
+      }
+      checkedDigests.add(loaded.photo.digest);
+      imageData = loaded.photo.data;
     }
     if (visionSlots >= MAX_RETAKE_JUDGMENTS || left() <= 0) return;
     visionSlots++;

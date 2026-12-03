@@ -402,6 +402,54 @@ describe("the photo search (owner, 2026-10-29: 'Not any photo will do!!', 'right
     expect(seen).toMatchObject({ sizedOk: 2, judged: 1, unjudged: 1, setAside: { "image URL returned a web page": 1 } });
   });
 
+  it("uses structured shopping for deep Retake of an owned wish", async () => {
+    const thumbnail = "https://merchant.example/q3-owned.jpg";
+    const web = imagesAt({ [thumbnail]: [420, 329] }, wikipedia({}));
+    const { seen, trace } = photoTally();
+    const found = await findPhoto(planMeta(leicaPlan()), { ...leica, kind: "own" }, {
+      deep: true, fetcher: web, webPhotos: async () => [], shoppingPhotos: Promise.resolve([thumbnail]), trace, verify: passing([thumbnail]),
+    });
+    expect(found).toMatchObject({ how: "web", grade: 5, image: { url: thumbnail } });
+    expect(seen.sources?.shopping).toBe(1);
+  });
+
+  it("skips byte-identical Retake photos at different URLs before vision", async () => {
+    const oldCopy = "https://shop.example/previous-photo-copy.jpg";
+    const different = "https://shop.example/new-photo.jpg";
+    const differentCopy = "https://other-shop.example/new-photo-copy.jpg";
+    const header = jpegHeader(1500, 1200);
+    const previous = Buffer.concat([header, Buffer.from("original photo bytes")]);
+    const next = Buffer.concat([header, Buffer.from("different photo bytes")]);
+    const data = new Map([[BIG, previous], [oldCopy, previous], [different, next], [differentCopy, next]]);
+    const reads = new Map<string, number>();
+    const web = (async (input: string | URL) => {
+      const url = String(input);
+      const bytes = data.get(url);
+      if (!bytes) return wikipedia({})(url) ?? new Response(null, { status: 404 });
+      reads.set(url, (reads.get(url) ?? 0) + 1);
+      return imageResponse(bytes, "image/jpeg");
+    }) as typeof fetch;
+    const plan = leicaPlan({ lookalikes: [] });
+    const calls: string[] = [];
+    const meta: Meta = {
+      responses: async (body) => {
+        const input = body.input as { content: { text?: string; image_url?: string }[] }[];
+        const content = input[0]!.content;
+        calls.push(content[1]!.image_url!);
+        const letter = content[0]!.text!.split("\n").find((line) => [plan.identity, leica.title].includes(line.slice(3)))!.charAt(0);
+        return { text: JSON.stringify({ seen: plan.identity, fits: [letter], subject: true, quality: "studio", clean: true }) } as never;
+      },
+    };
+    const { seen, trace } = photoTally();
+    const found = await findPhoto(meta, leica, {
+      deep: true, fetcher: web, exclude: [BIG], plan: Promise.resolve(plan), webPhotos: async () => [oldCopy, different, differentCopy], trace,
+    });
+    expect([different, differentCopy]).toContain(found?.image.url);
+    expect(calls).toEqual([previous, previous, next, next].map((bytes) => `data:image/jpeg;base64,${bytes.toString("base64")}`));
+    expect(seen).toMatchObject({ judged: 1, setAside: { "duplicate image content": 2 } });
+    expect(Object.fromEntries(reads)).toEqual(Object.fromEntries([...data.keys()].map((url) => [url, 2])));
+  });
+
   it("plans from the wish's own title when the model can't, and gives up with null when nothing passes", async () => {
     const broken: Meta = { responses: async () => ({ text: "not json", citations: [], functionCalls: [], searchQueries: [], raw: {} }) as never };
     const web = imagesAt({ [BIG]: [5184, 3456] }, wikipedia({ "Leica Q3": { source: BIG, width: 5184, height: 3456 } }));
