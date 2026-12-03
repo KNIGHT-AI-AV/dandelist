@@ -52,6 +52,7 @@ describe("wishes", () => {
 
     const list = (await (await call("GET", "/wishes", t)).json()) as { wishes: { id: string }[] };
     expect(list.wishes.map((w) => w.id)).toEqual([wish.id]);
+    expect(await (await call("GET", `/wishes/${wish.id}`, t)).json()).toEqual({ wish });
 
     clock = new Date(clock.getTime() + 60_000);
     const patched = await call("PATCH", `/wishes/${wish.id}`, t, { tier: "must", upfrontCents: 0 });
@@ -69,6 +70,8 @@ describe("wishes", () => {
     const { wish } = (await (await call("POST", "/wishes", ada, gym)).json()) as { wish: { id: string } };
 
     expect(((await (await call("GET", "/wishes", bo)).json()) as { wishes: unknown[] }).wishes).toEqual([]);
+    expect((await call("GET", `/wishes/${wish.id}`, bo)).status).toBe(404);
+    expect((await call("GET", "/wishes/invalid", ada)).status).toBe(404);
     expect((await call("PATCH", `/wishes/${wish.id}`, bo, { name: "Mine now" })).status).toBe(404);
     expect((await call("DELETE", `/wishes/${wish.id}`, bo)).status).toBe(404);
     expect(((await (await call("GET", "/wishes", ada)).json()) as { wishes: { name: string }[] }).wishes[0]!.name).toBe("Gym membership");

@@ -204,11 +204,7 @@ const hostOf = (raw: string) => {
 /** Runs one tool as the key's person, through the app's own routes (`as`), which scope everything to them. */
 async function runTool(name: string, args: Record<string, unknown>, as: (method: string, path: string, body?: unknown) => Promise<any>, deps: { webFetch?: typeof publicFetch }) {
   const wishes = async () => ((await as("GET", "/wishes")).wishes as ServerWish[]) ?? [];
-  const wish = async (id: string) => {
-    const w = (await wishes()).find((x) => x.id === id);
-    if (!w) throw new ToolError("That wish wasn't found on this account.");
-    return w;
-  };
+  const wish = async (id: string) => (await as("GET", `/wishes/${id}`)).wish as ServerWish;
   switch (name) {
     case "list_wishes":
       return { wishes: (await wishes()).map(compact) };

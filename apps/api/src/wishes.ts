@@ -146,6 +146,18 @@ export function wishRoutes(deps: DescribeDeps & { webFetch?: Fetcher }) {
 
   app.get("/", async (c) => c.json({ wishes: await listWishes(db, c.get("userId")) }));
 
+  app.get("/:id", async (c) => {
+    c.header("Cache-Control", "private, no-store");
+    const id = idParam.safeParse(c.req.param("id"));
+    const missing = "That wish wasn't found on this account.";
+    if (!id.success) return c.json({ error: missing }, 404);
+    const { rows } = await db.query<Row>(
+      `select ${COLUMNS} from wishes where id = $1 and user_id = $2`,
+      [id.data, c.get("userId")],
+    );
+    return rows[0] ? c.json({ wish: toWish(rows[0]) }) : c.json({ error: missing }, 404);
+  });
+
   app.post("/seller-link", async (c) => {
     const parsed = linkPreviewBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "Enter a public seller link." }, 400);
