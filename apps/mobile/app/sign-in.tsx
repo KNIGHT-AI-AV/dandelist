@@ -1,11 +1,12 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Animated, StyleSheet, Text, View, useWindowDimensions, type TextInput } from "react-native";
+import { Animated, Platform, StyleSheet, Text, View, useWindowDimensions, type TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CODE_LENGTH, CodeField, Field, KeyboardLift, KeyboardScroll, isEmail, type CodeFieldHandle } from "../components/inputs";
 import { Backdrop, Eyebrow, Grain, IconButton, PrimaryButton, QuietButton, Shade, Wordmark } from "../components/lux";
 import { SignInOptions } from "../components/sign-in-options";
 import { signInErrorMessage, useAuth, useSignInOptions, type ProviderId, type SignInOption } from "../lib/auth";
+import { rememberMembershipEntry, takeMembershipEntry } from "../lib/membership/web-entry";
 import { ease, haptic, native, useReducedMotion } from "../lib/motion";
 import { Rise } from "../components/welcome/kit";
 import { fonts, layout, space, type, usePalette, useType } from "../lib/theme";
@@ -35,7 +36,7 @@ export default function SignIn() {
   const gutter = layout.gutter(width);
   const options = useSignInOptions();
   // A provider sign-in that came back without a ticket lands here with a reason code.
-  const { error: returnedError } = useLocalSearchParams<{ error?: string }>();
+  const { error: returnedError, membership } = useLocalSearchParams<{ error?: string; membership?: string }>();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -95,8 +96,10 @@ export default function SignIn() {
     setBusy(true);
     setError(null);
     try {
+      if (Platform.OS === "web" && membership === "1") rememberMembershipEntry();
       await auth.verifyEmail(sentTo, c);
     } catch (e) {
+      if (Platform.OS === "web" && membership === "1") takeMembershipEntry();
       setError(message(e));
       codeInput.current?.reject();
     } finally {
@@ -108,9 +111,11 @@ export default function SignIn() {
     setProvider(option.id);
     setError(null);
     try {
+      if (Platform.OS === "web" && membership === "1") rememberMembershipEntry();
       if (option.native) await auth.signInWithApple();
       else await auth.signInWith(option.id);
     } catch (e) {
+      if (Platform.OS === "web" && membership === "1") takeMembershipEntry();
       haptic.error();
       setError(message(e));
     } finally {
@@ -133,7 +138,11 @@ export default function SignIn() {
       <IconButton
         icon="back"
         label="Back"
-        onPress={() => (router.canGoBack() ? router.back() : router.replace("/welcome"))}
+        onPress={() => {
+          if (Platform.OS === "web") takeMembershipEntry();
+          if (router.canGoBack()) router.back();
+          else router.replace("/welcome");
+        }}
         style={{ position: "absolute", zIndex: 2, top: insets.top + (layout.headerBar - layout.control.icon) / 2, left: gutter }}
       />
       {/* The form is anchored to the bottom, so the whole column rides up with the keyboard instead of jumping. */}

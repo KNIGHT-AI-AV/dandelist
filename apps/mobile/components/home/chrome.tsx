@@ -12,7 +12,7 @@ import { layout, space, usePalette } from "../../lib/theme";
 import { PageSizeProvider } from "../../lib/page-size";
 import { Composer, KeyboardDock } from "../inputs";
 import { Icon, Wordmark } from "../lux";
-import { WebPill } from "../membership/web-pill";
+import { WebPill, useWebPillVisible } from "../membership/web-pill";
 import { AllowanceMeter } from "../membership/allowance-meter";
 import { useMembershipTask } from "../../lib/membership/ui";
 import { ListeningStrip, MicButton, useVoiceWish } from "../voice/say-wish";
@@ -72,6 +72,12 @@ const CONTROLS_FROM = 360;
 const LOGO_ROOM = 12;
 /** From here the membership pill fits in the bar; narrower, it sits under the bar on the right. */
 const WIDE = 430;
+
+function useMembershipRowHeight() {
+  const { width, fontScale } = useWindowDimensions();
+  const visible = useWebPillVisible();
+  return width < WIDE && visible ? Math.max(44, Math.ceil(28 * (fontScale || 1))) : 0;
+}
 /** The space between the palette's touch area and the photo's, so one thumb never lands on both. */
 const PALETTE_GAP = 12;
 /** How far above the bar's foot its controls end: the 34 pt photo, the tallest, is centred in the 44 pt bar. */
@@ -123,7 +129,8 @@ export function TopBar() {
   const p = usePalette();
   const edge = insets.top + layout.headerBar;
   // Where a page's content begins: under the controls' row and the logo's room.
-  const room = edge + LOGO_ROOM;
+  const membershipRow = useMembershipRowHeight();
+  const room = edge + membershipRow + LOGO_ROOM;
   return (
     // On the web the bar is the page's banner landmark: the wordmark, the page rail and the controls a screen reader
     // can jump past to the page itself. Web only: on iOS a role would replace the traits the controls already give.
@@ -133,7 +140,6 @@ export function TopBar() {
       {/* And under the bar's own controls and the logo's room a stronger wash that ends where content begins (owner's
           screenshot, 2026-11-01: a quote scrolled under the bar showed at about half brightness behind the wordmark). */}
       <LinearGradient pointerEvents="none" colors={[`rgba(${p.bgRgb}, 0.85)`, `rgba(${p.bgRgb}, 0.85)`, `rgba(${p.bgRgb}, 0)`]} locations={[0, (edge - CONTROLS_CLEAR) / room, 1]} style={{ position: "absolute", top: 0, left: 0, right: 0, height: room }} />
-      {width < WIDE ? <WebPill style={{ position: "absolute", right: gutter, top: room }} /> : null}
       {/* The wordmark on the left, the rail between, the controls on the right (owner, 2026-12-02: "the placement of the
           buttons ... make them more ergonomic and smart"). Help left the bar: "Report a problem" is in settings and on
           every failed reply. Sound shows here only while it is on, as the one-tap mute it was asked for (2026-10-30);
@@ -170,6 +176,11 @@ export function TopBar() {
           </Pressable>
         </View>
       </View>
+      {membershipRow ? (
+        <View testID="membership-header-row" pointerEvents="box-none" style={{ height: membershipRow, alignItems: "flex-end", justifyContent: "center" }}>
+          <WebPill />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -177,7 +188,7 @@ export function TopBar() {
 /** How far the top of a page's content sits below the window's top: under the bar. */
 export function useTopRoom(): number {
   const insets = useSafeAreaInsets();
-  return insets.top + layout.headerBar + LOGO_ROOM;
+  return insets.top + layout.headerBar + useMembershipRowHeight() + LOGO_ROOM;
 }
 
 /**

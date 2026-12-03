@@ -76,7 +76,7 @@ it("app opens are cold start or return at 30-minute boundary",async()=>{
 it("record requires server success, sends only IDs and refreshes membership",async()=>{
   const f=vi.fn(async(path:string,_init?:RequestInit)=>path.endsWith("events")?new Response(null,{status:204}):Response.json(membership())),s=new MembershipState();
   s.setOwner("a",f);expect(await s.record("S1","shown")).toBe(true);expect(f.mock.calls[0]?.[0]).toBe("/me/membership/events");
-  expect(JSON.parse(String(f.mock.calls[0]?.[1]?.body))).toEqual({surface:"S1",action:"shown"});expect(f.mock.calls[1]?.[0]).toBe("/me/membership");
+  expect(JSON.parse(String(f.mock.calls[0]?.[1]?.body))).toEqual({surface:"S1",action:"shown"});expect(f.mock.calls[1]?.[0]).toBe("/me/membership?checkoutState=1");
   f.mockResolvedValueOnce(new Response("{}",{status:409}));expect(await s.record("S7","shown")).toBe(false);expect(s.read().value).toEqual(membership());
 });
 it("late record acknowledgement cannot authorize another session",async()=>{
@@ -95,8 +95,8 @@ it("hook refreshes on focus, foreground and hunt completion without screen wirin
   let value:ReturnType<typeof useMembership>|null=null;
   function Probe({revision}:{revision:number}){value=useMembership({huntRevision:revision});return null;}
   await act(async()=>{root=create(createElement(Probe,{revision:0}));});
-  expect(mocks.api.mock.calls.some(([p])=>p==="/me/membership")).toBe(true);mocks.api.mockClear();
-  await act(async()=>{mocks.focus?.();});expect(mocks.api).toHaveBeenCalledWith("/me/membership",expect.anything());mocks.api.mockClear();
+  expect(mocks.api.mock.calls.some(([p])=>p==="/me/membership?checkoutState=1")).toBe(true);mocks.api.mockClear();
+  await act(async()=>{mocks.focus?.();});expect(mocks.api).toHaveBeenCalledWith("/me/membership?checkoutState=1",expect.anything());mocks.api.mockClear();
   await act(async()=>{root!.update(createElement(Probe,{revision:1}));});expect(mocks.api).toHaveBeenCalled();mocks.api.mockClear();
   await act(async()=>{mocks.appState?.("background");mocks.appState?.("active");});expect(mocks.api).toHaveBeenCalled();
   mocks.tasks=[{id:"hunt",text:"",startedAt:0}];await act(async()=>{root!.update(createElement(Probe,{revision:1}));});mocks.api.mockClear();

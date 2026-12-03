@@ -11,7 +11,7 @@ import { MembershipOverlay } from "../../components/membership/membership-sheet"
 import { MembershipSchedule,type Suppression,type SurfaceId } from "./schedule";
 import { useMembership,type Membership } from "./state";
 import { keepContinuation,takeContinuation,handoffWish,handoffChat,type Continuation } from "./continuation";
-import { actionKey,canSell,copy,platformName,words } from "./words";
+import { actionKey,canSell,canSellOnWeb,copy,platformName,words } from "./words";
 import { redirectBilling,type Plan } from "./checkout";
 import { mostWantedPhoto } from "./photos";
 import { useWishes } from "../wishes";
@@ -161,7 +161,7 @@ export function MembershipProvider({children}:{children:ReactNode}){
   useEffect(()=>{if(display?.surface!=="S17")return;const timer=setTimeout(()=>continueWelcome(),2400);return()=>clearTimeout(timer);},[display]);
   const buy=async(plan:Plan,trial=false)=>{
     const m=current().value;
-    if(Platform.OS!=="web"||purchase.current||current().revalidating||!m||!canSell(m)||!permitted()||display?.pending?.information||display?.information)return;
+    if(Platform.OS!=="web"||purchase.current||current().revalidating||!m||!canSellOnWeb(m)||!permitted()||display?.pending?.information||display?.information)return;
     purchase.current=true;setBusy(true);setMessage(null);const release=begin("purchase"),at=session;
     let verified=false;
     try{

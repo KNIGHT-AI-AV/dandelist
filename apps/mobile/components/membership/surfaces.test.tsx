@@ -5,7 +5,7 @@ import { THEMES,type,THEME_ORDER } from "../../lib/palette";
 import type { Wish } from "../../lib/wishes";
 import type { Membership } from "../../lib/membership/state";
 import type { SurfaceId } from "../../lib/membership/schedule";
-import { copy,localDate } from "../../lib/membership/words";
+import { allowanceResetDate,copy,localDate } from "../../lib/membership/words";
 import retailCopy from "../../lib/billing/retail-copy.json";
 import type { NativeMembership } from "../../lib/billing/retail";
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
@@ -63,14 +63,14 @@ it("G6 rendered paywall has close first, Not now, free path, Terms, Privacy, equ
 it("billed prices are the largest rendered price text and are read in full",async()=>{
   await sheet();const price=root.root.findAll(n=>n.props.testID==="rendered-price");
   expect(price).toHaveLength(1);expect(price[0]!.props.accessibilityLabel).toBe(copy.monthPriceSpoken);
-  expect(text()).not.toContain(copy.yearPrice);
+  expect(text()).not.toContain("$59.99 / year");
 });
-it("G7 retains web management but removes the yearly offer while AI is unavailable",async()=>{await render(createElement(MemberCardView,{membership:{...base(),available:false,tier:"member",state:"active",billing:{...base().billing!,platform:"web",plan:"monthly"}},onPortal:h.portal}));expect(text()).toContain(copy.manage);expect(text()).not.toContain(copy.switchYearly);});
+it("G7 retains web management but removes the yearly offer while AI is unavailable",async()=>{await render(createElement(MemberCardView,{membership:{...base(),available:false,tier:"member",state:"active",billing:{...base().billing!,platform:"web",plan:"monthly"}},onPortal:h.portal}));expect(text()).toContain(copy.manage);expect(text()).not.toContain("Switch to yearly");});
 it("native-only web account shows paid status without offering a disabled portal or annual switch",async()=>{
   await render(createElement(MemberCardView,{membership:{...base(),webCheckoutAvailable:false,tier:"member",state:"active",billing:{...base().billing!,platform:"web",plan:"monthly"}},onPortal:h.portal}));
   expect(text()).toContain(copy.member);
   expect(text()).not.toContain(copy.manage);
-  expect(text()).not.toContain(copy.switchYearly);
+  expect(text()).not.toContain("Switch to yearly");
 });
 it("store trials show their end date without a no-charge promise",async()=>{await render(createElement(MemberCardView,{membership:{...base(),tier:"trial",state:"trialing",billing:{...base().billing!,platform:"ios",trialEndsAt:"2026-12-12T20:00:00Z"}}}));expect(text()).toContain(localDate("2026-12-12T20:00:00Z"));expect(text()).not.toContain("Nothing will be charged");});
 function retailStore(platform:"ios"|"android"="ios"):NativeMembership{
@@ -84,7 +84,7 @@ it("native membership lists the localized billed terms before the App Store acti
   expect(shown.indexOf("8,99 € per month")).toBeLessThan(shown.indexOf(retailCopy.continueApple));
   expect(shown).toContain("14 days free, then 8,99 € per month");
   for(const value of [copy.terms,copy.privacy,copy.notNow,copy.freePath,retailCopy.restore])expect(shown).toContain(value);
-  expect(shown).not.toContain(copy.yearPrice);expect(shown).not.toContain(copy.renewal);
+  expect(shown).not.toContain("$59.99 / year");expect(shown).not.toContain(copy.renewal);
   await act(async()=>{buttons().find(item=>item.props.label===retailCopy.continueApple)!.props.onPress();});
   expect(store.purchase).toHaveBeenCalledWith(store.plans[1]);expect(h.buy).not.toHaveBeenCalled();
 });
@@ -105,28 +105,51 @@ it("a recovering native purchase cannot resubmit while pending",async()=>{
   expect(buttons().find(button=>button.props.label===retailCopy.restore)!.props.disabled).toBe(false);
 });
 it("trial shows only the monthly price and passes it to checkout",async()=>{
-  await sheet();expect(text()).not.toContain(copy.yearPrice);
+  await sheet();expect(text()).not.toContain("$59.99 / year");
   expect(text()).toContain(copy.trialTerms.replace("{price}",copy.monthPrice));
   await act(async()=>buttons().find(n=>n.props.label===copy.trialStart)!.props.onPress());expect(h.buy).toHaveBeenCalledWith("monthly",true);
 });
 it("ineligible accounts see a purchase action without trial terms",async()=>{await sheet({...base(),trialEligible:false});expect(text()).not.toContain(copy.trialStart);expect(text()).not.toContain("14 days free");expect(text()).toContain(copy.checkoutMonth);});
 it.each(["member","trial"] as const)("G2 rendered %s is never sold plans",async tier=>{await sheet({...base(),tier,state:tier==="trial"?"trialing":"active"});expect(text()).not.toMatch(/\$|Choose yearly|Start 14 days/);expect(root.root.findAll(n=>n.props.accessibilityRole==="radio")).toHaveLength(0);});
 it("G7 AI unavailable is information only even with old eligible surface IDs",async()=>{await sheet({...base(),available:false});expect(text()).toContain(copy.aiUnavailable);expect(text()).not.toMatch(/\$|Choose yearly|Start 14 days/);});
+it("store-only web explains the monthly offer before the free meters and has no billing action",async()=>{
+  await sheet({...base(),webCheckoutAvailable:false});
+  const contents=text();
+  expect(contents).toContain(copy.webPlanUnavailable);
+  expect(contents).toContain(copy.webPlanSummary);
+  expect(contents.indexOf(copy.webPlanPrice)).toBeLessThan(contents.indexOf(copy.freePlan));
+  expect(contents).not.toContain(copy.checkoutMonth);
+  expect(contents).not.toContain(copy.trialStart);
+  expect(root.root.findAllByProps({testID:"member-identity-card"})).toHaveLength(0);
+});
+it("a free pick uses the actual weekly reset without claiming a daily allowance",async()=>{
+  const m=base();
+  m.allowances.pick={used:0,left:1,cap:1,resetAt:"2026-12-07T00:00:00Z"};
+  await render(createElement(AllowanceMeterView,{membership:m,kind:"pick"}));
+  expect(text()).toContain("1 of 1 pick left");
+  expect(text()).toContain(allowanceResetDate(m.allowances.pick.resetAt));
+  expect(text()).not.toContain("left today");
+});
+it("a UTC month boundary shows its true local time in both calendar days",()=>{
+  const reset="2027-01-01T00:00:00Z";
+  expect(allowanceResetDate(reset,"en-US","America/Los_Angeles")).toMatch(/Dec 31.*4:00 PM PST/);
+  expect(allowanceResetDate(reset,"en-US","UTC")).toMatch(/Jan 1.*12:00 AM UTC/);
+});
 it("already-member information does not contradict billing with a stale free-plan label",async()=>{await render(createElement(MembershipSheet,{membership:base(),display:{surface:"S8",information:true,billedBy:copy.platformIos},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));expect(text()).toContain("Apple");expect(text()).not.toContain(copy.freePlan);expect(text()).not.toMatch(/\$|Choose yearly|Start 14 days/);});
 it("Dynamic Type uses wrapping native price text and wrapping primary labels",async()=>{h.fontScale=2.5;await sheet();expect(root.root.findAllByType("RollingPrice" as never)).toHaveLength(0);const prices=root.root.findAll(n=>n.props.testID==="rendered-price");expect(prices).toHaveLength(1);for(const price of prices){expect(price.type).toBe("Text");expect(price.props.numberOfLines).toBeUndefined();expect(price.props.allowFontScaling).not.toBe(false);}expect(buttons().find(n=>n.props.label===copy.trialStart)!.props.wrap).toBe(true);});
 it.each(["ios","android"])("native %s shows facts and no price, purchase, trial, manage or link",async platform=>{
-  h.platform=platform;await sheet();expect(text()).toContain(copy.reset.replace("{date}",localDate(base().allowances.hunt.resetAt)));expect(text()).not.toMatch(/\$|Choose yearly|Start 14 days|Manage membership|Switch to yearly|Terms|Privacy|https?:/);
+  h.platform=platform;await sheet();expect(text()).toContain(copy.reset.replace("{date}",allowanceResetDate(base().allowances.hunt.resetAt)));expect(text()).not.toMatch(/\$|Choose yearly|Start 14 days|Manage membership|Switch to yearly|Terms|Privacy|https?:/);
   expect(root.root.findAll(n=>n.props.accessibilityRole==="radio"||n.props.accessibilityRole==="link")).toHaveLength(0);
 });
-it("S4 keeps the typed wish, local reset date and free path",async()=>{await sheet(base(),"S4");for(const c of ["A Leica Q3",copy.kept,copy.saveFree,localDate(base().allowances.hunt.resetAt)])expect(text()).toContain(c);await act(async()=>buttons().find(n=>n.props.label===copy.saveFree)!.props.onPress());expect(h.close).toHaveBeenCalled();expect(h.next).toHaveBeenCalled();});
-it.each(["free","trial","member"] as const)("S8 %s card renders its factual state",async tier=>{await render(createElement(MemberCardView,{membership:{...base(),tier,state:tier==="free"?"none":tier==="trial"?"trialing":"active",billing:{platform:"web",plan:"monthly",expiresAt:"2026-12-28T20:00:00Z",trialEndsAt:"2026-12-12T20:00:00Z",cancelAtPeriodEnd:false}},onOpen:h.next,onPortal:h.portal}));expect(text()).toContain(tier==="free"?copy.freePlan:tier==="trial"?copy.trial:copy.member);expect(text()).not.toContain(copy.switchYearly);expect(buttons().some(button=>button.props.label===copy.manage)).toBe(tier==="member");});
+it("S4 keeps the typed wish, local reset date and free path",async()=>{await sheet(base(),"S4");for(const c of ["A Leica Q3",copy.kept,copy.saveFree,allowanceResetDate(base().allowances.hunt.resetAt)])expect(text()).toContain(c);await act(async()=>buttons().find(n=>n.props.label===copy.saveFree)!.props.onPress());expect(h.close).toHaveBeenCalled();expect(h.next).toHaveBeenCalled();});
+it.each(["free","trial","member"] as const)("S8 %s card renders its factual state",async tier=>{await render(createElement(MemberCardView,{membership:{...base(),tier,state:tier==="free"?"none":tier==="trial"?"trialing":"active",billing:{platform:"web",plan:"monthly",expiresAt:"2026-12-28T20:00:00Z",trialEndsAt:"2026-12-12T20:00:00Z",cancelAtPeriodEnd:false}},onOpen:h.next,onPortal:h.portal}));expect(text()).toContain(tier==="free"?copy.freePlan:tier==="trial"?copy.trial:copy.member);expect(text()).not.toContain("Switch to yearly");expect(buttons().some(button=>button.props.label===copy.manage)).toBe(tier==="member");});
 it.each(["ios","android"])("S8 native member billed on %s has no management or purchase path",async platform=>{h.platform=platform;await render(createElement(MemberCardView,{membership:{...base(),tier:"member",state:"active",billing:{platform:"web",plan:"monthly",expiresAt:null,trialEndsAt:null,cancelAtPeriodEnd:false}},onOpen:h.next,onPortal:h.portal}));expect(text()).toContain("Stripe");expect(buttons()).toHaveLength(0);});
 it.each(["composer","research","settings","chrome","limit"])("200 gate returns nothing new in %s before consent, on sign-out, error or 404",async place=>{
   const node=place==="composer"||place==="research"?createElement(AllowanceMeter):place==="settings"?createElement(MemberCard):place==="chrome"?createElement(WebPill):createElement(LimitNotice);
   await render(node);expect(root.toJSON()).toBeNull();
 });
 it("S14 only exists on web and is not shown to members",async()=>{h.ui.value=base();await render(createElement(WebPill));expect(text()).toContain(copy.membership);await act(async()=>{h.platform="ios";root.update(createElement(WebPill));});expect(root.toJSON()).toBeNull();await act(async()=>{h.platform="web";h.ui.value={...base(),tier:"member",state:"active"};root.update(createElement(WebPill));});expect(root.toJSON()).toBeNull();});
-it("S2 rendered meter shows the count and local reset only after a membership 200",async()=>{h.ui.value=base();await render(createElement(AllowanceMeter));expect(text()).toContain("0 of 3");expect(text()).toContain(localDate(base().allowances.hunt.resetAt));});
+it("S2 rendered meter shows the count and local reset only after a membership 200",async()=>{h.ui.value=base();await render(createElement(AllowanceMeter));expect(text()).toContain("0 of 3");expect(text()).toContain(allowanceResetDate(base().allowances.hunt.resetAt));});
 it("reduced motion uses opacity without transforms on every new animated surface",async()=>{h.reduced=true;await sheet();const nodes=root.root.findAll(n=>["membership-motion","plan-monthly"].includes(n.props.testID));expect(nodes.length).toBeGreaterThan(2);for(const n of nodes)expect(n.props.style.transform).toBeUndefined();});
 it.each(THEME_ORDER)("%s rendered text uses the membership palette",async theme=>{h.theme=theme;await sheet();const p=THEMES[theme].palette;expect(text()).toContain(p.membershipInk);expect(text()).not.toContain(p.danger);});
 it.each(["waiting","confirmed","timeout"] as const)("return %s keeps close first and offers calm retry only on timeout",async state=>{await render(createElement(ReturnStatus,{state,onClose:h.close,onRetry:h.next}));expect(root.root.findAll(n=>n.type==="Pressable" as never)[0]!.props.testID).toBe("membership-close");expect(buttons().some(n=>n.props.label===copy.retry)).toBe(state==="timeout");});
@@ -175,7 +198,7 @@ it.each(["hunt","concierge","pick","retake"] as const)("R2 zero-cap %s allowance
   const membership=base();membership.allowances[kind]={used:0,left:0,cap:0,resetAt:"2026-12-01T00:00:00Z"};
   await render(createElement(AllowanceMeterView,{membership,kind,onPress:h.next}));expect(root.toJSON()).toBeNull();
 });
-it.each([["hunt",8,10,"8 of 10 researched wishes left"],["concierge",52,60,"52 of 60 concierge messages left"],["pick",1,1,"1 of 1 pick left today"],["retake",4,5,"4 of 5 photo retakes left"]] as const)("R2 %s meter uses lowercase benefit nouns",async(kind,left,cap,label)=>{
+it.each([["hunt",8,10,"8 of 10 researched wishes left"],["concierge",52,60,"52 of 60 concierge messages left"],["pick",1,1,"1 of 1 pick left"],["retake",4,5,"4 of 5 photo retakes left"]] as const)("R2 %s meter uses lowercase benefit nouns",async(kind,left,cap,label)=>{
   const membership=base();membership.allowances[kind]={used:cap-left,left,cap,resetAt:"2026-12-01T00:00:00Z"};
   await render(createElement(AllowanceMeterView,{membership,kind,onPress:h.next}));expect(text()).toContain(label);expect(root.root.findByProps({testID:"membership-meter"}).props.accessibilityLabel).toBe(label);
 });
@@ -194,7 +217,7 @@ it.each(["S1","S7","S12","S13"] as SurfaceId[])("MG181 %s reuses the sales foote
   await render(createElement(MembershipSheet,{membership:base(),display:{surface},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));
   const actions=root.root.findAll(n=>n.type==="Button" as never||n.type==="Pressable" as never);expect(actions[0]!.props.testID).toBe("membership-close");
   for(const line of [copy.notNow,copy.freePath,copy.terms,copy.privacy])expect(text()).toContain(line);
-  expect(root.root.findAllByProps({testID:"plan-monthly"})).toHaveLength(1);expect(text()).not.toContain(copy.yearPrice);
+  expect(root.root.findAllByProps({testID:"plan-monthly"})).toHaveLength(1);expect(text()).not.toContain("$59.99 / year");
 });
 it.each(["S1","S7","S12","S13"] as SurfaceId[])("MG181 %s renders nothing on native or for a member",async surface=>{
   h.platform="ios";await render(createElement(MembershipSheet,{membership:base(),display:{surface},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));expect(root.toJSON()).toBeNull();
@@ -206,7 +229,7 @@ it("MG181 S5 uses 16 px rise and swipe dismissal, and reduced motion removes the
   await render(createElement(AfterSuccessCardView,{onOpen:h.next,onDismiss:h.close}));let motion=root.root.findByProps({testID:"after-success-motion"});expect(motion.props.style.transform).toBeDefined();await act(async()=>motion.props.onPanResponderRelease({}, {dx:61,dy:0}));expect(h.close).toHaveBeenCalledOnce();
   h.reduced=true;await act(async()=>root.update(createElement(AfterSuccessCardView,{onOpen:h.next,onDismiss:h.close})));motion=root.root.findByProps({testID:"after-success-motion"});expect(motion.props.style.transform).toBeUndefined();
 });
-it("MG181 S10 shows the real reset, a member mark, and a reachable daily dismissal",async()=>{await render(createElement(PickTeaserView,{membership:base(),onOpen:h.next,onDismiss:h.close}));expect(text()).toContain(localDate(base().allowances.pick.resetAt));expect(text()).toContain(copy.memberMark);await act(async()=>buttons().find(n=>n.props.label===copy.notNow)!.props.onPress());expect(h.close).toHaveBeenCalledOnce();});
+it("MG181 S10 shows the real reset, a member mark, and a reachable daily dismissal",async()=>{await render(createElement(PickTeaserView,{membership:base(),onOpen:h.next,onDismiss:h.close}));expect(text()).toContain(allowanceResetDate(base().allowances.pick.resetAt));expect(text()).toContain(copy.memberMark);await act(async()=>buttons().find(n=>n.props.label===copy.notNow)!.props.onPress());expect(h.close).toHaveBeenCalledOnce();});
 const trialFixture=():Membership=>({...base(),tier:"trial",state:"trialing",billing:{...base().billing!,platform:"web",trialEndsAt:"2026-12-12T20:00:00Z"}});
 it("MG181 S11 has three exact dates and web no-charge information",async()=>{await render(createElement(TrialTimelineView,{membership:trialFixture()}));for(const day of ["2026-12-10T20:00:00Z","2026-12-11T20:00:00Z","2026-12-12T20:00:00Z"])expect(text()).toContain(localDate(day));expect(text()).toContain(copy.trialNoCharge);expect(text()).not.toMatch(/\$|Choose|Manage/);});
 it.each(["ios","android"])("MG181 native %s trial dates have no prices, charge promises, actions or directions",async platform=>{h.platform=platform;await render(createElement(TrialTimelineView,{membership:trialFixture()}));expect(text()).toContain(localDate("2026-12-12T20:00:00Z"));expect(text()).not.toMatch(/Nothing is charged|\$|Choose|Manage|web|cancel/i);expect(buttons()).toHaveLength(0);});
@@ -215,10 +238,10 @@ it("MG181 S11 timeline sheet has only Close, not a sales footer",async()=>{await
 it("S15 never renders an old yearly sales surface", async () => { await sheet({...base(), tier:"member", state:"active"}, "S15"); expect(root.toJSON()).toBeNull(); });
 it.each([true,false])("MG181 S16 billing banner web=%s stays quiet and native stays information only",async web=>{await render(createElement(BillingBannerView,{web,onManage:h.portal}));expect(text()).toContain(web?copy.billingProblemWeb:copy.billingProblemNative);expect(root.root.findByProps({testID:"surface-S16"}).props.style.backgroundColor).toBe(THEMES.emerald.palette.membershipBg);expect(text()).not.toMatch(/danger|warning|grace/);expect(buttons()).toHaveLength(web?1:0);});
 it.each(["ios","android"])("MG182 S16 on %s never gives web payment directions",async platform=>{h.platform=platform;await render(createElement(BillingBannerView,{web:true,onManage:h.portal}));expect(text()).toContain(copy.billingProblemNative);expect(text()).not.toContain(copy.billingProblemWeb);expect(text()).not.toMatch(/Stripe|payment method|web/i);expect(buttons()).toHaveLength(0);});
-it("MG181 compact concierge S4 keeps the conversation and provides a web entry",async()=>{await render(createElement(CompactLimitView,{membership:base(),pending:{kind:"concierge",title:"A Leica Q3",resume:h.next,free:h.close},onOpen:h.next}));for(const line of [copy.keepChat,copy.conciergeKept,copy.seeMembership,localDate(base().allowances.concierge.resetAt)])expect(text()).toContain(line);expect(text()).not.toContain(copy.saveFree);});
+it("MG181 compact concierge S4 keeps the conversation and provides a web entry",async()=>{await render(createElement(CompactLimitView,{membership:base(),pending:{kind:"concierge",title:"A Leica Q3",resume:h.next,free:h.close},onOpen:h.next}));for(const line of [copy.keepChat,copy.conciergeKept,copy.seeMembership,allowanceResetDate(base().allowances.concierge.resetAt)])expect(text()).toContain(line);expect(text()).not.toContain(copy.saveFree);});
 it.each(["hunt","concierge","pick","retake"] as const)("MG181 singular and plural %s allowance wording is grammatical",async kind=>{
-  const m=base();m.allowances[kind]={used:0,left:1,cap:1,resetAt:m.allowances[kind].resetAt};await render(createElement(AllowanceMeterView,{membership:m,kind}));expect(text()).toContain(`1 of 1 ${copy[`${kind}Singular`]} left${kind==="pick"?" today":""}`);
-  m.allowances[kind]={...m.allowances[kind],used:0,left:2,cap:2};await act(async()=>root.update(createElement(AllowanceMeterView,{membership:m,kind})));expect(text()).toContain(`2 of 2 ${copy[`${kind}Allowance`]} left${kind==="pick"?" today":""}`);
+  const m=base();m.allowances[kind]={used:0,left:1,cap:1,resetAt:m.allowances[kind].resetAt};await render(createElement(AllowanceMeterView,{membership:m,kind}));expect(text()).toContain(`1 of 1 ${copy[`${kind}Singular`]} left`);
+  m.allowances[kind]={...m.allowances[kind],used:0,left:2,cap:2};await act(async()=>root.update(createElement(AllowanceMeterView,{membership:m,kind})));expect(text()).toContain(`2 of 2 ${copy[`${kind}Allowance`]} left`);
 });
 it.each([1,1.42,1.75])("MG181 whole Settings membership column is capped at zoom %s",async scale=>{h.zoom=scale;await render(createElement(MemberCardView,{membership:base()}));const column=root.root.findByProps({testID:"membership-card-free"}).props.style;expect(column.maxWidth*scale).toBeCloseTo(420);expect(column.width).toBe("100%");expect(column.alignSelf).toBe("center");expect(root.root.findAll(n=>n.props.testID==="membership-meter").every(n=>n.parent?.parent!==null)).toBe(true);});
 it("MG181 offscreen Details and covered home never consume S9",async()=>{h.ui.value={...base(),surfaces:["S9"]};h.ui.permits.mockReturnValue(true);h.page="list";await render(createElement(PlanLine));expect(h.ui.claim).not.toHaveBeenCalled();h.page="details";h.route="/wishes/synthetic";await act(async()=>root.update(createElement(PlanLine)));expect(h.ui.claim).not.toHaveBeenCalled();h.route="/wishes";await act(async()=>root.update(createElement(PlanLine)));expect(h.ui.claim).toHaveBeenCalledWith("S9");expect(text()).toContain(copy.planLine);});
@@ -228,13 +251,13 @@ it.each(["ios","android"])("MG181 raw sales views also fail closed on native %s"
   for(const view of views){await render(view);expect(root.toJSON()).toBeNull();await act(async()=>root.unmount());}
 });
 it("MG181 keeping a compact conversation closes its notice and invokes the free action",async()=>{h.ui.value=base();h.ui.permits.mockReturnValue(true);h.ui.inline={kind:"concierge",title:"Synthetic kept message",resume:h.next,free:h.close};await render(createElement(LimitNotice,{kind:"concierge"}));await act(async()=>buttons().find(n=>n.props.label===copy.keepChat)!.props.onPress());expect(h.ui.dismiss).toHaveBeenCalledOnce();expect(h.close).toHaveBeenCalledOnce();});
-it.each(["ios","android"] as const)("MG181 web Settings keeps %s billing factual without a Stripe yearly offer",async platform=>{await render(createElement(MemberCardView,{membership:{...base(),tier:"member",state:"active",billing:{...base().billing!,platform,plan:"monthly"}},onPortal:h.portal}));expect(text()).not.toContain(copy.switchYearly);expect(text()).not.toContain(copy.yearPrice);});
+it.each(["ios","android"] as const)("MG181 web Settings keeps %s billing factual without a Stripe yearly offer",async platform=>{await render(createElement(MemberCardView,{membership:{...base(),tier:"member",state:"active",billing:{...base().billing!,platform,plan:"monthly"}},onPortal:h.portal}));expect(text()).not.toContain("Switch to yearly");expect(text()).not.toContain("$59.99 / year");});
 it("MG181 the pick member mark remains after the daily teaser is dismissed",async()=>{h.ui.value=base();h.ui.permits.mockReturnValue(true);await render(createElement(PickTeaser,{day:"2026-11-28"}));expect(text()).toContain("A daily pick with membership.");await act(async()=>buttons().find(n=>n.props.label===copy.notNow)!.props.onPress());expect(text()).not.toContain("A daily pick with membership.");const marks=root.root.findAllByProps({testID:"member-mark-pick"});expect(marks).toHaveLength(1);await act(async()=>marks[0]!.props.onPress());expect(h.ui.open).toHaveBeenCalledWith("S6",undefined,"pick");expect(h.ui.dismissSurface).toHaveBeenCalledWith("S10");});
 
 it.each(["hunt","concierge","pick","retake"] as const)("V5 grammatical reset fact for %s",async kind=>{
   await render(createElement(LimitFacts,{membership:base(),pending:{kind,title:"Synthetic wish",resume:h.next,free:h.close}}));
-  const expected={hunt:"Research resets",concierge:"Concierge messages reset",pick:"Today's pick resets",retake:"Photo retakes reset"};
-  expect(text()).toContain(`${expected[kind]} on ${localDate(base().allowances[kind].resetAt)}.`);
+  const expected={hunt:"Research resets",concierge:"Concierge messages reset",pick:"Your pick allowance resets",retake:"Photo retakes reset"};
+  expect(text()).toContain(`${expected[kind]} on ${allowanceResetDate(base().allowances[kind].resetAt)}.`);
 });
 it.each(["S12","S13"] as const)("V7 post-trial %s never offers another trial",async surface=>{
   await render(createElement(MembershipSheet,{membership:previewMembership(base(),surface),display:{surface},onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next}));

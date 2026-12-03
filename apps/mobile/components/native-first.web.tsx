@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
+import { copy } from "../lib/membership/words";
 import { isStoreListing } from "../lib/store-listing";
 import { fonts, space, usePalette } from "../lib/theme";
 import { fetchLatest, type Latest, type Os } from "../lib/update-core";
@@ -48,7 +49,7 @@ const strongLink: CSSProperties = {
   textDecoration: "none",
 };
 
-function StoreOptions({ appearance }: { appearance: "landing" | "list" }) {
+function StoreOptions({ appearance }: { appearance: "landing" | "list" | "membership" }) {
   const [latest, setLatest] = useState<Latest | null>(null);
   const [platform, setPlatform] = useState<Os | null>(null);
   useEffect(() => {
@@ -61,6 +62,8 @@ function StoreOptions({ appearance }: { appearance: "landing" | "list" }) {
   }, []);
   const stores = publicStoreLinks(latest, platform);
   const onLanding = appearance === "landing";
+  const allStores = publicStoreLinks(latest);
+  const pendingStores = ["App Store", "Google Play"].filter((label) => !allStores.some((store) => store.label === label));
   const pending = platform === "ios" ? "The App Store download will appear here when available." :
     platform === "android" ? "The Google Play download will appear here when available." : "Store downloads will appear here when available.";
   return (
@@ -79,13 +82,22 @@ function StoreOptions({ appearance }: { appearance: "landing" | "list" }) {
           Start on the web
         </a>
       )}
-      {stores.length === 0 && (
+      {appearance !== "list" && pendingStores.length > 0 && (
+        <ul aria-label="Store availability" style={{ display: "flex", flexWrap: "wrap", listStyle: "none", padding: 0, margin: 0, gap: space[12] }}>
+          {pendingStores.map((label) => <li key={label} style={{ padding: "6px 10px", border: "1px solid currentColor", borderRadius: 6 }}>{label} · Coming soon</li>)}
+        </ul>
+      )}
+      {appearance === "list" && stores.length === 0 && (
         <p style={{ margin: 0, color: onLanding ? muted : "inherit" }}>
           {pending}
         </p>
       )}
     </div>
   );
+}
+
+export function MembershipStoreOptions() {
+  return <StoreOptions appearance="membership" />;
 }
 
 export function NativeFirstLanding() {
@@ -117,9 +129,6 @@ export function NativeFirstLanding() {
               Keep the things you want in one place. Explore what they might cost and decide what to work toward first.
             </p>
             <StoreOptions appearance="landing" />
-            <a href="/film/" style={{ display: "inline-block", color: muted, paddingBlock: space[12] }}>
-              Original hackathon demo
-            </a>
           </div>
           <img src="/og.jpg" alt="" width={1200} height={630} style={{
             width: "100%",
@@ -130,6 +139,12 @@ export function NativeFirstLanding() {
             border: "1px solid #40554b",
             boxSizing: "border-box",
           }} />
+        </section>
+        <section id="membership" aria-labelledby="dandelist-membership" style={{ borderTop: "1px solid #40554b", paddingBlock: space[24] }}>
+          <h2 id="dandelist-membership" style={{ fontFamily: displayFont, fontWeight: 400, fontSize: "2rem", margin: 0 }}>{copy.membership}</h2>
+          <p style={{ fontWeight: 650, marginBlock: space[12] }}>{copy.webPlanPrice}</p>
+          <p style={{ maxWidth: "58ch", color: muted, lineHeight: 1.6 }}>{copy.webPlanSummary}</p>
+          <a href="/membership" style={{ ...textLink, color: cream }}>{copy.startMembership}</a>
         </section>
         <footer aria-label="Legal" style={{ display: "flex", flexWrap: "wrap", gap: space[24], paddingBlock: space[24], borderTop: "1px solid #40554b" }}>
           <a href="/privacy" style={textLink}>Privacy</a>

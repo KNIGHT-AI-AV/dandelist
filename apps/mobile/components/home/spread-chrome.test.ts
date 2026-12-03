@@ -11,7 +11,7 @@ const g = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean; IS_REACT_NATIVE_TE
 g.IS_REACT_ACT_ENVIRONMENT = true;
 g.IS_REACT_NATIVE_TEST_ENVIRONMENT = true;
 
-const h = vi.hoisted(() => ({ win: { width: 951, height: 669 }, top: 0, os: "ios" }));
+const h = vi.hoisted(() => ({ win: { width: 951, height: 669 }, top: 0, os: "ios", membership: null as { tier: string } | null }));
 
 vi.mock("react-native", () => {
   class Node {
@@ -64,6 +64,7 @@ vi.mock("react-native", () => {
     Pressable: "Pressable",
     StyleSheet: { absoluteFill: {} },
     View: "View",
+    Text: "Text",
     useWindowDimensions: () => ({ ...h.win, scale: 3, fontScale: 1 }),
   };
 });
@@ -75,7 +76,7 @@ vi.mock("../../lib/auth", () => ({ useAuth: () => ({ api: async () => null }) })
 vi.mock("../../lib/dandy", () => ({ useDandy: () => ({ name: "Dandy" }) }));
 vi.mock("../../lib/motion", () => ({ haptic: { select() {} }, native: false, useReducedMotion: () => false, usePress: () => ({ scale: 1, onPressIn() {}, onPressOut() {} }) }));
 vi.mock("../../lib/drag-guard", () => ({ noteDrag() {} }));
-vi.mock("../../lib/theme", () => ({ layout: { gutter: (w: number) => (w < 400 ? 20 : w < 744 ? 24 : 32), column: 560, list: 520, control: { primary: 56, chip: 50, icon: 44 }, headerBar: 44 }, space: { 12: 12, 16: 16, 24: 24 }, usePalette: () => ({ ink: "#fff", bgRgb: "0,0,0" }) }));
+vi.mock("../../lib/theme", () => ({ layout: { gutter: (w: number) => (w < 400 ? 20 : w < 744 ? 24 : 32), column: 560, list: 520, control: { primary: 56, chip: 50, icon: 44 }, headerBar: 44 }, space: { 12: 12, 16: 16, 24: 24 }, radius: { pill: 999 }, type: { footnote: {} }, usePalette: () => ({ ink: "#fff", bgRgb: "0,0,0" }) }));
 vi.mock("../../lib/wishes", () => ({ useWishes: () => ({ remove: async () => {} }) }));
 vi.mock("../inputs", async () => {
   const { usePageSize } = await import("../../lib/page-size");
@@ -92,6 +93,7 @@ vi.mock("./bridge", () => {
   const home = { dock: 0, setDock() {}, draft: "", setDraft() {}, ask() {}, busy: false, setFocused() {}, composer: { current: null } };
   return { useHome: () => home };
 });
+vi.mock("../../lib/membership/ui", () => ({ useMembershipUI: () => ({ value: h.membership }), useMembershipTask: () => {} }));
 vi.mock("../sound-button", () => ({ SoundButton: "SoundButton" }));
 vi.mock("../help", () => ({ HelpButton: "HelpButton" }));
 vi.mock("./profile-avatar", () => ({ ProfileAvatar: "ProfileAvatar" }));
@@ -100,7 +102,7 @@ vi.mock("../list/undo-toast", () => ({ Toast: "Toast" }));
 vi.mock("../list/use-removals", () => ({ useRemovals: () => ({ pending: null, remove() {}, undo() {}, hold() {}, release() {} }) }));
 
 const { PagerProvider, usePager } = await import("./pager");
-const { Dock, TopBar } = await import("./chrome");
+const { Dock, TopBar, useTopRoom } = await import("./chrome");
 const { RemovalsProvider } = await import("./removals");
 
 let root: ReactTestRenderer | null = null;
@@ -139,6 +141,7 @@ afterEach(async () => {
   root = null;
   pager = null;
   h.top = 0;
+  h.membership = null;
 });
 
 /** How much of the page colour the bar's washes lay over a point `y` from the top, together (each a linear gradient). */
@@ -162,6 +165,30 @@ function before(y: number, edge: number): number {
 }
 
 describe("the bar over the pages", () => {
+  it.each([320,390])("reserves a web Membership row above list and chat at %i px only while it is visible", async width => {
+    h.os = "web";
+    h.win = { width, height: 844 };
+    h.membership = { tier: "free" };
+    const Content = () => createElement("Content", { top: useTopRoom() });
+    const tree = () => createElement(PagerProvider, { initial: "list", children: createElement(Fragment, null, createElement(TopBar), createElement(Content)) });
+    try {
+      await act(async () => { root = create(tree()); });
+      expect(root!.root.findAllByProps({ testID:"membership-header-row" })[0]!.props.style).toMatchObject({height:44});
+      expect(root!.root.findByType("Content" as never).props.top).toBe(100);
+      h.membership = { tier: "member" };
+      await act(async () => { root!.update(tree()); });
+      expect(root!.root.findAllByProps({ testID:"membership-header-row" })).toHaveLength(0);
+      expect(root!.root.findByType("Content" as never).props.top).toBe(56);
+      h.os = "ios";
+      h.membership = { tier: "free" };
+      await act(async () => { root!.update(tree()); });
+      expect(root!.root.findAllByProps({ testID:"membership-header-row" })).toHaveLength(0);
+      expect(root!.root.findByType("Content" as never).props.top).toBe(56);
+    } finally {
+      h.os = "ios";
+    }
+  });
+
   // Owner's screenshot, 2026-11-01: a quote scrolled under the bar showed at about half brightness behind the wordmark.
   it("lays at least 90% of the page colour under its controls, and below the bar no more than before", async () => {
     for (const top of [0, 59]) {

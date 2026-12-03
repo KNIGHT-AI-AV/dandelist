@@ -11,17 +11,17 @@ import { AllowanceMeterView } from "./allowance-meter";
 import { TrialTimelineEntry } from "./trial-timeline";
 import { NativeManage, NativeRestore, NativeStatus } from "./native-offer";
 
-export function MemberCardView({membership,name,onOpen,onPortal,nativeStore,compact=false}:{membership:Membership;name?:string|null;onOpen?():void;onPortal?():void;nativeStore?:NativeMembership;compact?:boolean}){
+export function MemberCardView({membership,name,onOpen,onPortal,nativeStore,compact=false,simpleIdentity=false}:{membership:Membership;name?:string|null;onOpen?():void;onPortal?():void;nativeStore?:NativeMembership;compact?:boolean;simpleIdentity?:boolean}){
   const p=usePalette(),m=membership,web=Platform.OS==="web",{fontScale}=useWindowDimensions(),scale=web?zoom():1;
-  return <View testID={`membership-card-${m.tier}`} style={{width:"100%",maxWidth:420/scale,alignSelf:"center",backgroundColor:p.membershipBg,gap:16}}><View testID="member-identity-card" style={{width:"100%",maxWidth:420/scale,alignSelf:"center",borderColor:m.tier==="member"?p.membershipAction:p.line,borderWidth:1,borderRadius:radius.lg,padding:20,gap:16,minHeight:200/scale,aspectRatio:fontScale>1.1?undefined:1.586,justifyContent:"center"}}>
+  return <View testID={`membership-card-${m.tier}`} style={{width:"100%",maxWidth:420/scale,alignSelf:"center",backgroundColor:p.membershipBg,gap:16}}>{simpleIdentity?<Eyebrow>{copy.freePlan}</Eyebrow>:<View testID="member-identity-card" style={{width:"100%",maxWidth:420/scale,alignSelf:"center",borderColor:m.tier==="member"?p.membershipAction:p.line,borderWidth:1,borderRadius:radius.lg,padding:20,gap:16,minHeight:200/scale,aspectRatio:fontScale>1.1?undefined:1.586,justifyContent:"center"}}>
     <Eyebrow>{m.tier==="free"?copy.freePlan:m.tier==="trial"?copy.trial:copy.member}</Eyebrow>
     {name?<MemberText style={type.title2}>{name}</MemberText>:null}
     {m.tier==="member"?<MemberText>{words(copy.billedBy,{platform:platformName(m.billing?.platform)})}</MemberText>:null}
     {m.tier==="trial"&&m.billing?.trialEndsAt?<MemberText>{words(m.billing.platform==="ios"||m.billing.platform==="android"&&m.billing.plan?copy.trialDate:copy.trialUntil,{date:localDate(m.billing.trialEndsAt)})}</MemberText>:null}
     {m.tier==="member"&&m.billing?.expiresAt?<MemberText muted>{words(m.billing.cancelAtPeriodEnd?copy.accessUntil:copy.renews,{date:localDate(m.billing.expiresAt)})}</MemberText>:null}
-    </View>
+    </View>}
     {!compact?(["hunt","concierge","pick","retake"] as const).map(kind=><AllowanceMeterView key={kind} membership={m} kind={kind}/>):null}
-    {(web||nativeStore)&&canSell(m)&&onOpen?<QuietButton label={copy.seeMembership} onPress={onOpen}/>:null}
+    {(web?m.tier==="free":nativeStore&&canSell(m))&&onOpen?<QuietButton label={copy.seeMembership} onPress={onOpen}/>:null}
     {web&&m.webCheckoutAvailable!==false&&m.tier==="member"&&m.billing?.platform==="web"&&onPortal?<QuietButton label={copy.manage} onPress={onPortal}/>:null}
     {nativeStore?<><NativeManage membership={m} store={nativeStore}/>{onOpen?<><NativeRestore store={nativeStore}/><NativeStatus store={nativeStore}/></>:null}</>:null}
   </View>;

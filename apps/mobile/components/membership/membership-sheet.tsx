@@ -5,9 +5,9 @@ import type { Display } from "../../lib/membership/ui";
 import type { Membership } from "../../lib/membership/state";
 import type { Plan } from "../../lib/membership/checkout";
 import type { NativeMembership } from "../../lib/billing/retail";
-import { canSell,copy,words } from "../../lib/membership/words";
+import { canSell,canSellOnWeb,copy,words } from "../../lib/membership/words";
 import { fonts,type,usePalette } from "../../lib/theme";
-import { Atmosphere } from "../atmosphere";
+import { MembershipStoreOptions } from "../native-first";
 import { Backdrop,Eyebrow,Grain,Hairline,PrimaryButton,QuietButton,Shade } from "../lux";
 import { BenefitRows } from "./benefit-rows";
 import { Frame,MemberText,SalesExit,SheetFocus } from "./frame";
@@ -25,7 +25,8 @@ export function MembershipSheet({membership:m,display,nativeStore,busy=false,mes
   if(!web&&!["S4","S8","S11","S17"].includes(display.surface))return null;
   if(m.tier!=="free"&&!["S4","S8","S11","S16","S17"].includes(display.surface))return null;
   if(display.surface==="S17")return <MemberWelcome membership={m} celebrate={celebrate} onContinue={onContinue} onClose={onClose}/>;
-  const sales=web&&canSell(m)&&!display.pending?.information&&!display.information;
+  const sales=web&&canSellOnWeb(m)&&!display.pending?.information&&!display.information;
+  const webPlanInfo=web&&m.tier==="free"&&display.surface==="S8"&&!display.billedBy&&m.webCheckoutAvailable===false;
   const nativeEntry=!web&&nativeStore&&["S4","S8"].includes(display.surface)?nativeStore:undefined;
   const nativeSales=nativeEntry&&canSell(m)&&!display.pending?.information&&!display.information;
   if(display.surface==="S11")return <Frame onClose={onClose}><TrialTimelineView membership={m}/></Frame>;
@@ -44,7 +45,10 @@ export function MembershipSheet({membership:m,display,nativeStore,busy=false,mes
       <View style={{flexDirection:"row",gap:24,justifyContent:"center"}}><QuietButton label={copy.terms} onPress={()=>router.push("/terms")}/><QuietButton label={copy.privacy} onPress={()=>router.push("/privacy")}/></View>
       <MemberText muted style={type.footnote}>{copy.fairUse}</MemberText>
       {display.surface!=="S4"?<><Hairline/><MemberText muted>{subtitle}</MemberText><BenefitRows focus={display.focus} weekly={display.surface==="S7"}/><MembershipHero photo={photo}/></>:null}
-    </>:nativeSales?<><NativeOffer membership={m} store={nativeEntry} compact={display.surface==="S4"} onClose={onClose}/>{display.surface!=="S4"?<BenefitRows/>:null}</>:<>{display.billedBy?<MemberText>{words(copy.billedBy,{platform:display.billedBy})}</MemberText>:<MemberCardView membership={m} onPortal={onPortal} nativeStore={nativeEntry}/ >}{m.available===false?<MemberText>{copy.aiUnavailable}</MemberText>:null}{nativeEntry?<NativeStatus store={nativeEntry}/>:null}</>}
+    </>:nativeSales?<><NativeOffer membership={m} store={nativeEntry} compact={display.surface==="S4"} onClose={onClose}/>{display.surface!=="S4"?<BenefitRows/>:null}</>:<>
+      {webPlanInfo?<><MemberText style={type.title1}>{copy.membership}</MemberText><MemberText style={type.title2}>{copy.webPlanPrice}</MemberText>
+        <MemberText muted>{copy.webPlanSummary}</MemberText><MemberText>{copy.webPlanUnavailable}</MemberText><MembershipStoreOptions/><Hairline/></>:null}
+      {display.billedBy?<MemberText>{words(copy.billedBy,{platform:display.billedBy})}</MemberText>:<MemberCardView membership={m} onPortal={onPortal} nativeStore={nativeEntry} simpleIdentity={webPlanInfo}/>}{m.available===false?<MemberText>{copy.aiUnavailable}</MemberText>:null}{nativeEntry?<NativeStatus store={nativeEntry}/>:null}</>}
     {message?<Text accessibilityLiveRegion="polite" style={[type.callout,{color:p.membershipInk}]}>{message}</Text>:null}
   </Frame>;
 }

@@ -10,7 +10,7 @@ import { Animated,PanResponder,Platform,Pressable,View } from "react-native";
 import { useMembershipPage,useSurface } from "../../lib/membership/use-surface";
 import { useMembershipUI,type Kind } from "../../lib/membership/ui";
 import type { Membership } from "../../lib/membership/state";
-import { copy,localDate,words } from "../../lib/membership/words";
+import { allowanceResetDate,copy,localDate,words } from "../../lib/membership/words";
 import { ease,native,useReducedMotion } from "../../lib/motion";
 import { radius,type,usePalette } from "../../lib/theme";
 import { zoom } from "../../lib/viewport";
@@ -60,7 +60,7 @@ export function AfterSuccessCard({resultKey,landedAt}:{resultKey:string;landedAt
 export function PickTeaserView({membership,onOpen,onDismiss,photo}:{membership:Membership;onOpen():void;onDismiss():void;photo?:string}){
   const p=usePalette(),[failedPhoto,setFailedPhoto]=useState<string>();
   if(Platform.OS!=="web")return null;
-  return <InlineCard id="surface-S10"><View testID="pick-placeholder" accessible={false} importantForAccessibility="no-hide-descendants" style={{height:112,borderRadius:radius.sm,overflow:"hidden"}}>{photo&&photo!==failedPhoto?<Image source={{uri:photo}} accessibilityLabel="" contentFit="cover" style={{position:"absolute",inset:0}} onError={()=>setFailedPhoto(photo)}/>:<Atmosphere/>}<BlurView intensity={95} tint={p.scheme} style={{position:"absolute",inset:0}}/><Shade/><Grain/></View><MemberMarkView kind="pick" onPress={onOpen}/><MemberText>{words(copy.pickTeaser,{date:localDate(membership.allowances.pick.resetAt)})}</MemberText><QuietButton label={copy.notNow} onPress={onDismiss}/></InlineCard>;
+  return <InlineCard id="surface-S10"><View testID="pick-placeholder" accessible={false} importantForAccessibility="no-hide-descendants" style={{height:112,borderRadius:radius.sm,overflow:"hidden"}}>{photo&&photo!==failedPhoto?<Image source={{uri:photo}} accessibilityLabel="" contentFit="cover" style={{position:"absolute",inset:0}} onError={()=>setFailedPhoto(photo)}/>:<Atmosphere/>}<BlurView intensity={95} tint={p.scheme} style={{position:"absolute",inset:0}}/><Shade/><Grain/></View><MemberMarkView kind="pick" onPress={onOpen}/><MemberText>{words(copy.pickTeaser,{date:allowanceResetDate(membership.allowances.pick.resetAt)})}</MemberText><QuietButton label={copy.notNow} onPress={onDismiss}/></InlineCard>;
 }
 export function PickTeaser({day}:{day:string}){
   const ui=useMembershipUI(),active=useMembershipPage("list")&&ui.value?.allowances.pick.left===0;

@@ -21,6 +21,7 @@ export interface MembershipSnapshot { value:Membership|null; checkedAt:number; s
 interface AppOpenSession { opened:boolean; backgroundAt:number|null }
 // Process lifetime, shared across hook mounts and navigation. This is neither persisted nor sent as an ID.
 const appOpenSession:AppOpenSession={opened:false,backgroundAt:null};
+const membershipPath=()=>Platform.OS==="web"?"/me/membership?checkoutState=1":"/me/membership";
 async function bounded<T>(work:(signal:AbortSignal)=>Promise<T>):Promise<T>{
   const abort=new AbortController();let timer:ReturnType<typeof setTimeout>;
   const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{abort.abort();reject(new Error("Membership timeout"));},15000);});
@@ -69,7 +70,7 @@ export class MembershipState {
     if(!owner||!api)return null;
     this.publish(this.snapshot.value,this.snapshot.checkedAt,"pending");
     try{
-      const {res,value}=await bounded(async signal=>{const res=await api("/me/membership",{signal});return {res,value:res.status===200?parse(await res.json()):null};});
+      const {res,value}=await bounded(async signal=>{const res=await api(membershipPath(),{signal});return {res,value:res.status===200?parse(await res.json()):null};});
       if(seq===this.request && owner===this.owner)this.publish(value,value?Date.now():0,value?"valid":res.status===404?"off":"error");
       return seq===this.request && owner===this.owner?value:null;
     }catch{if(seq===this.request && owner===this.owner)this.publish(null,0,"error");}

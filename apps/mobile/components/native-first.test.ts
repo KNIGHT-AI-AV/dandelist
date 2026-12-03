@@ -75,26 +75,32 @@ describe("Dandelist rendered store actions", () => {
   });
 
   const links = () => tree!.root.findAllByType("a").map((node) => node.props.href);
+  const statuses = () => tree!.root.findAllByType("li").map((node) => node.children.join(""));
   const paragraphs = () => tree!.root.findAllByType("p").map((node) => node.children.join(""));
 
   it.each([
-    ["iPhone before either public launch", iphone, previews, [], "The App Store download will appear here when available."],
-    ["Android before either public launch", pixel, previews, [], "The Google Play download will appear here when available."],
-    ["Android during Apple-only launch", pixel, { ios: apple }, [], "The Google Play download will appear here when available."],
-    ["iPhone during Play-only launch", iphone, { android: play }, [], "The App Store download will appear here when available."],
-    ["iPhone after both launches", iphone, { ios: apple, android: play }, [ios], null],
-    ["Android after both launches", pixel, { ios: apple, android: play }, [android], null],
-    ["desktop after both launches", mac, { ios: apple, android: play }, [ios, android], null],
-    ["iPad in desktop mode after both launches", ipad, { ios: apple, android: play }, [ios], null],
-    ["touchscreen desktop after both launches", desktopTouch, { ios: apple, android: play }, [ios, android], null],
-    ["ambiguous phone markers", ambiguous, { ios: apple, android: play }, [ios, android], null],
-  ] as const)("%s shows the applicable public download and keeps web entry", async (_label, device, manifest, stores, pending) => {
+    ["iPhone before either public launch", iphone, previews, []],
+    ["Android before either public launch", pixel, previews, []],
+    ["Android during Apple-only launch", pixel, { ios: apple }, []],
+    ["iPhone during Play-only launch", iphone, { android: play }, []],
+    ["iPhone after both launches", iphone, { ios: apple, android: play }, [ios]],
+    ["Android after both launches", pixel, { ios: apple, android: play }, [android]],
+    ["desktop after both launches", mac, { ios: apple, android: play }, [ios, android]],
+    ["iPad in desktop mode after both launches", ipad, { ios: apple, android: play }, [ios]],
+    ["touchscreen desktop after both launches", desktopTouch, { ios: apple, android: play }, [ios, android]],
+    ["ambiguous phone markers", ambiguous, { ios: apple, android: play }, [ios, android]],
+  ] as const)("%s shows the applicable public download and keeps web entry", async (_label, device, manifest, stores) => {
     await mount(device, manifest);
     expect(links().filter((href) => href.startsWith("https://"))).toEqual(stores);
     expect(links()).toContain("/welcome");
     expect(links()).toContain("/sign-in");
-    if (pending) expect(paragraphs()).toContain(pending);
-    else expect(paragraphs().join(" ")).not.toContain("download will appear");
+    expect(links()).toContain("/membership");
+    expect(links()).not.toContain("/film/");
+    expect(paragraphs()).toContain("$9.99 USD per month");
+    const unavailable = ["App Store", "Google Play"].filter((label) =>
+      label === "App Store" ? !("ios" in manifest && "store" in manifest.ios) : !("android" in manifest && "store" in manifest.android)
+    );
+    expect(statuses()).toEqual(unavailable.map((label) => `${label} \u00b7 Coming soon`));
   });
 
   it("keeps the same-account guidance and the applicable link in the saved-list disclosure", async () => {
