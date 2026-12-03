@@ -90,6 +90,35 @@ it("uses normalized first-party leads and settles the Claude receipt without tou
   expect((await db.query("select 1 from spend_ledger")).rows).toHaveLength(0);
 });
 
+it("settles short searches in two slots so five simultaneous wishes can use Claude within the shared cap", async () => {
+  let busy = 0, peak = 0;
+  let bothStarted = () => {};
+  const occupied = new Promise<void>(resolve => { bothStarted = resolve; });
+  const fetcher = vi.fn(async () => {
+    peak = Math.max(peak, ++busy);
+    if (busy === 2) bothStarted();
+    await new Promise(resolve => setTimeout(resolve, 15));
+    busy--;
+    return claudeReply();
+  });
+  const hunt = createHostedHunt({ db, now: () => clock, fetcher: fetcher as typeof fetch,
+    claude: { apiKey: "fixture-claude-key", policy: policy(), workspaceVerified: true } })!;
+  const wishes = [0, 1, 2, 3, 4].map(i => hunt.find(
+    wish, i === 0 ? "photo" : "santa", requestSignal(), SANTA_USER_ID,
+  ));
+  await occupied;
+  const canceled = new AbortController();
+  const dropped = hunt.find(wish, "santa", canceled.signal, SANTA_USER_ID);
+  canceled.abort();
+  expect(await dropped).toEqual([]);
+  const results = await Promise.all(wishes);
+  expect(results).toEqual(Array.from({ length: 5 }, () => [{ name: wish, url: href }]));
+  expect(fetcher).toHaveBeenCalledTimes(5);
+  expect(peak).toBe(2);
+  const { rows } = await db.query<{ total: string }>("select sum(usd) as total from hosted_hunt_spend");
+  expect(Number(rows[0]?.total)).toBeCloseTo(5 * 0.01015, 6);
+});
+
 it("uses only the free Apify route at the Claude monthly cap and refuses the Actor at 80 percent", async () => {
   await db.query(`insert into hosted_hunt_spend(id,provider,purpose,started_at,cycle_start,usd)
     values ($1,'claude','photo',$2,$3,19)`, [randomUUID(), cycleStart, cycleStart]);

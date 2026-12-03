@@ -16,6 +16,7 @@ export type HostedHunt = { find: Discovery };
 const DAY_CAP = 3;
 const MONTH_CAP = 20;
 const RESERVATION_CAP = 1.5;
+const CLAUDE_PARALLEL_SEARCHES = 2;
 const APIFY_RUN_CAP = 0.006;
 const apifyOrigin = "https://api.apify.com/v2";
 const usage = z.object({ data: z.object({
@@ -65,6 +66,34 @@ export function createHostedHunt(opts: HuntOptions): HostedHunt | undefined {
   const claude = opts.claude?.workspaceVerified && opts.claude.apiKey ? opts.claude : undefined;
   if (!claude && !apify) return;
   const sendFetch = opts.fetcher ?? fetch;
+  const activeClaudeSearches = new Set<Promise<void>>();
+
+  // Wait for a current reservation to settle before trying the next wish. That lets inexpensive searches
+  // share the day without increasing its cap or the worst-case hold. The SQL ledger still fences other instances.
+  async function queuedClaude(query: string, purpose: Purpose, signal: AbortSignal, userId: string, requireAdmission?: boolean) {
+    if (!claude) return [];
+    while (activeClaudeSearches.size >= CLAUDE_PARALLEL_SEARCHES) {
+      signal.throwIfAborted();
+      await new Promise<void>((resolve) => {
+        signal.addEventListener("abort", finish, { once: true });
+        void Promise.race(activeClaudeSearches).then(finish);
+        function finish() {
+          signal.removeEventListener("abort", finish);
+          resolve();
+        }
+      });
+    }
+    signal.throwIfAborted();
+    let released = () => {};
+    const slot = new Promise<void>((resolve) => { released = resolve; });
+    activeClaudeSearches.add(slot);
+    try {
+      return await fromClaude(query, purpose, signal, userId, requireAdmission);
+    } finally {
+      activeClaudeSearches.delete(slot);
+      released();
+    }
+  }
 
   async function useBudget<T>(provider: "claude" | "apify", purpose: Purpose, cap: Budget, signal: AbortSignal,
       userId: string, requireAdmission: boolean | undefined, run: (markSent: () => void) => Promise<{ result: T; usd: number }>): Promise<T> {
@@ -170,7 +199,7 @@ export function createHostedHunt(opts: HuntOptions): HostedHunt | undefined {
   return { async find(text, purpose, signal, userId, requireAdmission) {
     const query = text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").trim().slice(0, 200);
     if (!query || signal.aborted) return [];
-    const found = await fromClaude(query, purpose, signal, userId, requireAdmission).catch(() => []);
+    const found = await queuedClaude(query, purpose, signal, userId, requireAdmission).catch(() => []);
     if (found.length || signal.aborted) return found;
     return fromApify(query, purpose, signal, userId, requireAdmission).catch(() => []);
   } };
