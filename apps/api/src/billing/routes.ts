@@ -37,7 +37,7 @@ export function billingRoutes(auth: Pick<AuthDeps, "db" | "jwtSecret" | "now">, 
   app.use("*", requireAuth(auth));
   if (options.stripe) {
     app.post("/checkout", async c => {
-      const parsed = z.object({ plan: z.enum(["monthly", "yearly"]) }).strict().safeParse(await c.req.json().catch(() => null));
+      const parsed = z.object({ plan: z.literal("monthly") }).strict().safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return c.json({ error: MEMBERSHIP_COPY.billingInvalid, code: "billing_invalid" }, 400);
       if (!await options.available?.()) return c.json({ error: MEMBERSHIP_COPY.billingUnavailable, code: "ai_unavailable" }, 503);
       try { return c.json(await options.stripe!.checkout(c.get("userId"), parsed.data.plan, options.available)); }

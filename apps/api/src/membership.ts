@@ -62,6 +62,9 @@ export function membershipRoutes(deps:MembershipDeps){
   app.use("*",requireAuth(deps));
   app.get("/",async c=>{
     c.header("Cache-Control","no-store");
+    const storeOnlyWeb=deps.nativeOnlyBilling && isBrowserRequest(c.req.raw.headers);
+    // Old web bundles ignore webCheckoutAvailable and may offer an unavailable checkout.
+    if(storeOnlyWeb && c.req.query("checkoutState")!=="1")return c.json({error:"Not found."},404);
     const allowance=await membershipService(deps).allowance(c.get("userId"));
     const snapshot=await scheduleSnapshot(deps.db,c.get("userId"),allowance);
     const available=(await deps.available?.())===true, e=snapshot.entitlement;
@@ -72,12 +75,10 @@ export function membershipRoutes(deps:MembershipDeps){
         (p.upsell_paid||p.state==="active"||p.state==="grace")))
       : [];
     const surfaces=eligibleSurfaces(snapshot,deps.now().getTime(),available);
-    // Already-open web clients read the original surfaces array. Keep their account notices.
-    const legacyWeb=deps.nativeOnlyBilling && isBrowserRequest(c.req.raw.headers);
     return c.json({...allowance,available,...(deps.nativeOnlyBilling ? {webCheckoutAvailable:false} : {}),billing:{platform:e.platform,plan:e.product===PRODUCTS.monthly?"monthly":e.product===PRODUCTS.annual?"yearly":null,
       expiresAt:e.expires_at?new Date(e.expires_at).toISOString():null,trialEndsAt:e.trial_ends_at?new Date(e.trial_ends_at).toISOString():null,
       cancelAtPeriodEnd:e.cancel_at_period_end,...(recoveryPlatforms.length?{recoveryPlatforms}:{})},
-      surfaces:legacyWeb ? surfaces.filter(surface=>surface==="S16" || surface==="S17") : surfaces});
+      surfaces:storeOnlyWeb ? surfaces.filter(surface=>surface==="S16" || surface==="S17") : surfaces});
   });
   const eventBody=z.union([
     z.object({action:z.literal("app_open"),at:z.string().datetime().optional()}).strict(),

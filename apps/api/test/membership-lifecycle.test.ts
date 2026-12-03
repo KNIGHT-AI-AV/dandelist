@@ -291,8 +291,14 @@ it.each(["ios", "android"] as const)("keeps AI, allowances and %s renewal recove
   const auth = {Authorization: `Bearer ${token}`};
   const path = "/me/membership";
   expect((await app.request(path)).status).toBe(401);
-  const browser = await app.request(path,{headers:{...auth,Origin:"https://web.example.invalid"}});
-  const sameOriginBrowser = await app.request(path,{headers:{...auth,"Sec-Fetch-Mode":"same-origin"}});
+  const crossOrigin={...auth,Origin:"https://web.example.invalid"};
+  const sameOrigin={...auth,"Sec-Fetch-Mode":"same-origin"};
+  const legacyBrowser=await app.request(path,{headers:crossOrigin});
+  expect(legacyBrowser.status).toBe(404);
+  expect(legacyBrowser.headers.get("cache-control")).toBe("no-store");
+  expect((await app.request(path,{headers:sameOrigin})).status).toBe(404);
+  const browser = await app.request(`${path}?checkoutState=1`,{headers:crossOrigin});
+  const sameOriginBrowser = await app.request(`${path}?checkoutState=1`,{headers:sameOrigin});
   const native = await app.request(path,{headers:auth});
   expect([browser.status,sameOriginBrowser.status,native.status]).toEqual([200,200,200]);
   const web = await browser.json();

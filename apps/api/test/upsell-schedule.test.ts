@@ -198,7 +198,7 @@ it("S13 never treats an expired store trial as a paid lapse",async()=>{
   await db.query("select entitlement_apply_event($1,'ios','store_trial_only','trial_end','store_trial_only',$2,'expired',$3,$3,false,null,null,null)",[user,PRODUCTS.monthly,trialEnd]);
   await openReady();expect(await eligible()).not.toContain("S13");expect((await snapshot()).purchases[0]!.upsell_paid).toBe(false);
 });
-it("S15 two verified period extensions, no replay or recovery renewal, once",async()=>{
+it("S15 stays unavailable even after two verified extensions",async()=>{
   await tier("member");expect(await eligible()).not.toContain("S15");
   await db.query("update entitlement_purchases set expires_at=expires_at+interval '1 month',event_at=event_at+interval '1 day' where user_id=$1",[user]);
   expect(await eligible()).not.toContain("S15");
@@ -208,7 +208,7 @@ it("S15 two verified period extensions, no replay or recovery renewal, once",asy
   await db.query("update entitlement_purchases set expires_at=expires_at,event_at=event_at where user_id=$1",[user]);
   expect((await snapshot()).purchases[0]!.upsell_renewals).toBe(1);
   await db.query("update entitlement_purchases set expires_at=expires_at+interval '1 month',event_at=event_at+interval '1 day' where user_id=$1",[user]);
-  expect(await eligible()).toContain("S15");await event("S15","shown",100*DAY);expect(await eligible()).not.toContain("S15");
+  expect(await eligible()).not.toContain("S15");
   await db.query("update entitlement_purchases set upsell_renewals=0,state='grace' where user_id=$1",[user]);
   // Trigger owns the renewal value and preserves it on same-period recovery.
   const before=(await snapshot()).purchases[0]!.upsell_renewals;
@@ -293,7 +293,7 @@ it("user-opened trial timeline and monthly settings card ignore automatic timing
   await tier("trial");expect(await eligible()).not.toContain("S11");
   expect((await request({surface:"S11",action:"opened"})).status).toBe(204);
   await tier("member");expect(await eligible()).not.toContain("S15");
-  expect((await request({surface:"S15",action:"opened"})).status).toBe(204);
+  expect((await request({surface:"S15",action:"opened"})).status).toBe(409);
 });
 it("converted telemetry never grants membership or invokes a provider",async()=>{
   expect((await request({surface:"S8",action:"opened"})).status).toBe(204);

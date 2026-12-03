@@ -5,7 +5,7 @@ import { STRIPE_VERSION, StripeError, type StripeTransport, verifyStripeSignatur
 
 export type WebPlan = "monthly" | "yearly";
 export const BILLING_TERMS_VERSION = "dandelist-membership-2026-11-28";
-export interface StripeSettings { monthlyPrice: string; yearlyPrice: string; portalConfiguration: string; managedPayments?: boolean; webOrigin: string; webhookSecret: string }
+export interface StripeSettings { monthlyPrice: string; yearlyPrice?: string; portalConfiguration: string; managedPayments?: boolean; webOrigin: string; webhookSecret: string }
 interface Price { id: string; active: boolean; currency: string; unit_amount: number; recurring?: { interval: string; interval_count: number }; type: string }
 interface Subscription {
   id: string; customer: string | { id: string }; status: string; cancel_at_period_end: boolean; ended_at?: number | null;
@@ -71,6 +71,8 @@ export class StripeBilling {
       and lease_until>clock_timestamp() and not deleting`, [row.user_id, row.lease_token])).rows.length) throw new BillingRefusal("billing_busy");
   }
   async checkout(userId: string, plan: WebPlan, available?: () => boolean | Promise<boolean>): Promise<{ url: string }> {
+    if (plan !== "monthly") throw new BillingRefusal("billing_unavailable");
+    const priceId = this.settings.monthlyPrice;
     const checkSales = async () => {
       if (available && !await available()) throw new BillingRefusal("ai_unavailable");
     };
@@ -97,7 +99,7 @@ export class StripeBilling {
         if (!cleared.rows.length) throw new BillingRefusal("billing_busy");
         row.checkout_key = null;
       }
-      const price = await this.transport.request<Price>("GET", `/v1/prices/${this.priceId(plan)}`);
+      const price = await this.transport.request<Price>("GET", `/v1/prices/${priceId}`);
       this.validatePrice(price, plan, true);
       await checkSales();
       await this.assertLease(row);
@@ -116,7 +118,7 @@ export class StripeBilling {
       const session = await this.transport.request<Session>("POST", "/v1/checkout/sessions", {
         mode: "subscription", customer, client_reference_id: userId, "metadata[user_id]": userId,
         "metadata[terms_version]": BILLING_TERMS_VERSION, "subscription_data[metadata][user_id]": userId,
-        "line_items[0][price]": this.priceId(plan), "line_items[0][quantity]": "1",
+        "line_items[0][price]": priceId, "line_items[0][quantity]": "1",
         success_url: `${this.settings.webOrigin}/membership/return?checkout=success`,
         cancel_url: `${this.settings.webOrigin}/membership/return?checkout=cancel`,
         // Eight random letters derived from the durable random attempt ID; stable across idempotent retries.
@@ -146,7 +148,8 @@ export class StripeBilling {
     // This Stripe account also sells other products. An expired/deleting customer map still binds Dandelist;
     // so does a previously verified subscription (including the minimal post-deletion cancellation queue).
     const lines = sub.items?.data;
-    const dandelistPrice = Array.isArray(lines) && lines.some(line => [this.settings.monthlyPrice, this.settings.yearlyPrice].includes(line.price?.id));
+    const dandelistPrice = Array.isArray(lines) && lines.some(line =>
+      line.price?.id === this.settings.monthlyPrice || (!!this.settings.yearlyPrice && line.price?.id === this.settings.yearlyPrice));
     const known = !mapping && (await this.db.query(`select 1 from entitlement_purchases where platform='web' and external_key=$1
       union all select 1 from billing_pending_cancellations where subscription_id=$1 limit 1`, [sub.id])).rows.length > 0;
     if (!mapping && !known && !dandelistPrice && Array.isArray(lines) && !sub.items.has_more && lines.every(line => typeof line.price?.id === "string")) return false;

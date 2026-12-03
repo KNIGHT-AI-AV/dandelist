@@ -1,6 +1,6 @@
 import type { Db } from "./db";
 import { accepted } from "./consent";
-import { PRODUCTS, type Entitlement, type MembershipAllowance } from "./entitlements";
+import type { Entitlement, MembershipAllowance } from "./entitlements";
 
 export const SURFACES = ["S1","S2","S3","S4","S5","S6","S7","S8","S9","S10","S11","S12","S13","S14","S15","S16","S17"] as const;
 export type Surface = typeof SURFACES[number];
@@ -65,7 +65,7 @@ export function eligibleSurfaces(s: ScheduleSnapshot, now: number, available: bo
   const lapse = surfaceCycle(s,"S13");
   const month = new Date(now).toISOString().slice(0,7);
   return SURFACES.filter(surface => {
-    if (paid && !(["S11","S15","S16","S17"] as Surface[]).includes(surface)) return false;
+    if (paid && !(["S11","S16","S17"] as Surface[]).includes(surface)) return false;
     if (INTERRUPTIVE.includes(surface) && !sheetAllowed) return false;
     switch(surface) {
       case "S1": return s.priced>=1 && !seen("S1");
@@ -76,7 +76,7 @@ export function eligibleSurfaces(s: ScheduleSnapshot, now: number, available: bo
       case "S11": return s.membership.tier==="trial" && trialEnd>now && trialEnd-now<=2*DAY;
       case "S12": return onOpen && s.membership.tier==="free" && trialEnd>0 && trialEnd<=now && !seen("S12",surfaceCycle(s,"S12"));
       case "S13": return onOpen && s.membership.tier==="free" && lapse!==null && now-time(lapse)>=30*DAY && !seen("S13",lapse);
-      case "S15": return s.membership.tier==="member" && s.purchases.some(p => p.product===PRODUCTS.monthly && p.state==="active" && time(p.expires_at)>now && p.upsell_renewals>=2) && !seen("S15");
+      case "S15": return false;
       case "S16": return s.membership.state==="grace";
       case "S17": {
         const cycle = surfaceCycle(s,"S17");
@@ -92,11 +92,11 @@ export async function recordUpsell(db: Db, userId: string, s: ScheduleSnapshot, 
   const information=action==="opened" && (surface==="S4" || surface==="S8");
   if (!s.consent || (!available && !information)) return "unavailable";
   const allowed = eligibleSurfaces(s,now,available);
+  if (surface === "S15" && ["shown","opened"].includes(action)) return "ineligible";
   if (surface === "S17" && ["shown","opened"].includes(action) && !allowed.includes("S17")) return "ineligible";
   // 'opened' is the user-initiated display acknowledgement; do not also send 'shown'. G1/G2/G7 still apply.
   if (action === "opened") {
     const paidOpened=information || (surface==="S11"&&s.membership.tier==="trial") ||
-      (surface==="S15"&&s.membership.tier==="member"&&s.purchases.some(p=>p.product===PRODUCTS.monthly&&p.state==="active"&&time(p.expires_at)>now)) ||
       (surface==="S16"&&s.membership.state==="grace") || (surface==="S17"&&allowed.includes("S17"));
     if (s.membership.tier !== "free" && !paidOpened) return "ineligible";
   } else if (action === "shown" && !allowed.includes(surface!)) return "ineligible";

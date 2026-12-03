@@ -28,7 +28,7 @@ export function configureBilling(env: Env, db: Db, mailer: Mailer): { billing?: 
     client: new PlaySubscriptionClient(play.kind === "workload" ? reviewPlayWorkloadAccessToken(play.binding) : googlePlayAccessToken(play.binding)),
     push: new GoogleOidcAuthenticator(env.BILLING_GOOGLE_PUSH_AUDIENCE, env.BILLING_GOOGLE_PUSH_EMAIL),
   } : undefined;
-  const stripe = env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_MONTHLY_PRICE_ID && env.STRIPE_YEARLY_PRICE_ID && env.STRIPE_PORTAL_CONFIGURATION_ID && env.BILLING_WEB_ORIGIN ?
+  const stripe = env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_MONTHLY_PRICE_ID && env.STRIPE_PORTAL_CONFIGURATION_ID && env.BILLING_WEB_ORIGIN ?
     new StripeBilling(db, stripeTransport(env.STRIPE_SECRET_KEY), { webhookSecret: env.STRIPE_WEBHOOK_SECRET, monthlyPrice: env.STRIPE_MONTHLY_PRICE_ID,
       yearlyPrice: env.STRIPE_YEARLY_PRICE_ID, portalConfiguration: env.STRIPE_PORTAL_CONFIGURATION_ID, managedPayments: env.STRIPE_MANAGED_PAYMENTS,
       webOrigin: env.BILLING_WEB_ORIGIN }, true) : undefined;

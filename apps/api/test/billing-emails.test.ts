@@ -48,19 +48,11 @@ it.each(["ios", "web-paid", "android-paid"])("no misleading no-card trial notice
   if (mode !== "ios") await annual(40);
   expect(await emails.sweep(at)).toEqual({ sent: 0 });
 });
-it.each([15, 20, 30])("yearly renewal reminder is once ahead of renewal at %s days", async days => {
-  await annual(days); await emails.sweep(at); await emails.sweep(at);
-  expect(sent).toHaveLength(1); expect(sent[0]?.subject).toBe(MEMBERSHIP_EMAIL_COPY.yearly_renewal.subject); expect(sent[0]?.text).toContain("$59.99 USD for one year");
-});
-it.each([14.99, 30.01])("yearly renewal outside window: %s days", async days => { await annual(days); expect(await emails.sweep(at)).toEqual({ sent: 0 }); });
-it.each(["ios", "android", "canceled", "grace", "monthly"])("yearly reminders exclude %s", async kind => {
-  await annual(20, ["ios", "android"].includes(kind) ? kind : "web", kind === "canceled", kind === "grace" ? "grace" : "active", kind === "monthly" ? PRODUCTS.monthly : PRODUCTS.annual);
-  expect(await emails.sweep(at)).toEqual({ sent: 0 });
-});
-it("a later yearly renewal gets a new event key", async () => {
-  await annual(20); await emails.sweep(at);
-  await db.exec("update entitlement_purchases set expires_at=expires_at+interval '1 year'");
-  await emails.sweep(new Date(at.getTime() + 365 * 86400000)); expect(sent).toHaveLength(2);
+it("preserves a legacy yearly purchase without scheduling a yearly renewal email", async () => {
+  await annual(20);
+  await expect(emails.sweep(at)).resolves.toEqual({ sent: 0 });
+  expect(sent).toHaveLength(0);
+  expect((await db.query("select product,state from entitlement_purchases")).rows).toEqual([{ product: PRODUCTS.annual, state: "active" }]);
 });
 it("flag off sends nothing and performs no database work", async () => {
   const query = vi.fn(async () => { throw Error("unexpected DB"); }); const off = new BillingEmails({ query, exec: async () => {} }, mailer, false);
@@ -69,7 +61,7 @@ it("flag off sends nothing and performs no database work", async () => {
   expect(query).not.toHaveBeenCalled(); expect(sent).toHaveLength(0);
 });
 it("price notice is operator-triggered, deduped, plan-targeted and changes no subscription", async () => {
-  await annual(20); expect(await emails.sweep(at)).toEqual({ sent: 1 }); sent.length = 0;
+  await annual(20);
   const notice = { noticeId: "fixture_notice", effectiveAt: new Date(at.getTime() + 10 * 86400000).toISOString(), amountCents: 6999, currency: "usd" as const, plan: "yearly" as const };
   expect(await emails.priceNotice(notice, at)).toEqual({ sent: 1 }); expect(await emails.priceNotice(notice, at)).toEqual({ sent: 0 });
   expect(sent[0]?.subject).toBe(MEMBERSHIP_EMAIL_COPY.price_change.subject); expect(sent[0]?.text).toContain("$69.99 USD per year");

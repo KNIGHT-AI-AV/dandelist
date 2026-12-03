@@ -118,7 +118,7 @@ it.each(["invalid", "stale", "future", "tampered", "reserialized", "duplicate-t"
   expect((await postEvent(null, signature, sent)).status).toBe(400);
   expect((await db.query("select * from entitlement_purchases")).rows).toHaveLength(0);
 });
-it.each(["monthly", "yearly"] as const)("checkout %s uses only server ownership, price, metadata and origin, without a Stripe trial", async plan => {
+it.each(["monthly"] as const)("checkout %s uses only server ownership, price, metadata and origin, without a Stripe trial", async plan => {
   expect((await service.read(a)).state).toBe("none");
   const response = await call("/me/billing/checkout", { plan }); expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ url: "https://checkout.stripe.com/c/pay/synthetic" });
@@ -135,7 +135,7 @@ it.each(["monthly", "yearly"] as const)("checkout %s uses only server ownership,
 it.each(["customer", "price", "userId", "success_url", "trial_period_days"])("checkout rejects client-supplied %s", async key => {
   expect((await call("/me/billing/checkout", { plan: "monthly", [key]: "synthetic" })).status).toBe(400); expect(calls).toHaveLength(0);
 });
-it.each([undefined, false, true].flatMap(managedPayments => (["monthly", "yearly"] as const).map(plan => ({ managedPayments, plan }))))("checkout encoded body preserves legacy bytes and excludes Managed Payments conflicts: %j", async ({ managedPayments, plan }) => {
+it.each([undefined, false, true].flatMap(managedPayments => (["monthly"] as const).map(plan => ({ managedPayments, plan }))))("checkout encoded body preserves legacy bytes and excludes Managed Payments conflicts: %j", async ({ managedPayments, plan }) => {
   await mapped();
   await db.query("update billing_customers set checkout_key=$2,checkout_plan=$3,checkout_started_at=clock_timestamp() where user_id=$1", [a, "01234567-89ab-4cde-8f01-23456789abcd", plan]);
   const fetcher = vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -291,22 +291,27 @@ it("a stale checkout lease cannot clear a replacement attempt or start a provide
   expect((await db.query("select checkout_key,lease_token from billing_customers where user_id=$1", [a])).rows).toEqual([{ checkout_key: replacement, lease_token: owner }]);
   expect(calls.every(c => c.method === "GET")).toBe(true);
 });
+it("a yearly purchase is rejected before looking up any Stripe resource", async () => {
+  expect((await call("/me/billing/checkout", { plan: "yearly" })).status).toBe(400);
+  await expect(billing.checkout(a, "yearly")).rejects.toMatchObject({ code: "billing_unavailable" });
+  expect(calls).toHaveLength(0);
+});
 it("expired sessions may be replaced without creating a second customer", async () => {
   await billing.checkout(a, "monthly"); [...sessions.values()][0]!.status = "expired";
-  await billing.checkout(a, "yearly");
+  await billing.checkout(a, "monthly");
   expect(calls.filter(c => c.path === "/v1/customers")).toHaveLength(1);
   expect(calls.filter(c => c.path === "/v1/checkout/sessions")).toHaveLength(2);
   expect((await db.query("select * from billing_purchase_consents")).rows).toHaveLength(2);
 });
 it("an open session blocks a second plan and a completed unprocessed session blocks duplicate payment", async () => {
-  await billing.checkout(a, "monthly"); await expect(billing.checkout(a, "yearly")).rejects.toMatchObject({ code: "billing_busy" });
+  await billing.checkout(a, "monthly"); await expect(billing.checkout(a, "yearly")).rejects.toMatchObject({ code: "billing_unavailable" });
   Object.assign([...sessions.values()][0]!, { status: "complete", subscription: "sub_fixture" });
   await expect(billing.checkout(a, "monthly")).rejects.toMatchObject({ code: "already_member", platform: "web" });
 });
 it("a member may buy again after the old subscription has ended", async () => {
   await billing.checkout(a, "monthly"); Object.assign([...sessions.values()][0]!, { status: "complete", subscription: "sub_fixture" });
   subscription = sub({ status: "canceled", ended_at: instant });
-  expect(await billing.checkout(a, "yearly")).toHaveProperty("url");
+  expect(await billing.checkout(a, "monthly")).toHaveProperty("url");
   expect(calls.filter(c => c.path === "/v1/checkout/sessions")).toHaveLength(2);
 });
 it("ambiguous customer creation outside Stripe's retention bound fails closed", async () => {
