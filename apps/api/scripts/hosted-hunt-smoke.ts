@@ -11,7 +11,7 @@ import { EntitlementService } from "../src/entitlements";
 import { createHostedHunt, type HostedHunt } from "../src/hosted-hunt";
 import { admittedInferencePolicy, type InferenceSetup } from "../src/inference";
 import { santaRoutes, type SantaPrice } from "../src/santa";
-import { directSellerUrl } from "../src/seller-candidates";
+import { shoppingProductUrl, santaCatalogPhoto } from "../src/structured-shopping";
 
 const [route, mode, fixture] = process.argv.slice(2);
 if (!route || route === "--help") {
@@ -19,6 +19,7 @@ if (!route || route === "--help") {
 tsx scripts/hosted-hunt-smoke.ts santa --live
 tsx scripts/hosted-hunt-smoke.ts santa --shopping-live
 tsx scripts/hosted-hunt-smoke.ts retake --live [previous-image-url]
+tsx scripts/hosted-hunt-smoke.ts retake --shopping-live [previous-images.json]
 
 Replay shape: {"firetruck toy":[{"name":"Seller product title","url":"https://seller.example/item"}]}.
 Replays read public retailer URLs without calling a search provider.
@@ -28,11 +29,12 @@ Retake also needs a separate credit-only QA vision credential in SMOKE_VISION_KE
 and SMOKE_VISION_POLICY, with SMOKE_VISION_WORKSPACE_VERIFIED=1.
 Shopping live uses the existing verified Apify Free credential SMOKE_SHOPPING_KEY,
 SMOKE_SHOPPING_FREE_VERIFIED=1 and a new dedicated local SMOKE_HUNT_LEDGER path.
-It permits one five-wish matrix, without additional provider fallback calls.
+Use separate new local ledgers for the five-wish Santa and three-product Retake matrices.
+The optional Retake JSON maps a title to a previously shown public image URL.
 The script does not import or use production app environment or user credentials.`);
   process.exit(0);
 }
-const shoppingLive = route === "santa" && mode === "--shopping-live";
+const shoppingLive = mode === "--shopping-live";
 if ((route !== "santa" && route !== "retake") ||
     (mode !== "--live" && !shoppingLive && !(route === "santa" && mode === "--replay" && fixture))) throw new Error("See --help");
 
@@ -61,15 +63,17 @@ try {
   if (shoppingLive && (await db.query("select 1 from hosted_hunt_spend limit 1")).rows.length) {
     throw new Error("This local ledger already contains a provider attempt");
   }
-  const configured = mode === "--live" ? createHostedHunt({
-    db, now, claude: { apiKey: env.SMOKE_HUNT_KEY!, policy: JSON.parse(env.SMOKE_HUNT_POLICY ?? "null"), workspaceVerified: true },
-  }) : undefined;
-  const shopping = shoppingLive ? createHostedHunt({
-    db, now, apify: { token: env.SMOKE_SHOPPING_KEY!, creditOnlyVerified: true, shoppingEnabled: true },
-  })?.shopping : undefined;
+  const configured = createHostedHunt({
+    db, now,
+    claude: env.SMOKE_HUNT_KEY && env.SMOKE_HUNT_WORKSPACE_VERIFIED === "1" && mode !== "--replay" &&
+      (mode === "--live" || route === "retake")
+      ? { apiKey: env.SMOKE_HUNT_KEY, policy: JSON.parse(env.SMOKE_HUNT_POLICY ?? "null"), workspaceVerified: true } : undefined,
+    apify: shoppingLive ? { token: env.SMOKE_SHOPPING_KEY!, creditOnlyVerified: true, shoppingEnabled: true } : undefined,
+  });
+  const shopping = configured?.shopping;
   type Matches = Awaited<ReturnType<HostedHunt["find"]>>;
   const records: Record<string, Matches> = mode === "--replay" ? JSON.parse(await readFile(fixture!, "utf8")) : {};
-  const hostedHunt: HostedHunt = { async find(query, purpose, signal, userId, requireAdmission) {
+  const hostedHunt: HostedHunt = { shopping, async find(query, purpose, signal, userId, requireAdmission) {
     const matches = configured
       ? await configured.find(query, purpose, signal, userId, requireAdmission)
       : records[query] ?? [];
@@ -77,7 +81,8 @@ try {
     return matches;
   } };
   if (route === "santa") {
-    const santa = santaRoutes({ db, now, hostedHunt: shoppingLive ? undefined : hostedHunt, shopping, jwtSecret: randomUUID(),
+    const santa = santaRoutes({ db, now, hostedHunt: shoppingLive ? undefined : hostedHunt, shopping, shoppingPhoto: santaCatalogPhoto,
+      jwtSecret: randomUUID(),
       onCandidate: event => console.log("synthetic Santa candidate", JSON.stringify(event)),
     });
     const response = await santa.request(shoppingLive ? "/price?listed=1" : "/price", {
@@ -103,22 +108,20 @@ try {
     }));
     console.log("synthetic Santa result", JSON.stringify({ status: response.status, items }));
     const namedOffers = items.filter(item =>
-      item.name && item.priceCents !== null && Number.isSafeInteger(item.priceCents) && item.priceCents > 0 && item.url && item.photo &&
-      (!shoppingLive || item.merchant && directSellerUrl(item.url) &&
+      item.name && item.priceCents !== null && Number.isSafeInteger(item.priceCents) && item.priceCents > 0 && item.url &&
+      (!shoppingLive && item.photo || shoppingLive && item.merchant && shoppingProductUrl(item.url) &&
         (String(item.kind) === "listed" && !!item.listedAt || item.kind === "checked")));
-    console.log("synthetic Santa named offers with price and photo", JSON.stringify({
-      named: namedOffers.length, checked: namedOffers.filter(item => item.kind === "checked").length,
+    console.log("synthetic Santa named offers with price", JSON.stringify({
+      named: namedOffers.length, photos: namedOffers.filter(item => item.photo).length,
+      checked: namedOffers.filter(item => item.kind === "checked").length,
     }));
-    if (shoppingLive) {
-      const { rows } = await db.query<{ total: string }>("select coalesce(sum(usd),0) as total from hosted_hunt_spend");
-      console.log("synthetic Santa credit hold (USD)", Number(rows[0]?.total));
-    }
     if (!response.ok || namedOffers.length < (shoppingLive ? 4 : wishes.length)) {
       process.exitCode = 1;
     }
   } else {
     let code = "";
     const app = createApp({ db, now, inference: vision, hostedHunt, webOrigins: [], entitlementsEnabled: true,
+      oauth: shoppingLive ? { apiUrl: "https://example.com", production: false } : undefined,
       jwtSecret: randomUUID(), codePepper: randomUUID(), mailer: { sendCode: async (_to, next) => { code = next; } },
     });
     const post = (path: string, body: unknown, token?: string) => app.request(path, {
@@ -132,10 +135,26 @@ try {
     if (!signed.ok || !accessToken || !user?.id ||
         !(await post("/me/consent", { version: AI_CONSENT_VERSION }, accessToken)).ok) throw new Error("Unable to authorize the local synthetic account");
     await new EntitlementService(db, { enabled: true }).startTrial(user.id, "web");
-    const response = await post("/agent/photo", { title: "Apple Polishing Cloth", kind: "buy",
-      exclude: fixture ? [fixture] : [] }, accessToken);
-    console.log("synthetic Retake result", JSON.stringify({ status: response.status, result: await response.json() }));
-    if (!response.ok) process.exitCode = 1;
+    const products = shoppingLive ? ["Apple Polishing Cloth", "Logitech MX Master 3S", "LEGO Bonsai Tree 10281"] : ["Apple Polishing Cloth"];
+    const previous: Record<string, string> = fixture
+      ? shoppingLive ? JSON.parse(await readFile(fixture, "utf8")) : { "Apple Polishing Cloth": fixture }
+      : {};
+    for (const title of products) {
+      const old = previous[title];
+      const response = await post("/agent/photo", { title, kind: "buy", exclude: old ? [old] : [] }, accessToken);
+      const result = await response.json() as { photo?: { imageUrl?: string; how?: string } };
+      const imageUrl = result.photo?.imageUrl;
+      const different = !!imageUrl && (old ? imageUrl !== old : true);
+      console.log("synthetic Retake result", JSON.stringify({ title, status: response.status, different, comparisonProvided: !!old,
+        imageUrl, source: result.photo?.how }));
+      if (!response.ok || !different) process.exitCode = 1;
+    }
+  }
+  if (shoppingLive) {
+    const { rows } = await db.query<{ provider: string; total: string }>(
+      "select provider, sum(usd) as total from hosted_hunt_spend group by provider",
+    );
+    console.log("synthetic hosted provider holds (USD)", JSON.stringify(rows.map(({ provider, total }) => ({ provider, usd: Number(total) }))));
   }
 } finally {
   await db.end();

@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { HAIKU_MODEL } from "@dandelist/meta";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import sharp from "sharp";
 import { migrate, type Db } from "../src/db";
 import { createHostedHunt } from "../src/hosted-hunt";
 import type { NoMetaPolicy } from "../src/inference-policy";
 import { ensureSantaUser, SANTA_USER_ID, santaRoutes } from "../src/santa";
+import { readStoredShoppingPhoto, storeShoppingThumbnail } from "../src/shopping-thumbnails";
 
 vi.mock("node:dns/promises", async (original) => ({
   ...(await original<object>()), lookup: async () => [{ address: "93.184.215.14", family: 4 }],
@@ -161,7 +163,7 @@ it("holds an uncertain charge and sends nothing for an expired funding receipt o
   expect(Number(rows[0]?.usd)).toBeLessThanOrEqual(1.5);
 });
 
-it("reserves the shared Apify budget for a pinned shopping run and rejects incomplete or misleading offers", async () => {
+it("reserves the shared Apify budget for pinned shopping, accepts catalog detail and rejects payment-only rows", async () => {
   let used = 3.8;
   const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
@@ -173,29 +175,30 @@ it("reserves the shared Apify budget for a pinned shopping run and rejects incom
     expect(url.searchParams.get("build")).toBe("0.1.9");
     expect(url.searchParams.get("forcePermissionLevel")).toBe("LIMITED_PERMISSIONS");
     expect(url.searchParams.get("maxTotalChargeUsd")).toBe("0.05");
+    expect(url.searchParams.get("timeout")).toBe("90");
     expect(init?.redirect).toBe("error");
-    expect(JSON.parse(String(init?.body))).toMatchObject({ queries: [wish], maxResultsPerQuery: 3, includeSellers: true });
-    const offer = { title: wish, merchant: "Camera Shop", price: 5995, currency: "USD", url: href };
-    return Response.json([{ type: "product", title: wish, brand: "Leica", offersIncluded: true, scrapedAt: clock.toISOString(),
-      thumbnail: "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:fixture",
-      offers: [
-        { ...offer, url: "https://www.google.com/url?q=fixture" },
-        { ...offer, url: href + "?variant=used", condition: "Pre-owned" },
-        { ...offer, url: href + "?variant=monthly", priceText: "$99 monthly" },
-        { ...offer, url: href + "?variant=reserved", availability: "Preorder" },
-        { ...offer, url: href + "?variant=black&utm_source=fixture" },
-      ],
-    }]);
+    expect(JSON.parse(String(init?.body))).toMatchObject({ queries: [wish], maxResultsPerQuery: 8, includeSellers: false, inlineImages: true });
+    const productUrl = "https://www.google.com/search?ibp=oshop&prds=catalogid:123456";
+    const row = { type: "product", title: wish, brand: "Leica", merchant: "Camera Shop", currency: "USD",
+      price: 5995, productUrl, scrapedAt: clock.toISOString() };
+    return Response.json([
+      { ...row, merchant: "Used Camera Shop", price: 3995, condition: "Pre-owned", thumbnail: "data:image/svg+xml;base64,PHN2Zz4=" },
+      { ...row, price: 99, priceText: "$99 monthly", merchantUrl: href + "?variant=monthly" },
+      { ...row, merchantUrl: "https://www.google.com/url?q=fixture",
+        thumbnail: "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:fixture" },
+    ]);
   });
   const apify = { token: "fixture-apify-key", creditOnlyVerified: true };
   const options = { db, now: () => clock, fetcher: fetcher as typeof fetch };
   expect(createHostedHunt({ ...options, apify })?.shopping).toBeUndefined();
   const shopping = createHostedHunt({ ...options, apify: { ...apify, shoppingEnabled: true } })?.shopping!;
-  expect(await shopping.find(wish, requestSignal(), SANTA_USER_ID)).toEqual([{
-    name: wish, merchant: "Camera Shop", price: { amount: 5995, currency: "USD" }, url: href + "?variant=black",
-    image: "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:fixture", brand: "Leica",
-    listedAt: clock.toISOString(), description: undefined,
-  }]);
+  const results = await shopping.find(wish, requestSignal(), SANTA_USER_ID);
+  expect(results).toHaveLength(2);
+  expect(results).toMatchObject([{
+    name: wish, merchant: "Camera Shop", price: { amount: 5995, currency: "USD" },
+    url: "https://www.google.com/search?ibp=oshop&prds=catalogid%3A123456",
+    image: "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:fixture", brand: "Leica", listedAt: clock.toISOString(),
+  }, { merchant: "Used Camera Shop", price: { amount: 3995, currency: "USD" }, condition: "pre-owned", image: undefined }]);
   used = 3.98;
   expect(await shopping.find(wish, requestSignal(), SANTA_USER_ID)).toEqual([]);
   expect(fetcher).toHaveBeenCalledTimes(3);
@@ -221,4 +224,24 @@ it("returns a checked retailer price through Santa even with the ordinary infere
   const response = await app.request("/price", { method: "POST", body: JSON.stringify({ items: [{ text: wish }] }) });
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ items: [{ kind: "checked", priceCents: 599500, product: { url: href } }] });
+});
+
+it("serves the normalized public shopping thumbnail by a stable signed reference and expires its data", async () => {
+  const jpeg = await sharp({ create: { width: 510, height: 400, channels: 3, background: "#171111" } }).jpeg().toBuffer();
+  const inline = "data:image/jpeg;base64," + jpeg.toString("base64");
+  const secret = "synthetic-santa-thumbnail-credential";
+  const path = await storeShoppingThumbnail(inline, db, secret, clock);
+  expect(path).toMatch(/^\/santa\/photo\//);
+  const again = await storeShoppingThumbnail(inline, db, secret, new Date(clock.getTime() + 1000));
+  expect(again).toBe(path);
+  const token = path!.split("/").at(-1)!;
+  const route = santaRoutes({ db, now: () => clock, jwtSecret: secret });
+  const image = await route.request("/photo/" + token);
+  expect(image.status).toBe(200);
+  expect(image.headers.get("content-type")).toBe("image/webp");
+  const bytes = Buffer.from(await image.arrayBuffer());
+  expect(bytes.length).toBeLessThan(48 * 1024);
+  expect(await sharp(bytes).metadata()).toMatchObject({ format: "webp", width: 448, height: 351 });
+  expect(await readStoredShoppingPhoto(token, db, "different-secret", clock)).toBeUndefined();
+  expect(await readStoredShoppingPhoto(token, db, secret, new Date("2027-02-01T00:00:00Z"))).toBeUndefined();
 });

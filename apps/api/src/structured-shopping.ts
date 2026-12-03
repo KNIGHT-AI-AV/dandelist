@@ -1,14 +1,19 @@
 import { z } from "zod";
-import { directSellerUrl, searchProduct } from "./seller-candidates";
+import { checkPhoto, openversePhotos, photoUrlsFromPages } from "./agent/photos";
+import { wishWords } from "./agent/quick";
+import { publicFetch, readCapped } from "./agent/tools";
+import { directSellerUrl } from "./seller-candidates";
+import { inlineShoppingImage } from "./shopping-thumbnails";
 import { sellerUrl } from "./wish-seller-link";
 
 export interface StructuredListing {
   name: string;
   url: string;
   merchant: string;
-  image: string;
+  image?: string;
   price: { amount: number; currency: string };
   listedAt: string;
+  condition?: "pre-owned" | "refurbished";
   brand?: string;
   category?: string;
   description?: string;
@@ -17,30 +22,49 @@ export interface StructuredListing {
 }
 
 export interface StructuredShopping {
-  find(query: string, signal: AbortSignal, userId: string): Promise<StructuredListing[]>;
+  find(query: string, signal: AbortSignal, userId: string, retake?: { requireAdmission: boolean }): Promise<StructuredListing[]>;
 }
 
-// Keep the provider build stable across qualification and release.
 export const SHOPPING_RUN_CAP = 0.05;
+const SHOPPING_TIMEOUT_SECONDS = 90;
 const actorBuild = "0.1.9";
 const actorId = "tGBnfJfiebEvrQbSl";
-const productLimit = 3;
+const productLimit = 8;
 
 export async function readShoppingListings(
   fetcher: typeof fetch, origin: string, headers: Record<string, string>, query: string, signal: AbortSignal, now: () => Date,
 ): Promise<StructuredListing[]> {
   const params = new URLSearchParams({
-    build: actorBuild, forcePermissionLevel: "LIMITED_PERMISSIONS", timeout: "25", restartOnError: "false",
+    build: actorBuild, forcePermissionLevel: "LIMITED_PERMISSIONS", timeout: String(SHOPPING_TIMEOUT_SECONDS), restartOnError: "false",
     maxTotalChargeUsd: String(SHOPPING_RUN_CAP), limit: String(productLimit), format: "json",
-    fields: "type,title,brand,description,thumbnail,images,offers,offersIncluded,scrapedAt",
+    fields: "type,title,brand,description,merchant,merchantUrl,price,currency,priceText,priceNote,condition,thumbnail,images,productUrl,scrapedAt",
   });
   const response = await fetcher(origin + "/actors/" + actorId + "/run-sync-get-dataset-items?" + params, {
     method: "POST", headers, signal, redirect: "error",
     body: JSON.stringify({ queries: [query], country: "us", language: "en", maxResultsPerQuery: productLimit,
-      includeSellers: true, deepSearch: false, inlineImages: false }),
+      includeSellers: false, deepSearch: false, inlineImages: true }),
   });
   if (!response.ok) { await response.body?.cancel(); return []; }
-  return shoppingListings(await response.json(), now());
+  const { bytes, truncated } = await readCapped(response, 1024 * 1024);
+  return truncated ? [] : shoppingListings(JSON.parse(bytes.toString("utf8")), now());
+}
+
+/** A real merchant URL or a Google Shopping detail view that identifies a single catalog product. */
+export function shoppingProductUrl(raw: string): string | undefined {
+  const direct = directSellerUrl(raw);
+  if (direct) return direct;
+  if (!URL.canParse(raw) || raw.length > 2048) return;
+  const url = new URL(raw);
+  const detail = url.searchParams.get("prds");
+  if (!["https://google.com", "https://www.google.com"].includes(url.origin) || url.username || url.password ||
+      url.pathname !== "/search" || url.searchParams.get("ibp") !== "oshop" || !detail ||
+      !/^[\w:.,-]{1,240}$/.test(detail) || !/(?:^|,)catalogid:\d{1,22}(?:,|$)/.test(detail)) return;
+  const out = new URL("https://www.google.com/search");
+  out.searchParams.set("ibp", "oshop");
+  out.searchParams.set("prds", detail);
+  const query = url.searchParams.get("q");
+  if (query) out.searchParams.set("q", displayText(query).slice(0, 200));
+  return out.href;
 }
 
 const nullableText = z.string().nullish();
@@ -49,58 +73,75 @@ const product = z.object({
   title: z.string(),
   brand: nullableText,
   description: nullableText,
-  thumbnail: nullableText,
-  images: z.array(z.string()).nullish(),
-  offers: z.array(z.unknown()),
-  offersIncluded: z.literal(true),
-  scrapedAt: z.string().datetime({ offset: true }),
-});
-const offer = z.object({
   merchant: z.string(),
-  title: z.string(),
+  merchantUrl: nullableText,
+  productUrl: nullableText,
   price: z.number().finite().min(0.01).max(1_000_000_000),
   currency: z.literal("USD"),
   priceText: nullableText,
-  availability: nullableText,
+  priceNote: nullableText,
   condition: nullableText,
-  url: z.string(),
+  thumbnail: nullableText,
+  images: z.array(z.string()).nullish(),
+  scrapedAt: z.string().datetime({ offset: true }),
 });
-const nonRetailPrice = /\b(?:used|pre[ -]?owned|refurbished|renewed|open[ -]?box|for parts|installments?|payments?|deposit|membership|members? only|subscription|starting at|as low as|from \$)\b|\/mo\b/i;
+
+const nonRetailPrice = /\b(?:monthly|per month|installments?|payments?|deposit|membership|members? only|subscription|starting at|as low as|for parts)\b|\bfrom \$|\/mo\b/i;
 const displayText = (raw: string) => raw.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").trim();
-const imageUrl = (raw: string) => {
+function shoppingImage(raw: string): string | undefined {
+  if (raw.startsWith("data:")) return inlineShoppingImage(raw) ? raw : undefined;
   const image = sellerUrl.safeParse(raw);
   if (!image.success) return;
   const url = new URL(image.data);
   if (url.protocol === "https:" && !url.hash) return url.href;
-};
+}
 
 function shoppingListings(raw: unknown, readAt: Date): StructuredListing[] {
   if (!Array.isArray(raw)) return [];
-  const listings: StructuredListing[] = [];
   const seen = new Set<string>();
-  for (const candidate of raw.slice(0, productLimit)) {
+  const listings = raw.slice(0, productLimit).flatMap(candidate => {
     const parsed = product.safeParse(candidate);
-    if (!parsed.success) continue;
+    if (!parsed.success) return [];
     const row = parsed.data;
     const capturedAt = new Date(row.scrapedAt);
-    if (capturedAt > new Date(readAt.getTime() + 60_000) || capturedAt < new Date(readAt.getTime() - 86_400_000)) continue;
-    const image = [row.thumbnail ?? "", ...(row.images ?? [])].map(imageUrl).find(Boolean);
-    if (!image) continue;
-    for (const item of row.offers.slice(0, 12)) {
-      const parsedOffer = offer.safeParse(item);
-      if (!parsedOffer.success) continue;
-      const entry = parsedOffer.data;
-      const url = directSellerUrl(entry.url);
-      const merchant = displayText(entry.merchant).slice(0, 120);
-      const conditionAndTerms = [entry.condition, entry.priceText, entry.title].filter(Boolean).join(" ");
-      if (!url || seen.has(url) || !merchant || nonRetailPrice.test(conditionAndTerms) || /\bpre[ -]?order\b/i.test(entry.availability ?? "")) continue;
-      const proof = searchProduct({ name: entry.title || row.title, url, brand: row.brand, description: row.description,
-        offer: { amount: entry.price, currency: entry.currency, availability: entry.availability } }, url);
-      if (!proof?.price) continue;
-      seen.add(url);
-      listings.push({ name: proof.name, url, merchant, price: proof.price, image,
-        brand: proof.brand, description: proof.description, listedAt: capturedAt.toISOString() });
-    }
+    if (capturedAt.getTime() > readAt.getTime() + 60_000 || capturedAt.getTime() < readAt.getTime() - 86_400_000) return [];
+    const url = (row.merchantUrl && directSellerUrl(row.merchantUrl)) || shoppingProductUrl(row.productUrl ?? "");
+    const name = displayText(row.title).slice(0, 200);
+    const merchant = displayText(row.merchant).slice(0, 120);
+    const terms = [name, row.priceText, row.priceNote].filter(Boolean).join(" ");
+    if (!url || !name || !merchant || nonRetailPrice.test(terms)) return [];
+    const dedupe = JSON.stringify([url, merchant, row.price]);
+    if (seen.has(dedupe)) return [];
+    seen.add(dedupe);
+    const conditionText = [row.condition, name].filter(Boolean).join(" ");
+    const condition: StructuredListing["condition"] = /\b(?:refurbished|renewed)\b/i.test(conditionText) ? "refurbished"
+      : /\b(?:used|pre[ -]?owned|open[ -]?box)\b/i.test(conditionText) ? "pre-owned" : undefined;
+    const image = [row.thumbnail ?? "", ...(row.images ?? []).slice(0, 3)].map(shoppingImage).find(Boolean);
+    return [{ name, url, merchant, price: { amount: row.price, currency: row.currency }, image, condition,
+      brand: row.brand ? displayText(row.brand).slice(0, 120) : undefined,
+      description: row.description ? displayText(row.description).slice(0, 500) : undefined,
+      listedAt: capturedAt.toISOString() }];
+  });
+  return listings.sort((a, b) => Number(!!a.condition) - Number(!!b.condition));
+}
+
+/** Reuse Retake's public image sources when a named listing does not supply a photo. */
+export async function santaCatalogPhoto(name: string, signal: AbortSignal, seller?: string): Promise<string | undefined> {
+  const words = wishWords(name);
+  if (!words.length || signal.aborted) return;
+  const fetcher: typeof fetch = (url, init) => publicFetch(url, {
+    ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
+  });
+  const direct = seller && directSellerUrl(seller);
+  const sources = direct ? await photoUrlsFromPages([direct], { title: name, kind: "buy" }, fetcher, Date.now() + 4_000) : [];
+  if (!sources.length && !signal.aborted) {
+    const catalog = await openversePhotos(name, fetcher, { limit: 4 });
+    sources.push(...catalog.filter(photo => {
+      const photoWords = wishWords(photo.title);
+      return /^(?:CC0(?: 1\.0)?|Public domain)$/.test(photo.license) && words.every(word => photoWords.includes(word));
+    }).map(photo => photo.url));
   }
-  return listings;
+  if (signal.aborted) return;
+  const checked = await Promise.all(sources.slice(0, 3).map(url => checkPhoto(url, fetcher, { minSide: 150 }).catch(() => null)));
+  return checked.find(photo => photo?.ok && photo.url.startsWith("https://"))?.url;
 }

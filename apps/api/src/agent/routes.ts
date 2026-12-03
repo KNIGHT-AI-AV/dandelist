@@ -16,6 +16,8 @@ import type { MediaOptions } from "./hunt";
 import { SHOPPING_ACTOR, SHOPPING_MAX_RESULTS, SHOPPING_PRICE_PER_RESULT_USD, shoppingSearch } from "./shopping";
 import { PHOTO_CHECK, findPhoto, photoTally, photoUrlsFromPages } from "./photos";
 import type { HostedHunt } from "../hosted-hunt";
+import { directSellerUrl } from "../seller-candidates";
+import { readStoredShoppingPhoto, storeShoppingThumbnail } from "../shopping-thumbnails";
 import { publicFetch, type Fetcher } from "./tools";
 import { pgArchive, type Archive } from "../archive/archive";
 import { MAX_CLIP_BYTES, TRANSCRIBES_PER_USER_PER_DAY, WISH_KEYWORDS, cleanTranscript, clipProblem, readWav } from "./transcribe";
@@ -35,6 +37,9 @@ export const INTERPRETS_PER_USER_PER_DAY = 60;
 export const RETAKES_PER_USER_PER_DAY = 30;
 /** A retake answers within this, well inside App Runner's 120 s. */
 const RETAKE_MS = 35_000;
+// The search provider may take 90 seconds. Keep a window for image checks before App Runner's 120-second deadline.
+const RETAKE_WITH_SHOPPING_MS = 108_000;
+const RETAKE_SHOPPING_MS = 94_000;
 /** About 15 researched wishes; the per-day run cap usually bites first. */
 export const USER_DAILY_USD = 2;
 const CACHE_MS = 24 * 60 * 60 * 1000;
@@ -225,24 +230,56 @@ export function agentRoutes(deps: AgentDeps) {
       // stupidly picked this photo for 1 of 1000 reasons like not the right watch"): every new photo is held up against
       // the one turned down, and the hunt looks wider.
       const { exclude, page, ...subject } = body.data;
-      // The retake's calls stop with it: once it has answered, or at its 35 s, no call of its starts, even one still
-      // waiting for a slot, and the ones running are cut off.
+      const hosted = deps.hostedHunt;
+      const shopping = subject.kind === "buy" || subject.kind === "own" ? hosted?.shopping : undefined;
+      const timeLimit = shopping ? RETAKE_WITH_SHOPPING_MS : RETAKE_MS;
+      // Stop pending provider work when Retake answers or runs out of time.
       const stop = new AbortController();
-      const timer = setTimeout(() => stop.abort(), RETAKE_MS);
+      const timer = setTimeout(() => stop.abort(), timeLimit);
       try {
         const started = Date.now();
-        const by = started + RETAKE_MS;
+        const by = started + timeLimit;
         const tally = photoTally();
-        const fetcher = deps.webFetch ?? publicFetch;
-        const hosted = deps.hostedHunt;
+        const upstream = deps.webFetch ?? publicFetch;
+        const apiUrl = deps.oauth?.apiUrl;
+        const thumbnailOrigin = apiUrl && URL.canParse(apiUrl) ? new URL(apiUrl).origin : undefined;
+        const fetcher: Fetcher = !shopping || !thumbnailOrigin ? upstream : async (input, init) => {
+          const raw = input instanceof Request ? input.url : String(input);
+          const target = URL.canParse(raw) ? new URL(raw) : undefined;
+          const token = target?.origin === thumbnailOrigin && /^\/santa\/photo\/([A-Za-z0-9_.-]+)$/.exec(target.pathname)?.[1];
+          if (!token) return upstream(input, init);
+          init?.signal?.throwIfAborted();
+          const image = await readStoredShoppingPhoto(token, db, deps.jwtSecret, deps.now());
+          return image ? new Response(new Uint8Array(image.bytes), { headers: { "Content-Type": image.type } })
+            : new Response(null, { status: 404 });
+        };
+        const shoppingPhotos = shopping?.find(subject.title, AbortSignal.any([stop.signal, AbortSignal.timeout(RETAKE_SHOPPING_MS)]),
+          userId, { requireAdmission: !!deps.entitlementsEnabled }).then(async rows => {
+          if (stop.signal.aborted) return [];
+          const images = await Promise.all(rows.slice(0, 4).map(async row => {
+            if (row.image?.startsWith("https://")) return row.image;
+            if (!thumbnailOrigin || !row.image?.startsWith("data:")) return;
+            const path = await storeShoppingThumbnail(row.image, db, deps.jwtSecret, deps.now());
+            if (path) return new URL(path, thumbnailOrigin).href;
+          }));
+          const merchantPages = rows.flatMap(row => directSellerUrl(row.url) ?? []);
+          return [...new Set([...images.flatMap(image => image ? [image] : []),
+            ...await photoUrlsFromPages(merchantPages, subject, fetcher, by - 5_000)])];
+        }).catch(() => []);
         const found = await findPhoto(metaFor(userId, "photo", undefined, stop.signal), subject, {
-          fetcher, exclude, deep: true, pages: page ? [page] : [], by, trace: tally.trace,
+          fetcher, exclude, deep: true, pages: page ? [page] : [], by, trace: tally.trace, shoppingPhotos,
           webPhotos: hosted && (async (query) => {
-            const remaining = Math.min(16_000, by - Date.now() - 6_000);
+            const remaining = Math.min(22_000, by - Date.now() - 6_000);
             if (remaining <= 0) return [];
             const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(remaining)]);
-            const candidates = await hosted.find(query, "photo", signal, userId, deps.entitlementsEnabled);
-            return photoUrlsFromPages(candidates.map(row => row.url), subject, fetcher, by - 3_000);
+            const product = subject.kind === "buy" || subject.kind === "own";
+            const exactQuery = product ? subject.title : query;
+            const candidates = await hosted.find(exactQuery, "photo", signal, userId, deps.entitlementsEnabled);
+            const files = candidates.flatMap(row => {
+              const image = row.searchProduct?.image ?? (/\.(?:avif|jpe?g|png|webp)(?:[?#]|$)/i.test(row.url) ? row.url : undefined);
+              return image?.startsWith("https://") ? [image] : [];
+            });
+            return [...new Set([...files, ...await photoUrlsFromPages(candidates.map(row => row.url), subject, fetcher, by - 3_000)])];
           }),
         });
         // As a hunt's: counts and hosts only.

@@ -7,6 +7,7 @@ import { migrate, openDb } from "./db";
 import { purgeExpiredModelHistory } from "./model-adapter";
 import { readEnv } from "./env";
 import { createHostedHunt } from "./hosted-hunt";
+import { santaCatalogPhoto } from "./structured-shopping";
 import { consoleMailer, resendMailer } from "./mailer";
 import { s3MediaStore } from "./media-store";
 import { EntitlementService } from "./entitlements";
@@ -68,6 +69,7 @@ const deps: Parameters<typeof createApp>[0] = {
   },
   hostedHunt,
   shopping: hostedHunt?.shopping,
+  shoppingPhoto: hostedHunt?.shopping ? santaCatalogPhoto : undefined,
   spendCaps: { dailyUsd: env.SPEND_DAILY_USD, totalUsd: env.SPEND_TOTAL_USD },
   // This cutover admits only the verified direct-Claude funding route; no unverified paid scraper route.
   apify: undefined,
@@ -121,6 +123,8 @@ const sweep = () => {
   void sweepHelp(deps).catch((e) => console.warn("help sweep failed", e instanceof Error ? e.message : e));
   // Turning generation off must not strand copies from an earlier enabled period.
   void purgeExpiredModelHistory(db).catch(()=>console.warn("model history cleanup failed"));
+  void db.query("delete from shopping_thumbnails where expires_at <= $1", [now().toISOString()])
+    .catch(() => console.warn("shopping thumbnail cleanup failed"));
   if (reviewDb) void purgeExpiredModelHistory(reviewDb).catch(() => console.warn("review model history cleanup failed"));
 };
 sweep();

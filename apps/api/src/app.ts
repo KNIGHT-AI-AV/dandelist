@@ -41,6 +41,7 @@ export const TOO_BIG = "That's too much to send at once.";
 export interface AppDeps extends AgentDeps {
   santaDiscovery?: SantaDiscovery;
   shopping?: StructuredShopping;
+  shoppingPhoto?: (productName: string, signal: AbortSignal, sellerUrl?: string) => Promise<string | undefined>;
   webOrigins: string[];
   nativeOnlyBilling?: boolean;
   /** The digest of each address that may read /admin (admin.ts adminDigest); its ADMIN_DIGESTS when missing. */
