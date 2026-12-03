@@ -30,6 +30,9 @@ export function notificationRoutes(options: BillingRoutesOptions, applePath = "/
     try {
       const event = JSON.parse(Buffer.from(envelope.data.message.data, "base64").toString("utf8"));
       await options.service.processGoogleRTDN(authorization, event);
+      const playType = event.subscriptionNotification?.notificationType;
+      const subscriptionType = Number.isSafeInteger(playType) && playType > 0 && playType < 100 ? playType : "subscription";
+      console.info("google_rtdn_accepted", JSON.stringify({ notificationType: "testNotification" in event ? "test" : subscriptionType }));
       return c.json({ received: true });
     } catch { return c.json({ code: "google_event_rejected" }, 401); }
   });

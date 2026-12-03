@@ -81,6 +81,22 @@ it("acknowledges the authorized Google Play test push without a Play API call or
   expect(getSubscription).not.toHaveBeenCalled();
   await expectNoEntitlementEvent();
 });
+it("logs only the notification type after Google accepts a push", async () => {
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    const auth = "Bearer " + await makeToken();
+    expect((await post("/billing/google/rtdn", googleTest(), "Bearer rejected")).status).toBe(401);
+    expect((await post("/billing/google/rtdn", googleTest(), auth)).status).toBe(200);
+    await service.linkGooglePurchase(user, "fixture_purchase");
+    expect((await post("/billing/google/rtdn", envelope(), auth)).status).toBe(200);
+    expect(log.mock.calls.filter(([label]) => label === "google_rtdn_accepted")).toEqual([
+      ["google_rtdn_accepted", '{"notificationType":"test"}'],
+      ["google_rtdn_accepted", '{"notificationType":2}'],
+    ]);
+  } finally {
+    log.mockRestore();
+  }
+});
 it("rejects Google test pushes with a different package, bad test data, or mixed notification types", async () => {
   const authorization = "Bearer " + await makeToken();
   for (const patch of [
