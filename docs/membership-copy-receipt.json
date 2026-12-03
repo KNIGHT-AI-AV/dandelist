@@ -928,530 +928,516 @@
     {
       "id": "DL0133",
       "source": "apps/api/src/billing/email-copy.ts",
-      "key": "MEMBERSHIP_EMAIL_COPY.yearly_renewal.subject",
-      "inputSha256": "50b52de555e2f71b391d94e77aa340a7b2442b2353e3f87b79146553cf7c3a91",
-      "cleanedSha256": "50b52de555e2f71b391d94e77aa340a7b2442b2353e3f87b79146553cf7c3a91"
-    },
-    {
-      "id": "DL0134",
-      "source": "apps/api/src/billing/email-copy.ts",
-      "key": "MEMBERSHIP_EMAIL_COPY.yearly_renewal.body",
-      "inputSha256": "d2026feb39f029aa4b76be56c8ef71334e0a9a28189b25abe76cf5f0a4b1d6f3",
-      "cleanedSha256": "d2026feb39f029aa4b76be56c8ef71334e0a9a28189b25abe76cf5f0a4b1d6f3"
-    },
-    {
-      "id": "DL0135",
-      "source": "apps/api/src/billing/email-copy.ts",
       "key": "MEMBERSHIP_EMAIL_COPY.price_change.subject",
       "inputSha256": "016be9d6849f25e6794a3e5ff8f5a533fc8376881be9441c83690f02661de04d",
       "cleanedSha256": "016be9d6849f25e6794a3e5ff8f5a533fc8376881be9441c83690f02661de04d"
     },
     {
-      "id": "DL0136",
+      "id": "DL0134",
       "source": "apps/api/src/billing/email-copy.ts",
       "key": "MEMBERSHIP_EMAIL_COPY.price_change.body",
       "inputSha256": "c5fa032290f6ab6d9d3d5c39e8255f679ae77692a31b905aaedfa64945ecebb7",
       "cleanedSha256": "c5fa032290f6ab6d9d3d5c39e8255f679ae77692a31b905aaedfa64945ecebb7"
     },
     {
-      "id": "DL0137",
+      "id": "DL0135",
       "source": "apps/api/src/billing/email-copy.ts",
       "key": "MEMBERSHIP_PRICE_COPY.monthly",
       "inputSha256": "6248bd59bf6a8299c9e65d89424bd26dc67e3abdb8da1110f8890c33beea6211",
       "cleanedSha256": "6248bd59bf6a8299c9e65d89424bd26dc67e3abdb8da1110f8890c33beea6211"
     },
     {
-      "id": "DL0138",
+      "id": "DL0136",
       "source": "apps/api/src/billing/email-copy.ts",
       "key": "MEMBERSHIP_PRICE_COPY.yearly",
       "inputSha256": "8642c9e006dae9ad3bc9f9bd4185fca4dc5c28abcdec565ac2602b8002def9a6",
       "cleanedSha256": "8642c9e006dae9ad3bc9f9bd4185fca4dc5c28abcdec565ac2602b8002def9a6"
     },
     {
-      "id": "DL0139",
+      "id": "DL0137",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY_UPDATED",
       "inputSha256": "be8aa4d814e1ec9c270acca807a8db95335775a768882577160ef128ad31028f",
       "cleanedSha256": "be8aa4d814e1ec9c270acca807a8db95335775a768882577160ef128ad31028f"
     },
     {
-      "id": "DL0140",
+      "id": "DL0138",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.0.heading",
       "inputSha256": "0e43a7092014885c9f56fa24832a7136f00dd385478e48304e6dbe4b84885b75",
       "cleanedSha256": "0e43a7092014885c9f56fa24832a7136f00dd385478e48304e6dbe4b84885b75"
     },
     {
-      "id": "DL0141",
+      "id": "DL0139",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.0.body.0",
       "inputSha256": "bff3d89a25388f6eceac95221d613621618ad9b601e4c8c09366d02ee3ba78fb",
       "cleanedSha256": "bff3d89a25388f6eceac95221d613621618ad9b601e4c8c09366d02ee3ba78fb"
     },
     {
-      "id": "DL0142",
+      "id": "DL0140",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.1.heading",
       "inputSha256": "bef04e58c3f6e2505a8e57cac0bca3c7c700952a2a4032a879bafcd2e99c9bb6",
       "cleanedSha256": "bef04e58c3f6e2505a8e57cac0bca3c7c700952a2a4032a879bafcd2e99c9bb6"
     },
     {
-      "id": "DL0143",
+      "id": "DL0141",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.1.body.0",
       "inputSha256": "ec70f98e730cd6161dd6dddd06cc387ee12fd3b165061baf3b9f8302316b39a4",
       "cleanedSha256": "ec70f98e730cd6161dd6dddd06cc387ee12fd3b165061baf3b9f8302316b39a4"
     },
     {
-      "id": "DL0144",
+      "id": "DL0142",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.1.body.1",
       "inputSha256": "f2af78f63ed3c001d80f54790d51d34717dd26caab1018b34127f18dfd050ef9",
       "cleanedSha256": "f2af78f63ed3c001d80f54790d51d34717dd26caab1018b34127f18dfd050ef9"
     },
     {
-      "id": "DL0145",
+      "id": "DL0143",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.1.body.2",
       "inputSha256": "5f2449019256c9d203b3ff26d4d5fc6f56a23a906efa75b1103b4b673b8a8dd1",
       "cleanedSha256": "5f2449019256c9d203b3ff26d4d5fc6f56a23a906efa75b1103b4b673b8a8dd1"
     },
     {
-      "id": "DL0146",
+      "id": "DL0144",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.1.body.3",
       "inputSha256": "8a2f25c666a80cac5a82b47824ecc60abc19b930dd6a7fad5f42f9695dc5f4d5",
       "cleanedSha256": "8a2f25c666a80cac5a82b47824ecc60abc19b930dd6a7fad5f42f9695dc5f4d5"
     },
     {
-      "id": "DL0147",
+      "id": "DL0145",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.1.body.4",
       "inputSha256": "19a8b3962ab2e880d0bf35cc8cd2405a714824a21f1604161ea79bfadcbe2fa6",
       "cleanedSha256": "19a8b3962ab2e880d0bf35cc8cd2405a714824a21f1604161ea79bfadcbe2fa6"
     },
     {
-      "id": "DL0148",
+      "id": "DL0146",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.1.body.5",
       "inputSha256": "32f05dd481cccb9f9424b91e0e2418a099880901decaebd9b6f0c07cf8264390",
       "cleanedSha256": "32f05dd481cccb9f9424b91e0e2418a099880901decaebd9b6f0c07cf8264390"
     },
     {
-      "id": "DL0149",
+      "id": "DL0147",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.2.heading",
       "inputSha256": "45b29cf84a1a21d8c63a3d4199bd68008616bce85a52e0f87db4f53072140bcb",
       "cleanedSha256": "45b29cf84a1a21d8c63a3d4199bd68008616bce85a52e0f87db4f53072140bcb"
     },
     {
-      "id": "DL0150",
+      "id": "DL0148",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.2.body.0",
       "inputSha256": "9bacdf8e12a5a38ec9f3295f24dd1c9b2a255293bb74c7c60a8bafaadb6d6959",
       "cleanedSha256": "9bacdf8e12a5a38ec9f3295f24dd1c9b2a255293bb74c7c60a8bafaadb6d6959"
     },
     {
-      "id": "DL0151",
+      "id": "DL0149",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.2.body.1",
       "inputSha256": "68f4f84f425892351dd8c021b8b9b5ce148dbaa7d16a2f92513eb997f9632850",
       "cleanedSha256": "68f4f84f425892351dd8c021b8b9b5ce148dbaa7d16a2f92513eb997f9632850"
     },
     {
-      "id": "DL0152",
+      "id": "DL0150",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.2.body.2",
       "inputSha256": "5bb5c2c0dfc709e410b8797bf61eebbe12d4abacf959bb9edcf912adae2058da",
       "cleanedSha256": "5bb5c2c0dfc709e410b8797bf61eebbe12d4abacf959bb9edcf912adae2058da"
     },
     {
-      "id": "DL0153",
+      "id": "DL0151",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.2.body.3",
       "inputSha256": "d1820a7e8960de0f8f34f297425d36a04fd7f77248d2ce65b4f0e3dd04211866",
       "cleanedSha256": "d1820a7e8960de0f8f34f297425d36a04fd7f77248d2ce65b4f0e3dd04211866"
     },
     {
-      "id": "DL0154",
+      "id": "DL0152",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.2.body.4",
       "inputSha256": "ae856d5ee9e547baaa0819cbd15bff2e5d14288a8357baef3ed621c08f74eb3d",
       "cleanedSha256": "ae856d5ee9e547baaa0819cbd15bff2e5d14288a8357baef3ed621c08f74eb3d"
     },
     {
-      "id": "DL0155",
+      "id": "DL0153",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.2.body.5",
       "inputSha256": "8762334d245f3ff2e463c63bd234ba24f3900bc773cfeb87a3240491e0876188",
       "cleanedSha256": "8762334d245f3ff2e463c63bd234ba24f3900bc773cfeb87a3240491e0876188"
     },
     {
-      "id": "DL0156",
+      "id": "DL0154",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.3.heading",
       "inputSha256": "0a6f586dd9c9e0554091bde8f04e8062e18f1a4ee61a1b7a6d76afb9a1c8e617",
       "cleanedSha256": "0a6f586dd9c9e0554091bde8f04e8062e18f1a4ee61a1b7a6d76afb9a1c8e617"
     },
     {
-      "id": "DL0157",
+      "id": "DL0155",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.3.body.0",
       "inputSha256": "fa051668f78581f9357146b791e88d7a62cd4dfd2448bc860d1d6048b4737cc4",
       "cleanedSha256": "fa051668f78581f9357146b791e88d7a62cd4dfd2448bc860d1d6048b4737cc4"
     },
     {
-      "id": "DL0158",
+      "id": "DL0156",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.4.heading",
       "inputSha256": "beea7a981dfbd489745d79e134e678791196fa7413e11d84616e74be63a6508a",
       "cleanedSha256": "beea7a981dfbd489745d79e134e678791196fa7413e11d84616e74be63a6508a"
     },
     {
-      "id": "DL0159",
+      "id": "DL0157",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.4.body.0",
       "inputSha256": "d2f0f7c3053cf085dd1b346e0147b2def20e412bf161284db32ac283fb5f1f95",
       "cleanedSha256": "d2f0f7c3053cf085dd1b346e0147b2def20e412bf161284db32ac283fb5f1f95"
     },
     {
-      "id": "DL0160",
+      "id": "DL0158",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.4.body.1",
       "inputSha256": "90011b3b3d1d7c1944f5bff9af5781ff03fab37ac647a7a23987a574167309ad",
       "cleanedSha256": "90011b3b3d1d7c1944f5bff9af5781ff03fab37ac647a7a23987a574167309ad"
     },
     {
-      "id": "DL0161",
+      "id": "DL0159",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.5.heading",
       "inputSha256": "594b837d22a2bd049b33fc904c8a216f63bc21518802a359d7228b8b3354122b",
       "cleanedSha256": "594b837d22a2bd049b33fc904c8a216f63bc21518802a359d7228b8b3354122b"
     },
     {
-      "id": "DL0162",
+      "id": "DL0160",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.5.body.0",
       "inputSha256": "e6189282c88e67bd51f5444f75cbfb3a585cd81d9abbfe7d875337f6b6d24410",
       "cleanedSha256": "e6189282c88e67bd51f5444f75cbfb3a585cd81d9abbfe7d875337f6b6d24410"
     },
     {
-      "id": "DL0163",
+      "id": "DL0161",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.6.heading",
       "inputSha256": "9cdc80fe1a95226b30e7629f70fbc5e1f87971c47c3ad33b1ea2379910e2314b",
       "cleanedSha256": "9cdc80fe1a95226b30e7629f70fbc5e1f87971c47c3ad33b1ea2379910e2314b"
     },
     {
-      "id": "DL0164",
+      "id": "DL0162",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.6.body.0",
       "inputSha256": "5fc64eec3670205e66a0ebe549267a46286ffa5608928e418ac0f4f549946722",
       "cleanedSha256": "5fc64eec3670205e66a0ebe549267a46286ffa5608928e418ac0f4f549946722"
     },
     {
-      "id": "DL0165",
+      "id": "DL0163",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.6.body.1",
       "inputSha256": "c548dcfd159d0af8d91ae961e0a7dd5efaec9d089e4a10ebeadac9a40dd00833",
       "cleanedSha256": "c548dcfd159d0af8d91ae961e0a7dd5efaec9d089e4a10ebeadac9a40dd00833"
     },
     {
-      "id": "DL0166",
+      "id": "DL0164",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.6.body.2",
       "inputSha256": "9e8e7364cf01b1e8d4a333c9ee0c97c89894f081aa6ca3d43db207e544d48149",
       "cleanedSha256": "9e8e7364cf01b1e8d4a333c9ee0c97c89894f081aa6ca3d43db207e544d48149"
     },
     {
-      "id": "DL0167",
+      "id": "DL0165",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.6.body.3",
       "inputSha256": "12aa8e85d87b400ba35a50255d3c2a50161d734fb25c1274be7aafe7c535046e",
       "cleanedSha256": "12aa8e85d87b400ba35a50255d3c2a50161d734fb25c1274be7aafe7c535046e"
     },
     {
-      "id": "DL0168",
+      "id": "DL0166",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.6.body.4",
       "inputSha256": "3dc4a2af31ce7d6fdf3c034a17af871d90127431af670a6258b005334e3c3560",
       "cleanedSha256": "3dc4a2af31ce7d6fdf3c034a17af871d90127431af670a6258b005334e3c3560"
     },
     {
-      "id": "DL0169",
+      "id": "DL0167",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.7.heading",
       "inputSha256": "173da0b24ea04e8f749532bcda91e56a165d24d4d5da565397698d9270308fda",
       "cleanedSha256": "173da0b24ea04e8f749532bcda91e56a165d24d4d5da565397698d9270308fda"
     },
     {
-      "id": "DL0170",
+      "id": "DL0168",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.7.body.0",
       "inputSha256": "b75341df964205bd1f8f1e68f3953c80d478c156c528636c9f81e30665d78c22",
       "cleanedSha256": "b75341df964205bd1f8f1e68f3953c80d478c156c528636c9f81e30665d78c22"
     },
     {
-      "id": "DL0171",
+      "id": "DL0169",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.7.body.1",
       "inputSha256": "f9ddf562c9d71cb69763db2deb8241d005d32312bb977499d678f946b54a0074",
       "cleanedSha256": "f9ddf562c9d71cb69763db2deb8241d005d32312bb977499d678f946b54a0074"
     },
     {
-      "id": "DL0172",
+      "id": "DL0170",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.7.body.2",
       "inputSha256": "5f84a3a97db540a54199290ddf96e03e5bfde96734b5c8b73132f6a73c9c3a32",
       "cleanedSha256": "5f84a3a97db540a54199290ddf96e03e5bfde96734b5c8b73132f6a73c9c3a32"
     },
     {
-      "id": "DL0173",
+      "id": "DL0171",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.7.body.3",
       "inputSha256": "78cf7ba6230c206eccf0092454db8bf3aa82ff221b382fa891a7eb99ea1892da",
       "cleanedSha256": "78cf7ba6230c206eccf0092454db8bf3aa82ff221b382fa891a7eb99ea1892da"
     },
     {
-      "id": "DL0174",
+      "id": "DL0172",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.7.body.4",
       "inputSha256": "6d918db349ca792cf5354556320d3988a85f31da7f9ed40863831249c72a90c4",
       "cleanedSha256": "6d918db349ca792cf5354556320d3988a85f31da7f9ed40863831249c72a90c4"
     },
     {
-      "id": "DL0175",
+      "id": "DL0173",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.8.heading",
       "inputSha256": "2b5c3d26721ae9c350cf3009318b626f0fc8a90b4a2ac0ca8099c05aa849282e",
       "cleanedSha256": "2b5c3d26721ae9c350cf3009318b626f0fc8a90b4a2ac0ca8099c05aa849282e"
     },
     {
-      "id": "DL0176",
+      "id": "DL0174",
       "source": "apps/mobile/lib/legal.ts",
       "key": "PRIVACY.8.body.0",
       "inputSha256": "9a6438687f44eeb9cd2619874a36d2c551392d19c51069f20cc0125a671bf7cc",
       "cleanedSha256": "9a6438687f44eeb9cd2619874a36d2c551392d19c51069f20cc0125a671bf7cc"
     },
     {
-      "id": "DL0177",
+      "id": "DL0175",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS_UPDATED",
       "inputSha256": "be8aa4d814e1ec9c270acca807a8db95335775a768882577160ef128ad31028f",
       "cleanedSha256": "be8aa4d814e1ec9c270acca807a8db95335775a768882577160ef128ad31028f"
     },
     {
-      "id": "DL0178",
+      "id": "DL0176",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.0.heading",
       "inputSha256": "4eba27d37594d376bdc0b63fa5039d074df2200972888217ec8a8f0b32afa829",
       "cleanedSha256": "4eba27d37594d376bdc0b63fa5039d074df2200972888217ec8a8f0b32afa829"
     },
     {
-      "id": "DL0179",
+      "id": "DL0177",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.0.body.0",
       "inputSha256": "e7cd200fd1ea577e82e3ee81f7883a985c20e31c4c0f84de0c7871d56056092b",
       "cleanedSha256": "e7cd200fd1ea577e82e3ee81f7883a985c20e31c4c0f84de0c7871d56056092b"
     },
     {
-      "id": "DL0180",
+      "id": "DL0178",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.1.heading",
       "inputSha256": "6c85f3f5d1b852394eafc40c03f878388e3a7082605ea15a188f9ea68694f205",
       "cleanedSha256": "6c85f3f5d1b852394eafc40c03f878388e3a7082605ea15a188f9ea68694f205"
     },
     {
-      "id": "DL0181",
+      "id": "DL0179",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.1.body.0",
       "inputSha256": "c8b2d39d06d0234a5937f042b33cc93ac906a99c5c65f2ae0bb58cb73370b7ba",
       "cleanedSha256": "c8b2d39d06d0234a5937f042b33cc93ac906a99c5c65f2ae0bb58cb73370b7ba"
     },
     {
-      "id": "DL0182",
+      "id": "DL0180",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.1.body.1",
       "inputSha256": "d6defa6a127bcb8c3c6df9978160073e527f940f936b1363f2822a3c6d18ecaa",
       "cleanedSha256": "d6defa6a127bcb8c3c6df9978160073e527f940f936b1363f2822a3c6d18ecaa"
     },
     {
-      "id": "DL0183",
+      "id": "DL0181",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.2.heading",
       "inputSha256": "dbb5f6371b6a2a677f09c24d17fdc581132a41881a818469a92b58588e8764bc",
       "cleanedSha256": "dbb5f6371b6a2a677f09c24d17fdc581132a41881a818469a92b58588e8764bc"
     },
     {
-      "id": "DL0184",
+      "id": "DL0182",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.2.body.0",
       "inputSha256": "35b7e169ca92a26f271f2473d60a515714330d92bb5fb428b3b238d1df354ca5",
       "cleanedSha256": "35b7e169ca92a26f271f2473d60a515714330d92bb5fb428b3b238d1df354ca5"
     },
     {
-      "id": "DL0185",
+      "id": "DL0183",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.3.heading",
       "inputSha256": "9feceb9333b5ff626aabf80e4c544e2b7efca00f0f8438d895d87921e87d9b81",
       "cleanedSha256": "9feceb9333b5ff626aabf80e4c544e2b7efca00f0f8438d895d87921e87d9b81"
     },
     {
-      "id": "DL0186",
+      "id": "DL0184",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.3.body.0",
       "inputSha256": "ce369fd65679389b7b273059478a45e14f85f328ac37e2153224b087db8b756a",
       "cleanedSha256": "ce369fd65679389b7b273059478a45e14f85f328ac37e2153224b087db8b756a"
     },
     {
-      "id": "DL0187",
+      "id": "DL0185",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.3.body.1",
       "inputSha256": "a023b692a6ac807974dc486eb6c846ff9e9df5e1b3be572786e3b9228c27cea6",
       "cleanedSha256": "a023b692a6ac807974dc486eb6c846ff9e9df5e1b3be572786e3b9228c27cea6"
     },
     {
-      "id": "DL0188",
+      "id": "DL0186",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.3.body.2",
       "inputSha256": "21bfe0915f7be45d73c8e958f7ed59f43fa797b5154fb43cb82f1b5f094cebf3",
       "cleanedSha256": "21bfe0915f7be45d73c8e958f7ed59f43fa797b5154fb43cb82f1b5f094cebf3"
     },
     {
-      "id": "DL0189",
+      "id": "DL0187",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.3.body.3",
       "inputSha256": "f5f44f2e5f036aa946b6959254bd0b7a8dcc880807f4e3c075aaceca25123151",
       "cleanedSha256": "f5f44f2e5f036aa946b6959254bd0b7a8dcc880807f4e3c075aaceca25123151"
     },
     {
-      "id": "DL0190",
+      "id": "DL0188",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.3.body.4",
       "inputSha256": "a7a5a3211f9e0d68bf20288a5f58869d9c80e8310354d88ad2d198fa2bc4311a",
       "cleanedSha256": "a7a5a3211f9e0d68bf20288a5f58869d9c80e8310354d88ad2d198fa2bc4311a"
     },
     {
-      "id": "DL0191",
+      "id": "DL0189",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.3.body.5",
       "inputSha256": "562819e43f4152dd86a93daa6139b48c670252d80ab62e7ee7aaa71b0c074f68",
       "cleanedSha256": "562819e43f4152dd86a93daa6139b48c670252d80ab62e7ee7aaa71b0c074f68"
     },
     {
-      "id": "DL0192",
+      "id": "DL0190",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.3.body.6",
       "inputSha256": "5c261406e3fc555b3b2723aaec8c8c69c71ff1d622830bd2f03be813c2b828a0",
       "cleanedSha256": "5c261406e3fc555b3b2723aaec8c8c69c71ff1d622830bd2f03be813c2b828a0"
     },
     {
-      "id": "DL0193",
+      "id": "DL0191",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.3.body.7",
       "inputSha256": "e7302c0c14f97db740f87d12a97a576df78b143d8ad605078fa2419a8414e5aa",
       "cleanedSha256": "e7302c0c14f97db740f87d12a97a576df78b143d8ad605078fa2419a8414e5aa"
     },
     {
-      "id": "DL0194",
+      "id": "DL0192",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.3.body.8",
       "inputSha256": "555078e98483d5af66020a9dc06ceb3ecddf148863388840b9b951a362fceeb0",
       "cleanedSha256": "555078e98483d5af66020a9dc06ceb3ecddf148863388840b9b951a362fceeb0"
     },
     {
-      "id": "DL0195",
+      "id": "DL0193",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.3.body.9",
       "inputSha256": "1965f6896d26dd5d6a53c5fd429ee991f4a4be2cc9c72d4785cbd26ed87342e6",
       "cleanedSha256": "1965f6896d26dd5d6a53c5fd429ee991f4a4be2cc9c72d4785cbd26ed87342e6"
     },
     {
-      "id": "DL0196",
+      "id": "DL0194",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.3.body.10",
       "inputSha256": "22fa36d0f975b01b6ee43ef406fa9ab9dd663eae2d166cd01d0cfadaefca36fa",
       "cleanedSha256": "22fa36d0f975b01b6ee43ef406fa9ab9dd663eae2d166cd01d0cfadaefca36fa"
     },
     {
-      "id": "DL0197",
+      "id": "DL0195",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.4.heading",
       "inputSha256": "f7b404bab6d13f23288bb2bfaff227650c5e87d7a03cc6defee961dfea6e2cfd",
       "cleanedSha256": "f7b404bab6d13f23288bb2bfaff227650c5e87d7a03cc6defee961dfea6e2cfd"
     },
     {
-      "id": "DL0198",
+      "id": "DL0196",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.4.body.0",
       "inputSha256": "da7b578a0d99c09330384cd09f31f962d13efaf670a28109c2218cd2da32f79d",
       "cleanedSha256": "da7b578a0d99c09330384cd09f31f962d13efaf670a28109c2218cd2da32f79d"
     },
     {
-      "id": "DL0199",
+      "id": "DL0197",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.5.heading",
       "inputSha256": "703e5c7ddb7fccd200768d3c315dc6dee72167d36987f1000699b3e2bc43230a",
       "cleanedSha256": "703e5c7ddb7fccd200768d3c315dc6dee72167d36987f1000699b3e2bc43230a"
     },
     {
-      "id": "DL0200",
+      "id": "DL0198",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.5.body.0",
       "inputSha256": "ae5ffffe3fa8e4418519a32af5214eac4f54ae8f8a0643b088fd2e6f020dfc69",
       "cleanedSha256": "ae5ffffe3fa8e4418519a32af5214eac4f54ae8f8a0643b088fd2e6f020dfc69"
     },
     {
-      "id": "DL0201",
+      "id": "DL0199",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.6.heading",
       "inputSha256": "4364c34e3191dd1e73d4cf9b5dde20c46a0a0496a0ee4c8aadb1b62705fbba41",
       "cleanedSha256": "4364c34e3191dd1e73d4cf9b5dde20c46a0a0496a0ee4c8aadb1b62705fbba41"
     },
     {
-      "id": "DL0202",
+      "id": "DL0200",
       "source": "apps/mobile/lib/legal.ts",
       "key": "TERMS.6.body.0",
       "inputSha256": "7513232979ae0374ed3d3a033a945dbd87b9df53501f6db96bdc47dc93afab50",
       "cleanedSha256": "7513232979ae0374ed3d3a033a945dbd87b9df53501f6db96bdc47dc93afab50"
     },
     {
-      "id": "DL0203",
+      "id": "DL0201",
       "source": "apps/mobile/lib/legal.ts",
       "key": "CHAT_CONTINUITY_PRIVACY",
       "inputSha256": "6f900d640e903c6cd0a99ad15e3b6d4ea0839f8f9c3397b5d49151f7d962890e",
       "cleanedSha256": "6f900d640e903c6cd0a99ad15e3b6d4ea0839f8f9c3397b5d49151f7d962890e"
     },
     {
-      "id": "DL0204",
+      "id": "DL0202",
       "source": "docs/membership-store-copy.json",
       "key": "subscriptionGroupName",
       "inputSha256": "055e6d3c7f86251692bab8a1d45b531d1a9e96a42ab03164c571a01756b4c86d",
       "cleanedSha256": "055e6d3c7f86251692bab8a1d45b531d1a9e96a42ab03164c571a01756b4c86d"
     },
     {
-      "id": "DL0205",
+      "id": "DL0203",
       "source": "docs/membership-store-copy.json",
       "key": "monthlyDisplayName",
       "inputSha256": "711d3d85551cc967cf7a9c4e47472a48a82f7e434e2121d5d9739fc6fb60d9be",
       "cleanedSha256": "711d3d85551cc967cf7a9c4e47472a48a82f7e434e2121d5d9739fc6fb60d9be"
     },
     {
-      "id": "DL0206",
+      "id": "DL0204",
       "source": "docs/membership-store-copy.json",
       "key": "yearlyDisplayName",
       "inputSha256": "d1c11aebef9b6a750731be34c9c1d1b2ee6c064301e407a4b7d7e88a42719fad",
       "cleanedSha256": "d1c11aebef9b6a750731be34c9c1d1b2ee6c064301e407a4b7d7e88a42719fad"
     },
     {
-      "id": "DL0207",
+      "id": "DL0205",
       "source": "docs/membership-store-copy.json",
       "key": "monthlyShortDescription",
       "inputSha256": "f6a963d0f936686b8718ea238d5ce4b83ec9171db419c8dfb47ae528c2209c14",
       "cleanedSha256": "f6a963d0f936686b8718ea238d5ce4b83ec9171db419c8dfb47ae528c2209c14"
     },
     {
-      "id": "DL0208",
+      "id": "DL0206",
       "source": "docs/membership-store-copy.json",
       "key": "yearlyShortDescription",
       "inputSha256": "c54aec9b40f77a23ca1de940dc597f2924d9db013b4e5f1e82e814a3c5fecd4f",

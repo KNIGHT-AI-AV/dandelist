@@ -188,12 +188,14 @@ describe("nothing reaches a model before the yes", () => {
     // spends only as its own consented service account (santa.test.ts) and never reads or writes this account.
     const PUBLIC = [/^\/healthz$/, /^\/internal\/hold$/, /^\/media\//, /^\/fx/, /^\/auth\//, /^\/guest\//, /^\/preview$/, /^\/mcp$/, /^\/santa\/price$/];
     const OPEN = new Set(["GET /me", "DELETE /me", "GET /me/consent", "POST /me/consent", "POST /auth/logout", "GET /config/features"]);
+    // A Santa shopping thumbnail, served only for a token our server signed; no account and no model (covered below).
+    const PUBLIC_ROUTES = new Set(["GET /santa/photo/:token"]);
     const routes = [...new Map(app.routes.filter((r) => ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(r.method)).map((r) => [`${r.method} ${r.path}`, r])).values()];
     const fill = (path: string) => path.replace(/:id\b/g, "00000000-0000-4000-8000-000000000000").replace(/:provider\b/g, "github").replace(/:key\b/g, "x");
     let checked = 0;
     for (const r of routes) {
       const path = fill(r.path.replace(/\/+$/, "") || "/");
-      if (PUBLIC.some((p) => p.test(path)) || OPEN.has(`${r.method} ${path}`)) continue;
+      if (PUBLIC.some((p) => p.test(path)) || OPEN.has(`${r.method} ${path}`) || PUBLIC_ROUTES.has(`${r.method} ${r.path}`)) continue;
       // Deleting the account would end the test early; it is open and covered above.
       const res = await call(r.method, path, ada.token, r.method === "GET" || r.method === "DELETE" ? undefined : {});
       // The owner's admin hides itself (a 404) from any account it won't serve, this one included; refused all the same.
@@ -201,6 +203,13 @@ describe("nothing reaches a model before the yes", () => {
       checked++;
     }
     expect(checked).toBeGreaterThan(40);
+    expect(models).toEqual([]);
+    expect(web).toEqual([]);
+  });
+
+  it("answers a Santa photo token it never signed with 404, reading no account and calling no model", async () => {
+    const ada = await signIn("ada@example.com");
+    for (const token of [ada.token, null]) expect((await call("GET", "/santa/photo/not-a-signed-token", token)).status).toBe(404);
     expect(models).toEqual([]);
     expect(web).toEqual([]);
   });

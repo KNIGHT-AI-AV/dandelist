@@ -35,7 +35,8 @@ it("extracts every production JSON key, API sentence, email subject/body/price, 
   const items = manifest(ROOT), mobile = JSON.parse(readFileSync(join(ROOT, SOURCES[0]), "utf8"));
   expect(items.filter((i: any) => i.source === SOURCES[0]).map((i: any) => i.key)).toEqual(Object.keys(mobile).filter(k => k !== "status"));
   expect(items.filter((i: any) => i.source === SOURCES[1])).toHaveLength(11);
-  expect(items.filter((i: any) => i.source === SOURCES[2])).toHaveLength(10);
+  // Eight email units: the yearly-renewal subject and body went with the annual plan (no new annual sales).
+  expect(items.filter((i: any) => i.source === SOURCES[2])).toHaveLength(8);
   expect(items.some((i: any) => i.key === "CHAT_CONTINUITY_PRIVACY")).toBe(true);
   expect(items.filter((i: any) => i.source === SOURCES[4])).toHaveLength(5);
   expect(items.some((i: any) => /preview|STATUS/.test(i.key))).toBe(false);
