@@ -245,7 +245,10 @@ export function homeActor(c: HomeCriteria): Actor<HomeCriteria> | undefined {
   return undefined;
 }
 /** The car portal for the buyer's market: cars.com in the United States, mobile.de elsewhere. */
-export const carActor = (country?: string): Actor<CarCriteria> => (country?.toUpperCase() === "US" ? carsCom : mobileDe);
+// The buyer's market: their home country when they have said it; otherwise their currency, so a USD buyer who hasn't
+// set where they live still gets US listings (production 2026-12-09: no country sent a USD buyer to mobile.de).
+export const carActor = (country?: string, currency?: string): Actor<CarCriteria> =>
+  (country ? country.toUpperCase() === "US" : currency?.toUpperCase() === "USD") ? carsCom : mobileDe;
 
 const dayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 

@@ -48,3 +48,16 @@ describe("car portals by the buyer's market (help report 9014931a)", () => {
     expect(l.facts).toEqual(expect.arrayContaining(["Used", "186,525 mi"]));
   });
 });
+
+describe("car market without a home country", () => {
+  it("searches cars.com for a USD buyer who hasn't said where they live", () => {
+    expect(carActor(undefined, "USD").id).toBe("memo23~cars-scraper");
+    expect(carActor("", "usd").id).toBe("memo23~cars-scraper");
+  });
+  it("keeps mobile.de for other currencies, and a stated country always wins", () => {
+    expect(carActor(undefined, "EUR").id).toBe("blackfalcondata~mobile-de-scraper");
+    expect(carActor(undefined).id).toBe("blackfalcondata~mobile-de-scraper");
+    expect(carActor("DE", "USD").id).toBe("blackfalcondata~mobile-de-scraper");
+    expect(carActor("US", "EUR").id).toBe("memo23~cars-scraper");
+  });
+});
