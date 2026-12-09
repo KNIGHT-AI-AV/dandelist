@@ -68,3 +68,35 @@ it("cancels a caller during slot backoff without another poll or provider call",
   expect(await outcome).toMatchObject({message:"fixture canceled"});await vi.advanceTimersByTimeAsync(SLOT_WAIT_MS);
   expect(attempts).toHaveLength(4);expect(run).not.toHaveBeenCalled();expect(vi.getTimerCount()).toBe(0);
 });
+
+// Production 2026-12-09 (help report 032f4455): a research request's parallel calls each hold their worst case against
+// the request's $0.05 budget, so the second one was refused and the whole research stopped with "reached its current
+// limit", though each call settles far below its hold. A refusal while a sibling still holds is a wait, not a limit.
+const scoped=(results:string[],held:boolean[])=>{
+  const reserves:number[]=[];
+  const query=vi.fn(async(sql:string)=>{
+    if(sql.includes("spend_reserve")){reserves.push(Date.now());return {rows:[{result:results.shift()??"ok"}]};}
+    if(sql.includes("state='held'"))return {rows:[{held:held.shift()??false}]};
+    return {rows:[]};
+  });
+  return {db:{query,exec:async()=>{}} as unknown as Db,reserves};
+};
+const run={pool:"claude" as const,type:"run" as const,since:new Date(0).toISOString(),scope:"run-1",cap:.05,calls:32};
+it("waits for a sibling call of the same request to settle instead of failing the request",async()=>{
+  const {db,reserves}=scoped(["daily","daily","ok"],[true,true]);
+  const result=withHold(db,async()=>{collectPolicy(db,run);},async()=>"done",undefined,.02,undefined,"claude",.02,{scope:"run-1"});
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(await result).toBe("done");expect(reserves).toHaveLength(3);expect(vi.getTimerCount()).toBe(0);
+});
+it("still refuses at once when no sibling holds anything: the request's budget is really spent",async()=>{
+  const {db,reserves}=scoped(["daily"],[false]);
+  await expect(withHold(db,async()=>{collectPolicy(db,run);},async()=>"done",undefined,.02,undefined,"claude",.02,{scope:"run-1"})).rejects.toMatchObject({scope:"daily"});
+  expect(reserves).toHaveLength(1);
+});
+it("refuses at once without a request's own budget, as before: no scope, or a shared feature scope",async()=>{
+  for(const opts of [{},{scope:"guest"}]){
+    const {db,reserves}=scoped(["daily"],[true]);
+    await expect(withHold(db,async()=>{},async()=>"done",undefined,.02,undefined,"claude",.02,opts)).rejects.toMatchObject({scope:"daily"});
+    expect(reserves).toHaveLength(1);
+  }
+});

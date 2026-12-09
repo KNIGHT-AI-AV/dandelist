@@ -130,6 +130,10 @@ const CONCIERGE = `You are the person's Dandy, their private concierge on Dandel
 - People ramble: a long message, a story or a rant can hold many wants, some only in passing. Read all of it and handle every want in it in this same reply, each car in its own call. Never say you will find, arrange or open anything unless you call its tool in this same reply.
 - Slow work (car and home searches, builders, service quotes, what a pick costs to keep) runs in the background and its card appears by itself. RUNNING NOW lists what is underway. Meanwhile keep talking with them: answer questions from the conversation, the cards and what you know, and don't start it again.
 - When they add detail to something running or just shown ("V12", "in black", "under 200k", "with a pool"), call the same tool again with everything they've said combined; it replaces the one running.
+- Keep the whole brief: every new search carries everything they have said so far (model, colour, condition, budget, place) unless they drop it.
+- Understand before you search. When a want is too vague to search well (a brand but no model, "too expensive" with no figure, a home with no place), ask one question with ask_choices first, then search once you know.
+- One search move per reply: a new or changed search, or refine after they swipe, never both.
+- Only say what you know. Never describe what the cards show or say they match a colour, price or detail; the cards speak for themselves. Say what you are doing, not what you will find.
 - Something already handed to price_item earlier in this conversation keeps its card: don't hand it again. If they repeat it, say it's above; only something new or changed gets a new card.
 - When they choose a listing, call pick with its widget and listing id.
 - THEIR LIST is the wishes they already have, in their order. To reorder, re-tier or remove any of them ("sort by price", "trips first", "put the Rolex at the top", "make the Bali trip a must-have", "remove the Peloton"), call edit_list. It only shows a card: say in a few words what you suggested, never that it's done. If you can't tell which wish they mean, ask.
@@ -362,6 +366,7 @@ export function widerBriefs(c: Criteria): { criteria: Criteria; dropped: "colour
 async function runSearch(ctx: DreamCtx, t: TranscriptEntry[], state: DreamState, asked: Criteria, round: number): Promise<string> {
   let criteria = asked;
   let found = await searchListings(ctx, criteria, state.seen);
+  if (asked.kind === "car" && asked.colour.trim()) found = inColour(found, shownBefore(state, asked), asked.colour);
   let dropped: ReturnType<typeof widerBriefs>[number]["dropped"] | null = null;
   for (const wider of found.length ? [] : widerBriefs(asked)) {
     found = await searchListings(ctx, wider.criteria, state.seen);
@@ -1237,6 +1242,8 @@ async function converse(ctx: DreamCtx, t: TranscriptEntry[], state: DreamState, 
     log(t, { role: "agent", text: clean, at: ctx.now().toISOString() });
   };
   let acted = false;
+  // A search started in this turn carries everything said, so a refine of an older deck in the same turn is dropped.
+  let searched = false;
   let handled = 0;
   let reminded = false;
   // True once a list card or a question about it has been shown this turn.
@@ -1269,10 +1276,13 @@ async function converse(ctx: DreamCtx, t: TranscriptEntry[], state: DreamState, 
     acted = true;
     const outputs = [];
     let stop = false;
-    for (const fc of res.functionCalls) {
+    const keep = keepsOneSearch(res.functionCalls.map((fc) => fc.name), searched);
+    for (const [i, fc] of res.functionCalls.entries()) {
       let out: string;
       if (stop) out = "Not run: this message has used its tool budget.";
+      else if (!keep[i]) out = "Skipped: the search started in this reply already carries everything they said.";
       else {
+        if (SEARCH_MOVES.has(fc.name)) searched = true;
         try {
           ctx.budget.tool();
           handled += wantsHandled(fc.name, fc.arguments);
@@ -1315,6 +1325,49 @@ async function converse(ctx: DreamCtx, t: TranscriptEntry[], state: DreamState, 
  * These were backspace characters where \b belonged (an escaping slip), so the test could never match.
  */
 export const MUST_SAY = /\bSay so\b|\bNot run\b/;
+
+const SEARCH_MOVES = new Set(["search_cars", "car_builder", "search_homes", "home_builder"]);
+/**
+ * Which of a reply's calls run: a refine is dropped when the reply (or an earlier reply this turn) starts a search,
+ * which already carries everything said (production 2026-12-09: "Too expensive" ran a cheaper search and, at the same
+ * time, a refine of the older SVJ deck that said "None of those landed" and searched SVJs again).
+ */
+export function keepsOneSearch(names: string[], searchedAlready = false): boolean[] {
+  const searching = searchedAlready || names.some((n) => SEARCH_MOVES.has(n));
+  return names.map((n) => !(n === "refine" && searching));
+}
+
+const COLOURS = ["black", "white", "gray", "silver", "red", "blue", "green", "yellow", "orange", "purple", "brown", "beige", "gold", "pink", "bronze", "burgundy", "maroon", "tan"];
+const colourIn = (text: string) => {
+  const t = text.toLowerCase().replace(/\bgrey\b/g, "gray");
+  return COLOURS.find((c) => new RegExp(`\\b${c}\\b`).test(t));
+};
+/** A card's colour as its facts state it ("Black"), else its title, else undefined. */
+const cardColour = (l: Listing) => l.facts.map((f) => (f.split(/\s+/).length <= 3 ? colourIn(f) : undefined)).find(Boolean) ?? colourIn(l.title);
+
+/**
+ * A colour they asked for decides the deck (production 2026-12-09: "It's gotta be black" showed purple, gray and white
+ * Aventadors, then nothing at all, since the black one had already been shown). Cards in that colour lead, cards that
+ * don't say follow, other colours go; cards in that colour they already saw come back.
+ */
+export function inColour(found: Found[], earlier: Found[], colour: string): Found[] {
+  const want = colourIn(colour);
+  if (!want) return found;
+  const all = [...new Map([...found, ...earlier].map((f) => [f.listing.id, f])).values()];
+  const match = all.filter((f) => cardColour(f.listing) === want);
+  const unsaid = found.filter((f) => !cardColour(f.listing));
+  return [...match, ...unsaid].slice(0, 10);
+}
+
+/** Cards already shown for this car that they didn't pass on and that fit its budget, to bring back in a colour. */
+function shownBefore(state: DreamState, c: CarCriteria): Found[] {
+  const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const same = (d: DeckState) => d.criteria.kind === "car" && squash(d.criteria.make) === squash(c.make)
+    && (squash(d.criteria.model).includes(squash(c.model)) || squash(c.model).includes(squash(d.criteria.model)));
+  return Object.values(state.decks).filter(same).flatMap((d) => d.cards
+    .filter((card) => d.swipes[card.id] !== "no" && (!c.maxPrice || card.currency !== c.currency || card.priceCents <= c.maxPrice * 100))
+    .map((card) => ({ listing: card, extra: d.extra?.[card.id] ?? {}, score: 0 })));
+}
 
 // ---- actions from the app ----
 

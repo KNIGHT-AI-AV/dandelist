@@ -10,6 +10,12 @@ export const HOLD_USD = .1;
 export const CLAUDE_HOLD_USD = .6;
 export const MAX_INFLIGHT_PER_USER = 8;
 export const SLOT_WAIT_MS = 20_000;
+/**
+ * How long a call waits for its own request's other calls to settle (production 2026-12-09: research's parallel calls
+ * each held their worst case against the request's $0.05, so the second was refused and the research stopped, though
+ * each call settles far below its hold).
+ */
+export const SCOPE_WAIT_MS = 120_000;
 export const HOLD_TTL_MS = 10 * 60_000;
 const RENEW_INTERVAL_MS = HOLD_TTL_MS / 3;
 const RENEW_RETRY_MS = 15_000;
@@ -64,19 +70,36 @@ function delay(ms:number,signal?:AbortSignal) {
     const timer=setTimeout(done,ms);signal?.addEventListener("abort",stop,{once:true});if(signal?.aborted)stop();
   });
 }
+async function siblingHeld(db:Db,scope:string):Promise<boolean>{
+  const {rows}=await db.query<{held:boolean}>("select exists(select 1 from spend_reservations where scope=$1 and state='held' and expires_at>clock_timestamp()) as held",[scope]);
+  return rows[0]?.held===true;
+}
 export async function withHold<T>(db:Db,check:()=>Promise<void>,run:()=>Promise<T>,userId?:string,usd=HOLD_USD,signal?:AbortSignal,pool:Pool="meta",mineUsd=usd,opts:{scope?:string;waitMs?:number}={}):Promise<T> {
   signal?.throwIfAborted();
   const policies:BudgetPolicy[]=[];
   await capture.run({db,policies},check);
   const by=Date.now()+(opts.waitMs??SLOT_WAIT_MS);
+  const scopeBy=Date.now()+Math.max(opts.waitMs??0,SCOPE_WAIT_MS);
+  // Only a request's own budget (a "run" policy) waits on its siblings; a shared feature scope such as guests refuses.
+  const ownRun=!!opts.scope&&policies.some(p=>p.type==="run"&&p.scope===opts.scope);
   let reservation:Reservation;
-  let leaseUntil=0,backoff=50,attempt=0;
+  let leaseUntil=0,backoff=50,attempt=0,waitingOnScope=false;
   for(;;){
     signal?.throwIfAborted();
-    if(attempt++>0&&Date.now()>=by)throw new SpendLimitError("user");
+    if(attempt++>0&&!waitingOnScope&&Date.now()>=by)throw new SpendLimitError("user");
     // Query start is a conservative lower bound for the database's lease deadline.
     const started=Date.now();
-    const r=await reserve(db,{usd,mineUsd,userId,pool,scope:opts.scope,policies});
+    let r:Reservation|"slots";
+    try{r=await reserve(db,{usd,mineUsd,userId,pool,scope:opts.scope,policies});}
+    catch(error){
+      // Refused while another call of this same request still holds its worst case: wait for it to settle, which
+      // frees all but what it really cost. With nothing of the request in flight, the request's budget is truly spent.
+      if(!(error instanceof SpendLimitError)||error.scope!=="daily"||!ownRun||Date.now()>=scopeBy||!(await siblingHeld(db,opts.scope!)))throw error;
+      waitingOnScope=true;
+      await delay(Math.min(scopeBy-Date.now(),500),signal);
+      continue;
+    }
+    waitingOnScope=false;
     if(r!=="slots"){reservation=r;leaseUntil=started+HOLD_TTL_MS;break;}
     const left=by-Date.now();if(left<=0)throw new SpendLimitError("user");
     // Database polling sees releases from any instance; no process-local queues or budget state.

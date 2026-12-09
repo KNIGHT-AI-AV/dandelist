@@ -298,13 +298,28 @@ export function looksLikeListing(r: { url: string; title: string }): boolean {
 const SYMBOL: Record<string, string> = { $: "USD", "€": "EUR", "£": "GBP" };
 /** A price written in a search result's title, like "Villa for Sale | $2,123,071" or "EUR 3,720,000". */
 export function priceIn(title: string): { price: number; currency: string } | null {
-  const NUM = String.raw`(\d{1,3}(?:[,.]\d{3})+|\d{4,})`;
+  // "1600,000" is a page's mistyped 1,600,000, never 1,600 (production 2026-12-09).
+  const NUM = String.raw`(\d{1,3}(?:[,.]\d{3})+|\d{4,}(?:,\d{3})*)`;
   const before = new RegExp(String.raw`(?:([$€£])|\b(EUR|USD|GBP|AED|CHF|IDR)\b)\s?${NUM}`).exec(title);
   const after = before ? null : new RegExp(String.raw`${NUM}\s?(€|EUR|USD|GBP)`).exec(title);
+  // "Under $1,600,000" or "from €2.5m" is a search's cap or floor, not what anything costs.
+  const at = before?.index ?? after?.index;
+  if (at !== undefined && CAP_WORD.test(title.slice(0, at))) return null;
   const digits = before?.[3] ?? after?.[1];
   const currency = before ? (before[2] ?? SYMBOL[before[1] ?? ""]) : after ? (SYMBOL[after[2]!] ?? after[2]) : undefined;
   const price = Number((digits ?? "").replace(/[,.]/g, ""));
   return price > 0 && currency ? { price, currency } : null;
+}
+
+const CAP_WORD = /\b(?:under|below|up to|less than|from|starting at|max(?:imum)?|over|above)\s*$/i;
+
+/**
+ * A search results page's title, not one listing's: "... for Sale Under $1600,000 Near Me" became a $1,600 card on
+ * 2026-12-09. A count of homes or cars, "near me", or a price cap marks a page of many.
+ */
+export function resultsPageTitle(title: string): boolean {
+  return /\bnear me\b|\bfor sale (?:under|below|from)\b|\b(?:under|below) [$€£]|^\s*[\d,]+\+? (?:homes|houses|properties|listings|cars|vehicles|results)\b/i.test(title)
+    || /\b(?:homes|houses|properties|cars|vehicles) for sale (?:in|near|under)\b/i.test(title);
 }
 
 /** True when the page names this make and model, however it spaces them: "G 63", "G63", "G-63". */
@@ -452,7 +467,7 @@ export async function searchListings(ctx: DreamCtx, c: Criteria, exclude: string
   };
   /** A listing as the search result showed it, its price from the result's own title; a rental in a home search is dropped. */
   function fromResult(cand: z.infer<typeof candidate>): Found | null {
-        if (!(cand.price > 0) || !shown(cand.url)) return null;
+        if (!(cand.price > 0) || !shown(cand.url) || resultsPageTitle(cand.title)) return null;
         if (c.kind === "home" && rentLike(cand.price, /^[A-Za-z]{3}$/.test(cand.currency) ? cand.currency : c.currency, cand.title)) return null;
         const url = cleanUrl(cand.url);
         return {
