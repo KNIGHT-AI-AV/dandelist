@@ -56,3 +56,36 @@ describe("a search results page is never a listing", () => {
     }
   });
 });
+
+describe("a car's names are each said once", () => {
+  it("takes the trim and the make out of the model", async () => {
+    const { carNames } = await import("../src/dream/agent");
+    expect(carNames("Lamborghini", "Huracán SVJ", "SVJ")).toEqual({ make: "Lamborghini", model: "Huracán", trim: "SVJ" });
+    expect(carNames("Lamborghini", "Lamborghini Aventador", "SVJ")).toEqual({ make: "Lamborghini", model: "Aventador", trim: "SVJ" });
+    expect(carNames("Porsche", "911", "GT3 RS")).toEqual({ make: "Porsche", model: "911", trim: "GT3 RS" });
+    expect(carNames("Ferrari", "SF90", "SF90")).toEqual({ make: "Ferrari", model: "SF90", trim: "SF90" });
+  });
+});
+
+describe("accents never hide a car", () => {
+  it("matches Huracán to a page that says Huracan, and asks cars.com for huracan", async () => {
+    const { namesCar } = await import("../src/dream/hunt");
+    const { carActor } = await import("../src/dream/apify");
+    expect(namesCar("2021 Lamborghini Huracan EVO RWD", "Lamborghini", "Huracán")).toBe(true);
+    expect(namesCar("2021 Lamborghini Huracán EVO", "Lamborghini", "Huracan")).toBe(true);
+    const input = carActor("US").input({ kind: "car", make: "Lamborghini", model: "Huracán", trim: "", colour: "", condition: "any", maxPrice: null, currency: "USD", notes: "" }) as { make: string; model: string };
+    expect(input).toMatchObject({ make: "lamborghini", model: "huracan" });
+    expect((carActor("US").input({ kind: "car", make: "Citroën", model: "C5", trim: "", colour: "", condition: "any", maxPrice: null, currency: "USD", notes: "" }) as { make: string }).make).toBe("citroen");
+  });
+});
+
+describe("a trim they asked for", () => {
+  it("keeps only cards that name it, and says so when none do", async () => {
+    const { namesTrim } = await import("../src/dream/hunt");
+    expect(namesTrim("2019 Lamborghini Aventador SVJ Roadster", "SVJ")).toBe(true);
+    expect(namesTrim("2015 Lamborghini Aventador LP700-4", "SVJ")).toBe(false);
+    expect(namesTrim("2023 Porsche 911 GT3 RS", "GT3 RS")).toBe(true);
+    expect(namesTrim("2023 Porsche 911 GT3", "GT3 RS")).toBe(false);
+    expect(namesTrim("Anything at all", "S")).toBe(true);
+  });
+});

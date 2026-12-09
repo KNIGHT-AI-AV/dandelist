@@ -281,7 +281,15 @@ function fromPage(c: Criteria, page: ListingPage, cand: z.infer<typeof candidate
   };
 }
 
-const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** Letters without their accents: most pages write "Huracán" as "Huracan" (production 2026-12-09 found no Huracáns). */
+export const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "");
+const squash = (s: string) => plain(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** True when a listing's title names the trim asked for ("SVJ", "GT3 RS"); a one-letter trim is too loose to check. */
+export function namesTrim(title: string, trim: string): boolean {
+  const want = squash(trim);
+  return want.length < 2 || squash(title).includes(want);
+}
 
 /** A search result that is probably one listing rather than a results page: an id in its path, or a price in its title. */
 export function looksLikeListing(r: { url: string; title: string }): boolean {
@@ -329,9 +337,9 @@ export function namesCar(text: string, make: string, model: string): boolean {
   if (brand && !t.includes(brand)) return false;
   const m = model.toLowerCase().startsWith(make.toLowerCase()) ? model.slice(make.length).trim() : model;
   // Every token in order as whole words, so "G 63" matches "G63" and "G-63" but never "GLC 63" or "AMG 63".
-  const tokens = m.toLowerCase().split(/[\s-]+/).map((w) => w.replace(/[^a-z0-9]/g, "")).filter(Boolean);
+  const tokens = plain(m).toLowerCase().split(/[\s-]+/).map((w) => w.replace(/[^a-z0-9]/g, "")).filter(Boolean);
   if (!tokens.length) return true;
-  return new RegExp(`(^|[^a-z0-9])${tokens.join("[\\s-]*")}($|[^a-z0-9])`).test(text.toLowerCase());
+  return new RegExp(`(^|[^a-z0-9])${tokens.join("[\\s-]*")}($|[^a-z0-9])`).test(plain(text).toLowerCase());
 }
 
 type CacheRow = { listings: unknown; created_at: string | Date };

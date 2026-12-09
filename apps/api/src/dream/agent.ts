@@ -7,7 +7,7 @@ import { arrange, GROUPS, SORTS, type Arrangeable, type Group, type Sort } from 
 import { fxRate } from "../agent/tools";
 import { applyCarValues, buildReady, buildTotal, carBuildCriteria, carBuilder, carWidget, commonsPhoto, homeBuilder } from "./builders";
 import { TurnLimitError, count, json, strictObject, type DreamCtx } from "./context";
-import { describe, searchListings, type Found } from "./hunt";
+import { describe, namesTrim, searchListings, type Found } from "./hunt";
 import { buildExtras, buildWishName, listingWishName } from "./names";
 import { listingPhoto, photoAddress } from "./pages";
 import { NBSP, carKeep, compact, convert, homeKeep, isTropical, money, serviceLines, type Fx, type Rate, type RateUnit, type ServiceComponent } from "./keep";
@@ -76,8 +76,8 @@ export const CONCIERGE_TOOLS = [
   fn("car_builder", "Open the car builder for a new car to configure (trim, colour, interior, options), priced from the maker.", { make: str, model: str, notes: { type: "string", description: "Colour, trim or options they mentioned." } }),
   fn("search_cars", "Search real car listings, new or used.", {
     make: str,
-    model: str,
-    trim: str,
+    model: { type: "string", description: "The model alone, the one that trim belongs to (an SVJ is an Aventador, an STO is a Huracán, a GT3 RS is a 911)." },
+    trim: { type: "string", description: "The trim or edition alone, empty if none. Never repeat it in model." },
     colour: str,
     condition: { type: "string", enum: ["new", "used", "any"] },
     max_price: { type: "number", description: "Budget they stated, 0 if none." },
@@ -368,6 +368,16 @@ async function runSearch(ctx: DreamCtx, t: TranscriptEntry[], state: DreamState,
   let found = await searchListings(ctx, criteria, state.seen);
   if (asked.kind === "car" && asked.colour.trim()) found = inColour(found, shownBefore(state, asked), asked.colour);
   let dropped: ReturnType<typeof widerBriefs>[number]["dropped"] | null = null;
+  // A trim they asked for: only cards that name it. When none do, the deck says it shows the model without it
+  // (production 2026-12-09: "Aventador SVJ" showed ten LP700-4s as if they were SVJs).
+  if (asked.kind === "car" && asked.trim.trim() && found.length) {
+    const named = found.filter((f) => namesTrim(f.listing.title, asked.trim));
+    if (named.length) found = named;
+    else {
+      criteria = { ...asked, trim: "" };
+      dropped = "trim";
+    }
+  }
   for (const wider of found.length ? [] : widerBriefs(asked)) {
     found = await searchListings(ctx, wider.criteria, state.seen);
     if (found.length) {
@@ -919,12 +929,11 @@ async function runTool(ctx: DreamCtx, t: TranscriptEntry[], state: DreamState, n
       return `Opened the car builder ${built.widget.id} for the ${make} ${model} with ${built.widget.steps.length} steps.`;
     }
     case "search_cars": {
-      const make = asStr(args.make, 40);
-      const model = asStr(args.model, 60);
+      const { make, model, trim } = carNames(asStr(args.make, 40), asStr(args.model, 60), asStr(args.trim, 60));
       if (!make && !model) return "Need a make or model.";
       const cur = asStr(args.currency).toUpperCase();
       const cond = ["new", "used", "any"].includes(asStr(args.condition)) ? (asStr(args.condition) as CarCriteria["condition"]) : "any";
-      const criteria: CarCriteria = { kind: "car", make, model, trim: asStr(args.trim, 60), colour: asStr(args.colour, 40), condition: cond, maxPrice: asNum(args.max_price), currency: /^[A-Z]{3}$/.test(cur) ? cur : ctx.life.currency, notes: asStr(args.notes, 300) };
+      const criteria: CarCriteria = { kind: "car", make, model, trim, colour: asStr(args.colour, 40), condition: cond, maxPrice: asNum(args.max_price), currency: /^[A-Z]{3}$/.test(cur) ? cur : ctx.life.currency, notes: asStr(args.notes, 300) };
       state.car = criteria;
       return runSearch(ctx, t, state, criteria, 1);
     }
@@ -1325,6 +1334,17 @@ async function converse(ctx: DreamCtx, t: TranscriptEntry[], state: DreamState, 
  * These were backspace characters where \b belonged (an escaping slip), so the test could never match.
  */
 export const MUST_SAY = /\bSay so\b|\bNot run\b/;
+
+/**
+ * Make, model and trim each said once (production 2026-12-09: model "Huracán SVJ" with trim "SVJ" searched for
+ * "Lamborghini Huracán SVJ SVJ"): the make and the trim are taken out of the model when the model repeats them.
+ */
+export function carNames(make: string, model: string, trim: string): { make: string; model: string; trim: string } {
+  const words = (s: string) => s.toLowerCase().split(/[\s-]+/).filter(Boolean);
+  const drop = new Set([...words(make), ...words(trim)]);
+  const kept = model.split(/\s+/).filter((w) => !drop.has(w.toLowerCase()));
+  return { make: make.trim(), model: (kept.length ? kept.join(" ") : model).trim(), trim: trim.trim() };
+}
 
 const SEARCH_MOVES = new Set(["search_cars", "car_builder", "search_homes", "home_builder"]);
 /**

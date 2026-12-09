@@ -192,7 +192,7 @@ const mobileDe: Actor<CarCriteria> = {
 };
 
 /** cars.com's own slug for a make or model: "Prius Prime" is prius_prime, "Mercedes-Benz" is mercedes_benz. */
-const carSlug = (v: string) => v.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+const carSlug = (v: string) => v.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
 /**
  * Cars.com: the United States (memo23/cars-scraper, about 200 users, checked live on 2026-12-09). Without a zip it
