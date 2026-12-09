@@ -1361,3 +1361,16 @@ it("MG0177 dream quota precedes streaming and leaves flag-off chat available",as
   expect(r.status).toBe(429);expect(r.headers.get("content-type")).toContain("application/json");expect(await r.json()).toMatchObject({code:"allowance_free",resetAt:expect.any(String)});expect(metaCalls).toHaveLength(0);
   app=makeApp({entitlementsEnabled:false});const legacy=await call("POST","/dream/turn",token,{action:{type:"message",text:"Hello"}});expect(legacy.status).toBe(200);await legacy.text();expect(metaCalls.length).toBeGreaterThan(0);
 });
+
+it("charges a concierge message only for what the person types, not builder searches or swipes (production 2026-12-09: one home wish cost two)",async()=>{
+  const token=await signIn("onecharge@example.invalid"),id=(await db.query<{id:string}>("select id from users where email='onecharge@example.invalid'")).rows[0]!.id;
+  const service=new EntitlementService(db,{enabled:true});app=makeApp({entitlementsEnabled:true});
+  const used=async()=>(await service.allowance(id)).allowances.concierge.used;
+  const typed=await call("POST","/dream/turn",token,{action:{type:"message",text:"Hello"}});expect(typed.status).toBe(200);await typed.text();
+  expect(await used()).toBe(1);
+  for(const action of [{type:"search_now",widgetId:"w1"},{type:"swipe",widgetId:"w1",listingId:"l1",verdict:"yes"}]){const r=await call("POST","/dream/turn",token,{action});expect(r.status).toBe(200);await r.text();}
+  expect(await used()).toBe(1);
+  for(let i=0;i<9;i++)await service.admit(id,"concierge",`one_charge_${i}`,"a".repeat(64));
+  const tap=await call("POST","/dream/turn",token,{action:{type:"search_now",widgetId:"w1"}});expect(tap.status).toBe(200);await tap.text();
+  const over=await call("POST","/dream/turn",token,{action:{type:"message",text:"Hello again"}});expect(over.status).toBe(429);expect(await over.json()).toMatchObject({code:"allowance_free"});
+});

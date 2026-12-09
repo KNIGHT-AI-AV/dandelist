@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { homeActor, runActor } from "../src/dream/apify";
+import { areaFact, homeActor, runActor } from "../src/dream/apify";
 import type { HomeCriteria } from "../src/dream/types";
 
 // The item shape epctex/realtor-scraper returned on 2026-12-08 for the owner's Manhattan brief (DL-7): the price is a
@@ -96,5 +96,20 @@ describe("portal runs on the Free-plan account (DL-7 review)", () => {
     } as never;
     expect(await runActor(ctx, homeActor(manhattan)!, manhattan)).toMatchObject({ listings: [], skipped: "cap" });
     expect(calls.filter((u) => u.includes("/acts/"))).toHaveLength(0);
+  });
+});
+
+describe("home size in the buyer's units (production 2026-12-09: a US buyer saw 235 m²)", () => {
+  it("shows realtor.com sizes in square feet, as the listing gives them", async () => {
+    const { ctx } = ctxCapturing([ITEM]);
+    const { listings } = await runActor(ctx, homeActor(manhattan)!, manhattan);
+    expect(listings[0]!.facts).toContain("4,000 sq ft");
+    expect(listings[0]!.facts.some((f) => f.includes("m²"))).toBe(false);
+  });
+  it("shows square feet for a home in the US and square metres elsewhere", () => {
+    expect(areaFact(235, "US")).toBe("2,530 sq ft");
+    expect(areaFact(235, "us")).toBe("2,530 sq ft");
+    expect(areaFact(420, "MT")).toBe("420 m²");
+    expect(areaFact(420, undefined)).toBe("420 m²");
   });
 });

@@ -183,7 +183,9 @@ export function dreamRoutes(deps: DreamDeps) {
     await admitted?.catch(() => undefined);
     const now = deps.now();
     try {
-      await admitMembership(deps,c,"concierge",body.data);
+      // Only what the person types is a concierge message. Taps on a card (a builder's search, a swipe, a pick) carry on
+      // the wish already paid for; charging them made one home wish cost two messages (production 2026-12-09).
+      if (body.data.action.type === "message") await admitMembership(deps,c,"concierge",body.data);
       await inferenceReady(deps, userId, USER_DAILY_USD);
     } catch (e) {
       if(e instanceof MembershipError)return e.getResponse();

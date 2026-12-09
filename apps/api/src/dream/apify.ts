@@ -120,7 +120,7 @@ const realtor: Actor<HomeCriteria> = {
     const loc = (it.location ?? {}) as Record<string, string | null>;
     const old = (it.address ?? {}) as Record<string, string>;
     const addr = { street: old.street ?? loc.address ?? "", locality: old.locality ?? loc.city ?? "", region: old.region ?? loc.state ?? "" };
-    const facts = [n(it.beds) ? `${n(it.beds)} ${n(it.beds) === 1 ? "bedroom" : "bedrooms"}` : "", n(it.baths) ? `${n(it.baths)} ${n(it.baths) === 1 ? "bathroom" : "bathrooms"}` : "", n(it.sqft) ? `${Math.round(n(it.sqft)! * 0.092903)} m²` : ""].filter(Boolean);
+    const facts = [n(it.beds) ? `${n(it.beds)} ${n(it.beds) === 1 ? "bedroom" : "bedrooms"}` : "", n(it.baths) ? `${n(it.baths)} ${n(it.baths) === 1 ? "bathroom" : "bathrooms"}` : "", n(it.sqft) ? `${Math.round(n(it.sqft)!).toLocaleString("en-US")} sq ft` : ""].filter(Boolean);
     return {
       id: idOf(url),
       title: addr.street ? [addr.street, addr.locality].filter(Boolean).join(", ") : addr.locality ? `Home for sale in ${addr.locality}` : "Home for sale",
@@ -237,6 +237,10 @@ const carsCom: Actor<CarCriteria> = {
     };
   },
 };
+
+/** A home's floor area as its buyers say it: square feet in the United States, square metres elsewhere. */
+export const areaFact = (m2: number, country?: string): string =>
+  country?.toUpperCase() === "US" ? `${Math.round(m2 / 0.092903).toLocaleString("en-US")} sq ft` : `${Math.round(m2)} m²`;
 
 export function homeActor(c: HomeCriteria): Actor<HomeCriteria> | undefined {
   const country = c.place?.country.toUpperCase();

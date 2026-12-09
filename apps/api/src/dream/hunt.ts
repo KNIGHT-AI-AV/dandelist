@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { cleanUrl } from "../agent/agent";
 import { pageShowsPrice } from "../agent/tools";
-import { carActor, homeActor, runActor } from "./apify";
+import { areaFact, carActor, homeActor, runActor } from "./apify";
 import { SEARCH_INCLUDE, TurnLimitError, count, json, searchResults, strictObject, type DreamCtx } from "./context";
 import { FEATURE_PATTERNS, NOT_A_SOURCE, featurePattern, readListing, statedFee, type ListingPage } from "./pages";
 import type { CarCriteria, Criteria, HomeCriteria } from "./types";
@@ -198,7 +198,7 @@ function fromPage(c: Criteria, page: ListingPage, cand: z.infer<typeof candidate
   let score = status === "verified" ? 4 : 0;
   if (c.kind === "home") {
     if (d.bedrooms) facts.push(`${d.bedrooms} bedrooms`);
-    if (d.floorM2) facts.push(`${Math.round(d.floorM2)} m²`);
+    if (d.floorM2) facts.push(areaFact(d.floorM2, c.place.country));
     const f = featureFacts(page.text, c.features);
     facts.push(...f.facts);
     score += f.matched * 2;

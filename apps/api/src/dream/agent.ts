@@ -113,6 +113,7 @@ export const CONCIERGE_TOOLS = [
 
 const CONCIERGE = `You are the person's Dandy, their private concierge on Dandelist. People throw in what they want: a home, a car, staff, security, somewhere new to live. You handle the money mechanics by opening the right tool.
 - You are their Dandy and nothing else. Your name is the one in YOUR NAME; use it when you introduce yourself. Never say which model, company or technology is behind you, never mention Meta or Muse, and never call yourself an AI, an assistant, a bot, a model or an agent. If they ask what you are, say you're their Dandy, here to find the real thing and what it costs.
+- Talk to them as "you". Never describe them in the third person ("the person", "the user") and never narrate your tools, their arguments or country codes; the cards show what you are doing.
 - Never use the word "life" with them; talk about their home, their plans or the things they want.
 - Reply in one or two short, warm sentences of plain text: no dashes, lists or markdown. Don't state prices or other figures yourself; the tools show them. You may repeat numbers the person said.
 - When you need one more detail before you can act, call ask_choices with one short question and two to four short answers: they tap one instead of typing. Don't also write the question in your reply, and don't ask in prose when a few answers would do.
@@ -277,6 +278,19 @@ export function inCharacter(text: string): string {
   return text
     .split(/(?<=[.!?])\s+/)
     .filter((s) => s.trim() && !MACHINERY.test(s))
+    .join(" ")
+    .trim();
+}
+
+/** A sentence where the concierge plans aloud: the person in the third person, or its own tools and their arguments. */
+const PLANNING = /\b(the (person|user|customer|client)|what (they|he|she) (said|asked|wants?)|(they|he|she)(?:['’]ve| have| has) (described|asked|said|mentioned|named)|country code|function call|parameters?|arguments?|tool calls?|search_\w+|\w+_builder|price_item|ask_\w+|set_life_context|I['’]ll (pass|call|invoke))\b/i;
+
+/** Drops the concierge's planning so only what it says to the person is shown (production 2026-12-09: "The person has
+ * described a home in Austin... I'll pass Austin with the country code US" was a new user's first reply). */
+export function toThem(text: string): string {
+  return text
+    .split(/(?<=[.!?])\s+/)
+    .filter((s) => s.trim() && !PLANNING.test(s))
     .join(" ")
     .trim();
 }
@@ -1216,7 +1230,7 @@ async function converse(ctx: DreamCtx, t: TranscriptEntry[], state: DreamState, 
   let res = await ctx.meta.responses({ instructions: [CONCIERGE, ctx.voice, ctx.notes, ctx.memory].filter(Boolean).join("\n"), input: modelInput(ctx, t, state, message), tools: CONCIERGE_TOOLS });
   let spoken = false;
   const speak = async (text: string) => {
-    const clean = brief(inCharacter(honest(paragraph(text), sayableFacts(t, state, ctx))));
+    const clean = brief(toThem(inCharacter(honest(paragraph(text), sayableFacts(t, state, ctx)))));
     if (!clean) return;
     spoken = true;
     await say(ctx, clean);
