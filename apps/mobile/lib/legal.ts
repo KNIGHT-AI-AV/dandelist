@@ -12,7 +12,7 @@ export const renderLegalText = (text: string): string => text.replaceAll("{suppo
 
 /** All text in this file awaits the MG-0182 Part B Copy Output receipts. */
 export const LEGAL_COPY_STATUS = "CLEANED";
-export const PRIVACY_UPDATED = "Last updated November 28, 2026";
+export const PRIVACY_UPDATED = "Last updated December 9, 2026";
 export const PRIVACY: LegalSection[] = [
   {
     heading: "What Dandelist is",
@@ -23,8 +23,7 @@ export const PRIVACY: LegalSection[] = [
   {
     heading: "What we collect",
     body: [
-      "Your email address, so you can sign in. If you sign in with Apple, Google, GitHub or Facebook, we receive your email address and, when the service shares it, your name. From Facebook we ask only for your public profile and your email address.",
-      "Facebook sign-in is only for accounts already linked to it. New Facebook sign-ups and links are unavailable. You can use email or another available sign-in option.",
+      "Your email address, so you can sign in. If you sign in with Apple, Google or GitHub, we receive your email address and, when the service shares it, your name.",
       "If you add them in Settings, a display name, a profile photo and where you would like to live. You can change or remove each of them at any time.",
       "The wishes you add: what you describe, the prices and sources the agent found, and the choices you make, such as your monthly amount, your timeline and your theme.",
       "Before you create an account, your picks and your first wish are kept on your device, not in an account. To preview your list, the app sends your picks to our server, which adds them up without AI. Nothing you add goes to an AI service until you have an account and have agreed to how Dandelist uses AI; your first wish is priced after that. We don't store your picks; they join an account only when you save your list to one.",
@@ -45,7 +44,7 @@ export const PRIVACY: LegalSection[] = [
   {
     heading: "What we don't do",
     body: [
-      "We don't sell your data or show ads. We don't connect to your bank or ask for financial details. We don't post anything to Facebook or any other account you sign in with.",
+      "We don't sell your data or show ads. We don't connect to your bank or ask for financial details. We don't post anything to any account you sign in with.",
     ],
   },
   {
@@ -76,8 +75,7 @@ export const PRIVACY: LegalSection[] = [
     id: "deletion",
     heading: "Deleting your data",
     body: [
-      "You can delete your account at any time in the app: open Settings, choose Delete account under Account, and confirm. That removes your account and every wish on it, along with your profile, your conversations and every sign-in account linked to it, Facebook included.",
-      "If you signed in with Facebook, you can also remove Dandelist under Apps and websites in your Facebook settings. That stops Facebook sharing anything more with us; to remove what we already hold, delete your account as above.",
+      "You can delete your account at any time in the app: open Settings, choose Delete account under Account, and confirm. That removes your account and every wish on it, along with your profile, your conversations and every sign-in account linked to it.",
       "If you can't open the app, email {supportEmail} from the address on your account and we will delete it within 30 days.",
       "Pre-account picks stored on your device are cleared when you delete the app or your browser data.",
       "Deleting your account automatically cancels its web subscription. If cancellation cannot reach Stripe at that moment, we keep only the subscription ID to retry. A store subscription must be cancelled separately in Apple's subscription settings on iPhone or Google Play subscriptions on Android. The web purchase consent records described above are kept after deletion.",

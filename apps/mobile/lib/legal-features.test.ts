@@ -138,7 +138,8 @@ it.each([[false,false],[true,false],[false,true],[true,true]])("renders the dire
   if(membership){expect(visible).toContain("The free plan has a $0.25");expect(visible).toContain("trial and member plans have their own daily limits");}
   else {expect(visible).toContain("AI spending is limited to $0.05 per request and $0.25 per person per UTC day.");expect(visible).not.toContain("The free plan has a $0.25");}
   expect(visible).not.toContain("$0.05 per wish");
-  expect(visible).toContain("Facebook sign-in is only for accounts already linked");
+  // Facebook Login was retired on 2026-12-09: the membership text names no Facebook; the pinned pre-membership text is unchanged.
+  if(membership)expect(visible).not.toMatch(/Facebook/);else expect(visible).toContain("Facebook sign-in is only for accounts already linked");
   expect(visible).not.toContain("When Meta can't take more");expect(visible).not.toContain("recording goes to Meta");
   expect(visible).not.toContain("when a different AI service answers");
   expect(h.documents?.[0]?.updated).toBe(membership?PRIVACY_UPDATED:PUBLISHED_PRIVACY_UPDATED);
