@@ -5,6 +5,7 @@
  */
 import { execFileSync, execSync } from "node:child_process";
 import { copyFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { validateUpdateFeed } from "./validate-update-feed.mjs";
 
 const args = process.argv.slice(2);
@@ -26,7 +27,19 @@ const env = {
 const run = (cmd) => execSync(cmd, { stdio: "inherit", env, cwd: new URL("..", import.meta.url) });
 validateUpdateFeed(JSON.parse(readFileSync(new URL("../public/latest.json", import.meta.url), "utf8")));
 run("npx expo export --platform web --clear");
-// The same published, script-free store pages as export:web; Cloudflare Pages serves these files before SPA fallback.
+// The same script-free store pages as export:web; Cloudflare Pages serves these files before SPA fallback, so they must
+// say what the in-app pages say: the membership wording once the live API reports membership on, else the published text.
+async function liveFeatures() {
+  try {
+    const res = await fetch(`${env.EXPO_PUBLIC_API_URL}/config/features`, { signal: AbortSignal.timeout(10_000) });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+const { membershipLive } = createRequire(import.meta.url)("./export-legal.cjs");
+env.DANDELIST_LEGAL_MEMBERSHIP = membershipLive(await liveFeatures()) ? "1" : "";
+console.log(`Legal pages: ${env.DANDELIST_LEGAL_MEMBERSHIP ? "membership" : "published"} text`);
 run("node scripts/export-legal.cjs");
 
 // What is newest, for every client (lib/update-core.ts): public/latest.json, which the export copies into dist, with

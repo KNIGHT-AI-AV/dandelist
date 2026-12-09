@@ -27,3 +27,34 @@ it("MG0197 exported HTML contains exactly the published visible text with no Jav
     expect(readFileSync(resolve(__dirname, "../scripts/deploy-web.mjs"), "utf8")).toContain('run("node scripts/export-legal.cjs")');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+it("exports the membership legal text, exactly as the in-app pages show it, once the server says membership is on", async () => {
+  const { PRIVACY, PRIVACY_UPDATED, TERMS, TERMS_UPDATED } = await import("./legal");
+  const { legalDocuments } = await import("./drafts/legal");
+  const shown = legalDocuments(false, true);
+  expect(shown.map(d => d.updated)).toEqual([PRIVACY_UPDATED, TERMS_UPDATED]);
+  const dir = mkdtempSync(resolve(__dirname, "../.legal-membership-"));
+  try {
+    writeLegal(dir, { membership: true });
+    const deletion = PRIVACY.filter(s => s.id === "deletion");
+    const docs = [
+      ["privacy.html", "Privacy", PRIVACY_UPDATED, PRIVACY],
+      ["terms.html", "Terms", TERMS_UPDATED, TERMS],
+      ["delete-account.html", deletion[0]!.heading, PRIVACY_UPDATED, deletion],
+    ] as const;
+    for (const [name, title, date, sections] of docs) {
+      const html = readFileSync(resolve(dir, name), "utf8");
+      expect(html).not.toMatch(/<script|\bon\w+=|javascript:/i);
+      const body = html.match(/<body>([\s\S]*?)<\/body>/)![1]!;
+      const visible = [...body.matchAll(/<(h1|h2|p)>([\s\S]*?)<\/\1>/g)].map(m => unescape(m[2]!));
+      expect(visible).toEqual([title, date, ...sections.flatMap(s => [s.heading, ...s.body])]);
+    }
+    expect(readFileSync(resolve(dir, "terms.html"), "utf8")).toMatch(/renew automatically/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+it("keeps the published legal text when membership is off, missing or unreadable", () => {
+  const { membershipLive } = createRequire(import.meta.url)("../scripts/export-legal.cjs");
+  expect(membershipLive({ membership: true })).toBe(true);
+  for (const body of [{ membership: false }, {}, null, "not json", { membership: "true" }]) expect(membershipLive(body)).toBe(false);
+});
