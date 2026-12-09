@@ -1362,15 +1362,20 @@ it("MG0177 dream quota precedes streaming and leaves flag-off chat available",as
   app=makeApp({entitlementsEnabled:false});const legacy=await call("POST","/dream/turn",token,{action:{type:"message",text:"Hello"}});expect(legacy.status).toBe(200);await legacy.text();expect(metaCalls.length).toBeGreaterThan(0);
 });
 
-it("charges a concierge message only for what the person types, not builder searches or swipes (production 2026-12-09: one home wish cost two)",async()=>{
+it("a typed message covers its card's next two taps; more taps, and taps elsewhere, are charged (production 2026-12-09: one home wish cost two)",async()=>{
   const token=await signIn("onecharge@example.invalid"),id=(await db.query<{id:string}>("select id from users where email='onecharge@example.invalid'")).rows[0]!.id;
   const service=new EntitlementService(db,{enabled:true});app=makeApp({entitlementsEnabled:true});
   const used=async()=>(await service.allowance(id)).allowances.concierge.used;
-  const typed=await call("POST","/dream/turn",token,{action:{type:"message",text:"Hello"}});expect(typed.status).toBe(200);await typed.text();
-  expect(await used()).toBe(1);
-  for(const action of [{type:"search_now",widgetId:"w1"},{type:"swipe",widgetId:"w1",listingId:"l1",verdict:"yes"}]){const r=await call("POST","/dream/turn",token,{action});expect(r.status).toBe(200);await r.text();}
+  const typed=await turn(token,{type:"message",text:"Hello"});expect(typed.status).toBe(200);
   expect(await used()).toBe(1);
   for(let i=0;i<9;i++)await service.admit(id,"concierge",`one_charge_${i}`,"a".repeat(64));
-  const tap=await call("POST","/dream/turn",token,{action:{type:"search_now",widgetId:"w1"}});expect(tap.status).toBe(200);await tap.text();
-  const over=await call("POST","/dream/turn",token,{action:{type:"message",text:"Hello again"}});expect(over.status).toBe(429);expect(await over.json()).toMatchObject({code:"allowance_free"});
+  // No messages left: the message's two taps still run, and a swipe is never charged.
+  expect((await turn(token,{type:"search_now",widgetId:"w1"},typed.sessionId)).status).toBe(200);
+  expect((await turn(token,{type:"swipe",widgetId:"w1",listingId:"l1",verdict:"yes"},typed.sessionId)).status).toBe(200);
+  expect((await turn(token,{type:"search_now",widgetId:"w1"},typed.sessionId)).status).toBe(200);
+  // A third tap, a tap in another conversation, and another message all need an allowance.
+  const third=await call("POST","/dream/turn",token,{sessionId:typed.sessionId,action:{type:"search_now",widgetId:"w1"}});expect(third.status).toBe(429);expect(await third.json()).toMatchObject({code:"allowance_free"});
+  expect((await call("POST","/dream/turn",token,{action:{type:"search_now",widgetId:"w1"}})).status).toBe(429);
+  expect((await call("POST","/dream/turn",token,{action:{type:"message",text:"Hello again"}})).status).toBe(429);
+  expect(await used()).toBe(10);
 });

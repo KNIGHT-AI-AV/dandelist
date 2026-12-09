@@ -38,6 +38,10 @@ import { emptyState, type DreamState, type TranscriptEntry } from "./types";
 
 /** Meta calls one person's dream turns may make in a day, on top of the shared and per-person spend caps. */
 export const DREAM_CALLS_PER_USER_PER_DAY = 400;
+/** Paid taps a typed message covers in its conversation: the builder's search and the pick that follow it. */
+export const TAP_CREDITS = 2;
+/** Taps that start paid work. A swipe (the deck ends on its best card) and a region choice do not. */
+const PAID_TAPS = new Set(["search_now", "pick", "builder"]);
 /**
  * A turn's stream closes by then, whatever is still running (2026-10-29: App Runner cuts a request at 120 s, which the
  * phone reported as "The network connection was lost"). Turns wrap up on their own well before (TURN_WRAP_MS).
@@ -183,8 +187,7 @@ export function dreamRoutes(deps: DreamDeps) {
     await admitted?.catch(() => undefined);
     const now = deps.now();
     try {
-      // Only what the person types is a concierge message. Taps on a card (a builder's search, a swipe, a pick) carry on
-      // the wish already paid for; charging them made one home wish cost two messages (production 2026-12-09).
+      // A typed message is a concierge message, admitted here. Taps are settled once the conversation is read (below).
       if (body.data.action.type === "message") await admitMembership(deps,c,"concierge",body.data);
       await inferenceReady(deps, userId, USER_DAILY_USD);
     } catch (e) {
@@ -210,6 +213,21 @@ export function dreamRoutes(deps: DreamDeps) {
     const saved = parse(session.state) as Partial<DreamState> | null;
     const state: DreamState = { ...emptyState(), ...(saved ?? {}) };
     const sessionId = session.id;
+    // One wish, one concierge message (production 2026-12-09: a home wish's builder search was charged as a second). A typed
+    // message covers the next TAP_CREDITS paid taps in its conversation; later taps, or taps in another conversation, are
+    // charged as before, so a card can't run paid searches without end. Credits live in the session state and change
+    // under its lock, where the turn's own save (mergeChat) keeps the stored value.
+    if (deps.entitlementsEnabled) {
+      if (body.data.action.type === "message") {
+        await jobs.lock(sessionId, () => db.query("update dream_sessions set state = jsonb_set(state, '{taps}', to_jsonb($3::int)) where id = $1 and user_id = $2", [sessionId, userId, TAP_CREDITS]));
+      } else if (PAID_TAPS.has(body.data.action.type)) {
+        const covered = await jobs.lock(sessionId, async () => (await db.query<{ id: string }>("update dream_sessions set state = jsonb_set(state, '{taps}', to_jsonb((state->>'taps')::int - 1)) where id = $1 and user_id = $2 and coalesce((state->>'taps')::int, 0) > 0 returning id", [sessionId, userId])).rows.length > 0);
+        if (!covered) {
+          try { await admitMembership(deps, c, "concierge", body.data); }
+          catch (e) { if (e instanceof MembershipError) return e.getResponse(); throw e; }
+        }
+      }
+    }
     // What the turn began with, so its save folds in beside what jobs saved meanwhile (jobs.ts mergeChat).
     const base = structuredClone(state);
     const before = new Set(transcript);

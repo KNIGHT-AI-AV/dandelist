@@ -465,9 +465,7 @@ it("a duplicate pick cannot bind a different request that replaced its released 
   } finally {spy.mockRestore();}
 });
 
-// A tap on a card is not a concierge message (production 2026-12-09: a home wish's builder search was a second charge):
-// its job still runs in the background, and the allowance is untouched whether it succeeds or fails.
-it.each([false,true])("a tap-started concierge job runs beyond its stream without a concierge charge (preparation failure %s)",async preparationFailure=>{
+it.each([false,true])("a concierge job retains admission beyond its stream (preparation failure %s)",async preparationFailure=>{
   const state=emptyState(); state.car={kind:"car",make:"Porsche",model:"911",trim:"",colour:"",condition:"any",maxPrice:null,currency:"USD",notes:""};
   const sessionId=(await db.query<{id:string}>("insert into dream_sessions(user_id,state,transcript,created_at,updated_at)values($1,$2::jsonb,'[]',$3,$3)returning id",[userId,JSON.stringify(state),clock.toISOString()])).rows[0]!.id;
   let unblock!:()=>void; const gate=new Promise<void>(resolve=>{unblock=resolve;}); let waiting=false;
@@ -479,9 +477,9 @@ it.each([false,true])("a tap-started concierge job runs beyond its stream withou
   try{
     const response=await call("/dream/turn",{sessionId,follow:true,action:{type:"search_now",widgetId:"car_fixture"}});
     expect(response.status).toBe(200); await response.text(); expect(waiting).toBe(true);
-    expect(respond).not.toHaveBeenCalled(); expect(await usage("concierge")).toBe(0);
+    expect(respond).not.toHaveBeenCalled(); expect(await usage("concierge")).toBe(1);
     unblock(); await Promise.all(background);
-    expect(respond.mock.calls.length>0).toBe(!preparationFailure); expect(await usage("concierge")).toBe(0);
+    expect(respond.mock.calls.length>0).toBe(!preparationFailure); expect(await usage("concierge")).toBe(preparationFailure?0:1);
   }finally{unblock();await Promise.all(background);spy.mockRestore();}
 });
 
