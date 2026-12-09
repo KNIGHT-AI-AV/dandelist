@@ -29,7 +29,7 @@ export interface AuthDeps {
   /** The enrolled, ordinary account in the isolated Apple review app. */
   reviewLogin?: { email: string; code: string };
   now: () => Date;
-  /** Google, GitHub, Apple and Facebook sign-in; each provider stays off until its settings are present. */
+  /** Google, GitHub and Apple sign-in; each provider stays off until its settings are present. */
   oauth?: OAuthConfig;
   /** Web app origins; each may receive social sign-in tickets at /auth/callback. */
   webOrigins?: string[];

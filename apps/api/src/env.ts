@@ -93,9 +93,6 @@ const schema = z.object({
   APPLE_SIGNIN_KEY_ID: optional,
   APPLE_SIGNIN_PRIVATE_KEY: optional,
   APPLE_BUNDLE_ID: z.string().trim().default("com.knightaiav.dandelist"),
-  // Facebook Login, from the Meta app dashboard (App settings > Basic). On only when both are set.
-  FACEBOOK_APP_ID: optional,
-  FACEBOOK_APP_SECRET: optional,
 });
 
 export type Env = z.infer<typeof schema> & { PUBLIC_API_URL: string };

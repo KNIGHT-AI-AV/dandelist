@@ -310,18 +310,18 @@ describe("facts", () => {
 describe("linked accounts", () => {
   it("lists them and unlinks by provider, leaving email sign-in", async () => {
     const { token, id } = await signIn();
-    await db.query("insert into user_identities (provider, subject, user_id, email) values ('google', 'g-1', $1, 'ada@example.com'), ('facebook', 'fb-1', $1, null)", [id]);
+    await db.query("insert into user_identities (provider, subject, user_id, email) values ('google', 'g-1', $1, 'ada@example.com'), ('github', 'gh-1', $1, null)", [id]);
     const listed = ((await (await call("GET", "/me/identities", token)).json()) as Json).identities;
-    expect(listed.map((i: Json) => i.provider).sort()).toEqual(["facebook", "google"]);
+    expect(listed.map((i: Json) => i.provider).sort()).toEqual(["github", "google"]);
     expect(listed[0]).toHaveProperty("linkedAt");
     const after = await call("DELETE", "/me/identities/google", token);
-    expect(((await after.json()) as Json).identities.map((i: Json) => i.provider)).toEqual(["facebook"]);
+    expect(((await after.json()) as Json).identities.map((i: Json) => i.provider)).toEqual(["github"]);
     expect((await call("DELETE", "/me/identities/twitter", token)).status).toBe(404);
     // Someone else's identities are untouched by this account's unlink.
     const bob = await signIn("bob@example.com");
-    await db.query("insert into user_identities (provider, subject, user_id) values ('facebook', 'fb-2', $1)", [bob.id]);
-    await call("DELETE", "/me/identities/facebook", token);
-    expect((await db.query("select subject from user_identities")).rows).toEqual([{ subject: "fb-2" }]);
+    await db.query("insert into user_identities (provider, subject, user_id) values ('github', 'gh-2', $1)", [bob.id]);
+    await call("DELETE", "/me/identities/github", token);
+    expect((await db.query("select subject from user_identities")).rows).toEqual([{ subject: "gh-2" }]);
     // The email code still signs Ada in.
     expect((await signIn()).id).toBe(id);
   });

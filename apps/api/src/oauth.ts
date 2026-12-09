@@ -1,4 +1,4 @@
-import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { EncryptJWT, SignJWT, importPKCS8, createLocalJWKSet, jwtDecrypt, jwtVerify, type JWTPayload, type JWTVerifyOptions } from "jose";
@@ -26,15 +26,10 @@ import { normalizeEmail } from "./tokens";
  * belongs to another account is refused.
  */
 
-export type Provider = "apple" | "google" | "github" | "facebook";
-export const PROVIDERS: readonly Provider[] = ["apple", "google", "github", "facebook"];
-export const PROVIDER_NAMES: Record<Provider, string> = { apple: "Apple", google: "Google", github: "GitHub", facebook: "Facebook" };
-
-/**
- * The Graph API version for Facebook Login. v26.0 is the current one (Meta's changelog, read 2026-10-28: released
- * 2026-07-29). Keep it a constant and move it forward deliberately; Meta supports each version for about two years.
- */
-export const FACEBOOK_GRAPH_VERSION = "v26.0";
+// Facebook Login was retired on 2026-12-08 (no Meta services for Dandelist); no account had linked it.
+export type Provider = "apple" | "google" | "github";
+export const PROVIDERS: readonly Provider[] = ["apple", "google", "github"];
+export const PROVIDER_NAMES: Record<Provider, string> = { apple: "Apple", google: "Google", github: "GitHub" };
 
 export interface OAuthConfig {
   /** Public origin of this API; providers return to `<apiUrl>/auth/oauth/<provider>/callback`. */
@@ -44,8 +39,6 @@ export interface OAuthConfig {
   github?: { clientId: string; clientSecret: string };
   /** `servicesId` turns on Apple for the web and Android; `bundleId` turns on the native iOS sheet. */
   apple?: { servicesId?: string; bundleId?: string; revocation?: { teamId: string; keyId: string; privateKey: string } };
-  /** Facebook Login; on only when both are set. */
-  facebook?: { appId: string; appSecret: string };
   /** Outbound HTTP for token exchanges and signing keys; tests replace it. */
   fetch?: typeof fetch;
 }
@@ -95,7 +88,7 @@ class OAuthFailure extends Error {
   }
 }
 
-const providerEnum = z.enum(["apple", "google", "github", "facebook"]);
+const providerEnum = z.enum(["apple", "google", "github"]);
 
 const stateSchema = z.object({
   p: providerEnum,
@@ -301,10 +294,9 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
 
   const google = cfg?.google?.clientId && cfg.google.clientSecret ? cfg.google : undefined;
   const github = cfg?.github?.clientId && cfg.github.clientSecret ? cfg.github : undefined;
-  const facebook = cfg?.facebook?.appId && cfg.facebook.appSecret ? cfg.facebook : undefined;
   const appleServicesId = cfg?.apple?.servicesId || undefined;
   const appleBundleId = cfg?.apple?.bundleId || undefined;
-  const webEnabled: Record<Provider, boolean> = { apple: !!appleServicesId, google: !!google, github: !!github, facebook: !!facebook };
+  const webEnabled: Record<Provider, boolean> = { apple: !!appleServicesId, google: !!google, github: !!github };
   const apiBase = (cfg?.apiUrl ?? "").replace(/\/+$/, "");
   const callbackUrl = (p: Provider) => `${apiBase}/auth/oauth/${p}/callback`;
 
@@ -363,16 +355,6 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
         code_challenge: pkceChallenge(s.v),
         code_challenge_method: "S256",
       };
-    } else if (p === "facebook") {
-      // Facebook's login dialog, code flow. The code is exchanged server to server with the app secret.
-      base = `https://www.facebook.com/${FACEBOOK_GRAPH_VERSION}/dialog/oauth`;
-      params = {
-        client_id: facebook!.appId,
-        redirect_uri,
-        response_type: "code",
-        scope: "email,public_profile",
-        state: sealed,
-      };
     } else {
       base = "https://appleid.apple.com/auth/authorize";
       params = {
@@ -397,17 +379,6 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
     });
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok || typeof body.error === "string") throw new Error(`token exchange failed (${res.status} ${String(body.error ?? "")})`);
-    return body;
-  }
-
-  /** A server-to-server GET to Facebook's Graph API, which reports failures as an `error` object. */
-  async function graphGet(path: string, query: Record<string, string>): Promise<Record<string, unknown>> {
-    const res = await http()(`https://graph.facebook.com/${FACEBOOK_GRAPH_VERSION}${path}?${new URLSearchParams(query).toString()}`, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(10_000),
-    });
-    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok || body.error) throw new Error(`Facebook ${path} answered ${res.status}`);
     return body;
   }
 
@@ -462,26 +433,6 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
       const primary = Array.isArray(emails) ? emails.find((e) => e.primary === true && e.verified === true && typeof e.email === "string") : undefined;
       return { subject: String(user.id), email: primary ? String(primary.email) : null, emailVerified: !!primary, name: text(user.name) ?? text(user.login) };
     }
-    if (p === "facebook") {
-      if (!params.code) throw new Error("Facebook returned no code");
-      const tokens = await graphGet("/oauth/access_token", {
-        client_id: facebook!.appId,
-        client_secret: facebook!.appSecret,
-        redirect_uri: callbackUrl("facebook"),
-        code: params.code,
-      });
-      if (typeof tokens.access_token !== "string") throw new Error("Facebook returned no access token");
-      // Calls made with the person's token are signed with the app secret (appsecret_proof), so a token lifted from
-      // somewhere else is no use against this app.
-      const proof = createHmac("sha256", facebook!.appSecret).update(tokens.access_token).digest("hex");
-      const me = await graphGet("/me", { fields: "id,name,email", access_token: tokens.access_token, appsecret_proof: proof });
-      if (typeof me.id !== "string" && typeof me.id !== "number") throw new Error("Facebook user has no id");
-      // Facebook returns an email only when the person has confirmed it with Facebook and allowed the email
-      // permission, so an email that is present counts as verified. Many accounts (phone sign-ups) have none, and
-      // those can still link to an account from settings.
-      const email = text(me.email);
-      return { subject: String(me.id), email, emailVerified: !!email, name: text(me.name) };
-    }
     // Exchange the authorization code only when revocation is configured.
     if (!params.id_token) throw new Error("Apple returned no id_token");
     let name: string | null = null;
@@ -507,8 +458,6 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
   async function accountFor(p: Provider, profile: Profile): Promise<string> {
     const known = await ownerOf(p, profile.subject);
     if (known) return known;
-    // Facebook is returning-only: never provision or attach by matching its email.
-    if (p === "facebook") throw new OAuthFailure("failed");
     if (!profile.email || !profile.emailVerified) throw new OAuthFailure("no_email");
     const email = normalizeEmail(profile.email);
     await db.query("insert into users (email) values ($1) on conflict (email) do nothing", [email]);
@@ -522,8 +471,7 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
   }
 
   /** Adds an identity to `userId`. "taken" when it already belongs to another account; linking it again is fine. */
-  async function attach(userId: string, link: LinkIdentityRow): Promise<"linked" | "taken" | "disabled"> {
-    if (link.provider === "facebook") return "disabled";
+  async function attach(userId: string, link: LinkIdentityRow): Promise<"linked" | "taken"> {
     await db.query("insert into user_identities (provider, subject, user_id, email, name) values ($1, $2, $3, $4, $5) on conflict (provider, subject) do nothing", [
       link.provider,
       link.subject,
@@ -538,7 +486,7 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
 
   const takenMessage = (p: Provider) => `That ${PROVIDER_NAMES[p]} account is already linked to another Dandelist account. Sign in with it there and unlink it first.`;
 
-  async function issueTicket(userId: string, challenge: string, link?: LinkIdentityRow, facebookSubject?: string): Promise<string> {
+  async function issueTicket(userId: string, challenge: string, link?: LinkIdentityRow): Promise<string> {
     const ticket = randomToken(32);
     const nowMs = deps.now().getTime();
     await db.query("delete from oauth_tickets where expires_at < $1", [new Date(nowMs - 60 * 60 * 1000).toISOString()]);
@@ -547,7 +495,7 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
       userId,
       new Date(nowMs + TICKET_TTL_MS).toISOString(),
       challenge,
-      link ? JSON.stringify(link) : facebookSubject !== undefined ? JSON.stringify({ kind: "facebook_signin", subject: facebookSubject }) : null,
+      link ? JSON.stringify(link) : null,
     ]);
     return ticket;
   }
@@ -574,7 +522,7 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
   };
 
   app.get("/providers", (c) => {
-    const providers = PROVIDERS.map((id) => ({ id, web: webEnabled[id], native: id === "apple" ? !!appleBundleId : webEnabled[id], ...(id === "facebook" ? { existingOnly: true } : {}) })).filter((p) => p.web || p.native);
+    const providers = PROVIDERS.map((id) => ({ id, web: webEnabled[id], native: id === "apple" ? !!appleBundleId : webEnabled[id] })).filter((p) => p.web || p.native);
     c.header("Cache-Control", "public, max-age=300");
     return c.json({ providers });
   });
@@ -586,7 +534,6 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
     // A link carries everything (whose account, where to return, the app's challenge), sealed by
     // POST /auth/link/<provider>; a sign-in takes the address and the challenge from the query.
     const rawLink = c.req.query("link");
-    if (p === "facebook" && rawLink) return c.json({ error: "That sign-in option isn't available." }, 403);
     const link = rawLink ? await linkCodec.open(rawLink, deps.now()) : null;
     if (rawLink && (!link || link.p !== p)) return c.text("This link has expired or isn't valid. Go back to Dandelist and try again.", 400);
     const redirect = link?.r ?? c.req.query("redirect") ?? "";
@@ -622,16 +569,9 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
     if (!callbacksPerIp.take(ip(c), deps.now().getTime())) return bounce("failed");
     if (params.error) return bounce(params.error === "access_denied" || params.error === "user_cancelled_authorize" ? "cancelled" : "failed");
     if (!webEnabled[p]) return bounce("failed");
-    // Old sealed link URLs cannot create a new Facebook association, including callbacks already in flight.
-    if (p === "facebook" && s.u) return bounce("failed");
 
     try {
       const profile = await finish(p, params, s);
-      if (p === "facebook") {
-        const existing = await ownerOf(p, profile.subject);
-        if (!existing) return bounce("failed");
-        return back(`ticket=${await issueTicket(existing, s.c, undefined, profile.subject)}`);
-      }
       if (s.u) {
         // A link needs no email: the account is already known. It must never take an identity from someone else.
         const owner = await ownerOf(p, profile.subject);
@@ -652,11 +592,8 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
   app.get("/oauth/:provider/callback", callback);
   app.post("/oauth/:provider/callback", callback);
 
-  // Reuse the existing ticket JSON for a discriminated sign-in binding, without a schema change. Normal link
-  // tickets never qualify. Recheck the exact Facebook subject on consumption so unlink/deletion races fail shut.
-  const signInTicket = `(t.link is null or (t.link->>'kind' = 'facebook_signin' and exists (
-    select 1 from user_identities i where i.provider = 'facebook' and i.subject = t.link->>'subject' and i.user_id = t.user_id
-  )))`;
+  // A sign-in ticket carries no link; link tickets never sign anyone in.
+  const signInTicket = "t.link is null";
 
   app.post("/oauth/redeem", async (c) => {
     noStore(c);
@@ -743,7 +680,6 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
     if (!rows[0]) return expired();
     const link = (typeof rows[0].link === "string" ? JSON.parse(rows[0].link) : rows[0].link) as LinkIdentityRow;
     const outcome = await attach(userId, link);
-    if (outcome === "disabled") return expired();
     if (outcome === "taken") return c.json({ error: takenMessage(link.provider) }, 409);
     return c.json({ identities: await listIdentities(db, userId) });
   });
@@ -776,7 +712,6 @@ export function oauthRoutes(deps: OAuthRouteDeps, issueSession: (userId: string)
   app.post("/link/:provider", auth, async (c) => {
     noStore(c);
     const p = c.req.param("provider") as Provider;
-    if (p === "facebook") return c.json({ error: "That sign-in option isn't available." }, 403);
     if (!PROVIDERS.includes(p) || !webEnabled[p]) return c.json({ error: "That sign-in option isn't available." }, 404);
     const parsed = linkStartBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "That request is incomplete. Update Dandelist and try again." }, 400);
