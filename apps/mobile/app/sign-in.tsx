@@ -194,7 +194,7 @@ export default function SignIn() {
               />
               </Rise>
               <Rise {...enter(5)}>
-                <PrimaryButton label="Email me a code" busyLabel="Sending..." busy={busy} disabled={!email.trim() || provider !== null} onPress={sendCode} />
+                <PrimaryButton label="Email me a code" busyLabel="Sending..." busy={busy} disabled={!email.trim() || provider !== null} why={!email.trim() ? "Enter your email first." : undefined} onPress={sendCode} />
               </Rise>
             </>
           ) : (
@@ -220,7 +220,7 @@ export default function SignIn() {
                 error={error}
                 autoFocus
               />
-              <PrimaryButton label="Sign in" busy={busy} disabled={code.length !== CODE_LENGTH} onPress={() => verify(code)} />
+              <PrimaryButton label="Sign in" busy={busy} disabled={code.length !== CODE_LENGTH} why="Enter the full code from your email." onPress={() => verify(code)} />
               <QuietButton
                 label="Use a different email"
                 onPress={() => {

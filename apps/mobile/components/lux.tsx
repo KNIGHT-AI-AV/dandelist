@@ -3,12 +3,14 @@ import { BlurView } from "expo-blur";
 import { Image, type ImageContentPosition } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Easing, Image as RNImage, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
+import { ActivityIndicator, Animated, Easing, Image as RNImage, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { ICON_PATHS, type IconName } from "../lib/icon-glyphs";
 export type { IconName } from "../lib/icon-glyphs";
 import { useMoney } from "../lib/currency";
 import { ease, haptic, native, usePress, useReducedMotion } from "../lib/motion";
+import { pressGuard } from "../lib/feedback";
+import { useShake } from "../lib/feedback-hooks";
 import { usePhotoLoad } from "../lib/photo-load";
 import { fonts, layout, radius, space, type, usePalette, useTheme, useType, type ThemeId } from "../lib/theme";
 import { INFINITY } from "../lib/worth";
@@ -286,9 +288,20 @@ export function IconButton({ icon, label, onPress, style }: { icon: "back" | "cl
  * The one primary button (UI audit P1-14): 56 tall, the control radius, full width up to 400, centred. Disabled is a quiet
  * outline whose fill fades in when it becomes available; busy crossfades the label (to `busyLabel` when given) at
  * a fixed width. `commit` adds the soft haptic for actions that keep something.
+ *
+ * Button patterns (2026-12-09): one press at a time (a second tap before the first has finished does nothing, which
+ * also keeps a purchase from starting twice), a spinner beside the words while busy (each flow's own success screen follows), and a
+ * disabled button that says why when tapped (`why`, also read to screen readers as the hint).
  */
-export function PrimaryButton({ label, busyLabel, onPress, busy = false, disabled = false, commit = false, accent = false, wrap = false, style }: { label: string; busyLabel?: string; onPress(): void; busy?: boolean; disabled?: boolean; commit?: boolean; accent?: boolean; wrap?:boolean;style?: StyleProp<ViewStyle> }) {
+export function PrimaryButton({ label, busyLabel, onPress, busy = false, disabled = false, why, commit = false, accent = false, wrap = false, style }: { label: string; busyLabel?: string; onPress(): void; busy?: boolean; disabled?: boolean; /** Shows a check beside the label: the action just worked. */ /** What is missing while disabled ("Enter your email first."), shown when the gray button is tapped. */ why?: string; commit?: boolean; accent?: boolean; wrap?:boolean;style?: StyleProp<ViewStyle> }) {
   const p = usePalette();
+  // A double tap lands within ~250 ms; 400 ms stops it without slowing a quick hand through a flow.
+  const guard = useRef(pressGuard(400)).current;
+  useEffect(() => guard.busy(busy), [busy, guard]);
+  const [asked, setAsked] = useState(0);
+  useEffect(() => { if (!disabled) setAsked(0); }, [disabled]);
+  const showWhy = !!why && disabled && !busy && asked > 0;
+  const nudge = useShake(showWhy ? `${why}#${asked}` : null);
   const reduced = useReducedMotion();
   const press = usePress(0.97);
   const fill = useRef(new Animated.Value(disabled ? 0 : 1)).current;
@@ -310,8 +323,10 @@ export function PrimaryButton({ label, busyLabel, onPress, busy = false, disable
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={busy && busyLabel ? busyLabel : label}
+      accessibilityHint={disabled && why ? why : undefined}
       accessibilityState={{ disabled: inactive, busy }}
-      onPress={inactive ? undefined : () => {
+      onPress={inactive ? (disabled && !busy && why ? () => setAsked((n) => n + 1) : undefined) : () => {
+        if (!guard.tryPress()) return;
         if (commit) haptic.soft();
         onPress();
       }}
@@ -335,11 +350,15 @@ export function PrimaryButton({ label, busyLabel, onPress, busy = false, disable
             paddingVertical:wrap?16:0,
           }}
         >
-          <Animated.Text style={[type.button, { color: labelColor, opacity: busyLabel ? swap.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) : breathe }]} numberOfLines={wrap?undefined:1}>
-            {label}
-          </Animated.Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            {busy && !busyLabel ? <ActivityIndicator size="small" color={disabled ? `rgba(${p.inkRgb}, 0.6)` : p.onAccent} /> : null}
+            <Animated.Text style={[type.button, { color: labelColor, opacity: busyLabel ? swap.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) : breathe }]} numberOfLines={wrap?undefined:1}>
+              {label}
+            </Animated.Text>
+          </View>
           {busyLabel ? (
-            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center", opacity: swap }]}>
+            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", opacity: swap }]}>
+              {busy ? <ActivityIndicator size="small" color={disabled ? `rgba(${p.inkRgb}, 0.6)` : p.onAccent} /> : null}
               <Animated.Text style={[type.button, { color: labelColor }]} numberOfLines={wrap?undefined:1}>
                 {busyLabel}
               </Animated.Text>
@@ -347,6 +366,11 @@ export function PrimaryButton({ label, busyLabel, onPress, busy = false, disable
           ) : null}
         </Animated.View>
       </Animated.View>
+      {showWhy ? (
+        <Animated.Text accessibilityLiveRegion="polite" style={[type.footnote, { color: p.ink2, textAlign: "center", marginTop: 8, transform: [{ translateX: nudge }] }]}>
+          {why}
+        </Animated.Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -458,10 +482,12 @@ export function Backdrop({ source, blur = 0, dim = 0 }: { source: number; blur?:
   );
 }
 
+/** An error's words, with a short shake and the error haptic each time they appear or change (button patterns #4). */
 export function ErrorLine({ children }: { children: ReactNode }) {
   const p = usePalette();
+  const x = useShake(typeof children === "string" || typeof children === "number" ? String(children) : children ? "error" : null);
   if (!children) return null;
-  return <Text accessibilityLiveRegion="polite" style={[type.footnote, { color: p.danger }]}>{children}</Text>;
+  return <Animated.Text accessibilityLiveRegion="polite" style={[type.footnote, { color: p.danger, transform: [{ translateX: x }] }]}>{children}</Animated.Text>;
 }
 
 export function Hairline({ style }: { style?: StyleProp<ViewStyle> }) {

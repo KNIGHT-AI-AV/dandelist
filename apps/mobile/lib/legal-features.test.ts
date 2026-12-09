@@ -133,7 +133,8 @@ it.each([[false,false],[true,false],[false,true],[true,true]])("renders the dire
   h.clientHistory=history;serve({chatContinuity:false,membership});await mount();
   const visible=JSON.stringify(root?.toJSON());
   expect(visible).toContain("Claude Haiku 5.5");expect(visible).toContain("real photos it checks");
-  expect(visible).toContain("no Meta AI fallback");expect(visible).toContain("cutouts are unavailable");
+  // The live policy no longer names Meta (retired 2026-12-08); only the frozen published copy, shown while membership is off, still does.
+  if(membership)expect(visible).not.toContain("Meta AI");else expect(visible).toContain("no Meta AI fallback");expect(visible).toContain("cutouts are unavailable");
   expect(visible).toContain("$0.05 per request");expect(visible).toContain("$0.25 per person per UTC day");
   if(membership){expect(visible).toContain("The free plan has a $0.25");expect(visible).toContain("trial and member plans have their own daily limits");}
   else {expect(visible).toContain("AI spending is limited to $0.05 per request and $0.25 per person per UTC day.");expect(visible).not.toContain("The free plan has a $0.25");}

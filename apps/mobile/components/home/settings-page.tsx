@@ -1,7 +1,7 @@
 import { reportProblem } from "../help";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { linkErrorMessage, useAuth, useSignInOptions, type LinkedIdentity } from "../../lib/auth";
 import { CURRENCIES, useMoney, type CurrencyCode } from "../../lib/currency";
@@ -13,6 +13,7 @@ import { useSoundsOn } from "../../lib/sound";
 import { fetchFacts, fetchHome, fetchIdentities, fetchStats, newFacts, saveHome, useProfile, type Facts, type Home, type Stats } from "../../lib/profile";
 import { THEMES, layout, radius, space, type, usePalette, useTheme } from "../../lib/theme";
 import { DandyAvatar } from "../dandy-avatar";
+import { SpringSwitch } from "../feedback";
 import { Glass, QuietButton } from "../lux";
 import { AgentKeys } from "../settings/agent-keys";
 import { DandyEditor } from "../settings/dandy-editor";
@@ -185,7 +186,7 @@ export function SettingsPage() {
             <Row first label="Theme" value={THEMES[theme.id].name} valueNote={<SongNote id={theme.id} align="end" />} onPress={() => router.push("/theme")} />
             <Row
               label="Sounds"
-              accessory={<Switch accessibilityLabel="Sounds" value={soundsOn} onValueChange={setSoundsOn} trackColor={{ false: p.track, true: p.accent }} ios_backgroundColor={p.track} />}
+              accessory={<SpringSwitch accessibilityLabel="Sounds" value={soundsOn} onValueChange={setSoundsOn} />}
             />
           </Card>
         </Section>

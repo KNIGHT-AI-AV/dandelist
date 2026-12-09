@@ -6,12 +6,12 @@ import { haptic } from "../../lib/motion";
 import { fonts, layout, type, usePalette } from "../../lib/theme";
 import { Field } from "../inputs";
 import { ErrorLine, PrimaryButton, QuietButton } from "../lux";
+import { CopyButton } from "../feedback";
 import { Card, Row } from "./kit";
 
-/** The key in a box anyone can select, and on the web a Copy button too. */
+/** The key in a box anyone can select, and on the web a Copy button too (it says Copied, then comes back). */
 function Secret({ value }: { value: string }) {
   const p = usePalette();
-  const [copied, setCopied] = useState(false);
   const clip = Platform.OS === "web" ? (globalThis.navigator as Navigator | undefined)?.clipboard : undefined;
   return (
     <View style={{ gap: layout.stack.tight }}>
@@ -19,16 +19,7 @@ function Secret({ value }: { value: string }) {
         {value}
       </Text>
       {clip ? (
-        <QuietButton
-          label={copied ? "Copied" : "Copy"}
-          onPress={() =>
-            void clip.writeText(value).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            )
-          }
-          style={{ alignSelf: "flex-start" }}
-        />
+        <CopyButton value={value} write={(text) => clip.writeText(text)} style={{ alignSelf: "flex-start" }} />
       ) : null}
     </View>
   );
@@ -135,7 +126,7 @@ function AgentKeysPanel({ api, at }: { api: ReturnType<typeof useAuth>["api"]; a
       ) : (
         <View style={{ gap: layout.stack.tight }}>
           <Field label="Agent name" value={name} onChangeText={setName} onSubmitEditing={() => void make()} placeholder="Claude on my laptop" maxLength={60} autoCapitalize="sentences" />
-          <PrimaryButton label="Make a key" busyLabel="Making a key..." busy={busy} disabled={!name.trim()} onPress={() => void make()} />
+          <PrimaryButton label="Make a key" busyLabel="Making a key..." busy={busy} disabled={!name.trim()} why="Name the key first." onPress={() => void make()} />
         </View>
       )}
       <ErrorLine>{error}</ErrorLine>

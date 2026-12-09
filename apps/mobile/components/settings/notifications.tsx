@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Linking, Switch, Text, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 import { haptic } from "../../lib/motion";
 import { notifier } from "../../lib/notifications";
 import { updateReminders, useReminderState } from "../../lib/reminder-state";
 import { mayNotify, stepTime, timeLabel, type Permission, type ReminderPrefs } from "../../lib/reminders";
 import { layout, type, usePalette } from "../../lib/theme";
 import { Chip } from "../lux";
+import { SpringSwitch } from "../feedback";
 import { Card, Row, RowAction, RowRule, Section } from "./kit";
 
 /**
@@ -51,7 +52,7 @@ function Settings() {
           first
           label="Daily pick"
           detail="One new find each day"
-          accessory={<Switch accessibilityLabel="Daily pick" value={daily} onValueChange={(v) => void change({ daily: v }, v)} trackColor={{ false: p.track, true: p.accent }} ios_backgroundColor={p.track} />}
+          accessory={<SpringSwitch accessibilityLabel="Daily pick" value={daily} onValueChange={(v) => void change({ daily: v }, v)} />}
         />
         {daily ? (
           <Row

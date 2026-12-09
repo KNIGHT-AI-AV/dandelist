@@ -434,6 +434,7 @@ function WishComposer({ auth: { api, user }, signIn, allowHandoff }: {
             busyLabel="Reading your wish..."
             busy={reading}
             disabled={voice.phase !== "idle"}
+            why={voice.phase === "listening" ? "Tap Finish speaking first." : "Your wish is still being written down."}
             onPress={read}
           />
         </KeyboardDock>

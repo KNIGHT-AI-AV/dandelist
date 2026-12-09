@@ -317,7 +317,7 @@ export function CodeSheet({ startEmail, verifyEmail, onClose, extra }: { startEm
                       error={error ?? (isEmail(email) ? null : EMAIL_INVALID)}
                       submitted={submitted || !!error}
                     />
-                    <PrimaryButton label="Send code" busyLabel="Sending..." busy={busy} disabled={!email.trim()} onPress={() => send()} />
+                    <PrimaryButton label="Send code" busyLabel="Sending..." busy={busy} disabled={!email.trim()} why="Enter your email first." onPress={() => send()} />
                   </>
                 ) : (
                   <>

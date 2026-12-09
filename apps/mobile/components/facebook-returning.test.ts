@@ -75,7 +75,7 @@ it("renders the actual consent screen with direct Claude/pilot data facts and pr
   h.status = "signedIn"; await mount(createElement(Consent));
   const rendered = JSON.stringify(root!.toJSON());
   expect(rendered).toContain("Anthropic's Claude"); expect(rendered).toContain("Photos it checks and page content");
-  expect(rendered).toContain("no Meta AI fallback"); expect(rendered).toContain("live web search are unavailable");
+  expect(rendered).not.toContain("Meta AI"); expect(rendered).toContain("live web search are unavailable");
   expect(rendered).not.toContain("When Meta is busy"); expect(rendered).not.toContain("Neither gets your name");
   expect(CONSENT.age).toBe("You need to be 18 or older to use it."); expect(CONSENT.agree).toBe("I'm 18 or older and I agree");
   const agree = root!.root.findAll(n => (n.type as unknown) === "PrimaryButton" && n.props.label === CONSENT.agree)[0]!;

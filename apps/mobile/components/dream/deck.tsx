@@ -2,6 +2,7 @@ import type { Listing } from "@dandelist/catalogue/dream";
 import { useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import { ease, haptic, native, spring, useReducedMotion } from "../../lib/motion";
+import { usePop } from "../../lib/feedback-hooks";
 import { moneyIn } from "../../lib/dream";
 import { fonts, radius, usePalette, type } from "../../lib/theme";
 import { hostOf } from "../../lib/welcome";
@@ -172,20 +173,29 @@ export function SwipeDeck({ cards, onSwipe, onPick, onSearchNow, onEnough }: { c
   );
 }
 
-/** Pass and Yes under the deck: 58 pt discs holding lux line icons at 24 pt (the text glyphs before them were 23). */
+/**
+ * Pass and Yes under the deck: 58 pt discs holding lux line icons at 24 pt (the text glyphs before them were 23). The
+ * heart pops when Yes keeps a listing (button patterns #5); reduce motion keeps it still.
+ */
 function RoundButton({ label, icon, accent = false, onPress }: { label: string; icon: "close" | "heart"; accent?: boolean; onPress(): void }) {
   const p = usePalette();
   const s = useRef(new Animated.Value(1)).current;
+  const heart = usePop();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPressIn={() => Animated.spring(s, { toValue: 0.92, ...spring.press, useNativeDriver: native }).start()}
       onPressOut={() => Animated.spring(s, { toValue: 1, ...spring.press, useNativeDriver: native }).start()}
-      onPress={onPress}
+      onPress={() => {
+        if (icon === "heart") heart.pop();
+        onPress();
+      }}
     >
       <Animated.View style={{ width: 58, height: 58, borderRadius: 29, alignItems: "center", justifyContent: "center", backgroundColor: accent ? p.accent : p.glassTint, borderWidth: StyleSheet.hairlineWidth, borderColor: accent ? p.accent : p.hair, transform: [{ scale: s }] }}>
-        <Icon name={icon} size={24} color={accent ? p.onAccent : p.ink} />
+        <Animated.View style={{ transform: [{ scale: icon === "heart" ? heart.scale : 1 }] }}>
+          <Icon name={icon} size={24} color={accent ? p.onAccent : p.ink} />
+        </Animated.View>
       </Animated.View>
     </Pressable>
   );

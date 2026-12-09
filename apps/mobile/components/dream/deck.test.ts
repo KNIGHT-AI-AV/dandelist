@@ -38,7 +38,7 @@ vi.mock("react-native", () => {
     useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1, scale: 3 }),
   };
 });
-vi.mock("../../lib/motion", () => ({ ease: { out: 0 }, haptic: { select() {} }, native: false, spring: { snap: {}, press: {} }, useReducedMotion: () => true }));
+vi.mock("../../lib/motion", () => ({ ease: { out: 0 }, haptic: { select() {}, success() {}, error() {} }, native: false, spring: { snap: {}, press: {} }, useReducedMotion: () => true }));
 vi.mock("../../lib/dream", () => ({ moneyIn: () => (cents: number) => `$${cents / 100}` }));
 vi.mock("../../lib/theme", () => ({ fonts: {}, radius: {}, type: { title2: {}, title3: {}, cardPrice: {}, figure: { lineHeight: 16 }, footnote: {}, button: {} }, usePalette: () => ({}) }));
 vi.mock("../../lib/welcome", () => ({ hostOf: (u: string) => u }));
