@@ -305,7 +305,7 @@ export async function searchListings(ctx: DreamCtx, c: Criteria, exclude: string
   }
 
   const checkedAt = now.toISOString();
-  const actor = c.kind === "home" ? homeActor(c) : ctx.apify ? carActor() : undefined;
+  const actor = c.kind === "home" ? homeActor(c) : ctx.apify ? carActor(ctx.life.home?.country) : undefined;
   const portal = actor && ctx.apify
     ? (async () => {
         await ctx.step("portal", "running", `Checking ${actor.market}`);

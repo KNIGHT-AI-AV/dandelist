@@ -190,13 +190,62 @@ const mobileDe: Actor<CarCriteria> = {
   },
 };
 
+/** cars.com's own slug for a make or model: "Prius Prime" is prius_prime, "Mercedes-Benz" is mercedes_benz. */
+const carSlug = (v: string) => v.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+
+/**
+ * Cars.com: the United States (memo23/cars-scraper, about 200 users, checked live on 2026-12-09). Without a zip it
+ * searches nationwide, which suits a buyer who named only the car (help report 9014931a).
+ */
+const carsCom: Actor<CarCriteria> = {
+  id: "memo23~cars-scraper",
+  market: "cars.com",
+  // $0.01 a start and $0.0009 a result on the Free plan, plus a little headroom.
+  worstUsd: 0.01 + MAX_ITEMS * 0.0009 + 0.002,
+  input: (c) => {
+    const model = c.model.toLowerCase().startsWith(c.make.toLowerCase()) ? c.model.slice(c.make.length).trim() : c.model;
+    return {
+      make: carSlug(c.make),
+      model: carSlug(model),
+      stockType: c.condition === "new" ? "new" : c.condition === "used" ? "used" : "all",
+      maxItems: MAX_ITEMS,
+      fetchDetails: false,
+      ...(c.maxPrice && c.currency === "USD" ? { priceMax: Math.round(c.maxPrice) } : {}),
+    };
+  },
+  toListing: (it, checkedAt) => {
+    const url = https(it.url);
+    const price = n(it.price);
+    if (!url || !price) return null;
+    const photo = https(it.primaryThumbnail);
+    const facts = [
+      str(it.stockType),
+      n(it.mileage) ? `${Math.round(n(it.mileage)!).toLocaleString("en-US")} mi` : "",
+      str(it.exteriorColor) ? `${str(it.exteriorColor)[0]!.toUpperCase()}${str(it.exteriorColor).slice(1)}` : "",
+    ].filter(Boolean);
+    return {
+      id: idOf(url),
+      title: str(it.title) || `${str(it.make)} ${str(it.model)}`.trim(),
+      priceCents: Math.round(price * 100),
+      currency: "USD",
+      url,
+      source: "cars.com",
+      images: photo ? [{ url: photo, source: "cars.com" }] : [],
+      facts,
+      status: "verified",
+      checkedAt,
+    };
+  },
+};
+
 export function homeActor(c: HomeCriteria): Actor<HomeCriteria> | undefined {
   const country = c.place?.country.toUpperCase();
   if (country && ["ES", "PT", "IT", "FR"].includes(country)) return idealista;
   if (country === "US") return realtor;
   return undefined;
 }
-export const carActor = (): Actor<CarCriteria> => mobileDe;
+/** The car portal for the buyer's market: cars.com in the United States, mobile.de elsewhere. */
+export const carActor = (country?: string): Actor<CarCriteria> => (country?.toUpperCase() === "US" ? carsCom : mobileDe);
 
 const dayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 
