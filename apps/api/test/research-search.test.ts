@@ -14,12 +14,14 @@ const reply = (n: number, calls: { name: string; args: unknown }[] = [], text = 
   functionCalls: calls.map((c, i) => ({ callId: `c${n}-${i}`, name: c.name, arguments: JSON.stringify(c.args) })),
 });
 
-function run(webSearch?: (q: string) => Promise<{ name: string; url: string }[]>) {
+const ONE_SEARCH = [{ name: "search_web", args: { thought: "Searching for who sells this Daytona today.", query: "Rolex Daytona 116515LN price" } }];
+
+function run(webSearch?: (q: string) => Promise<{ name: string; url: string }[]>, first = ONE_SEARCH) {
   const bodies: Record<string, any>[] = [];
   const meta: Meta = {
     responses: async (body) => {
       bodies.push(body);
-      if (bodies.length === 1) return reply(1, [{ name: "search_web", args: { thought: "Searching for who sells this Daytona today.", query: "Rolex Daytona 116515LN price" } }]) as never;
+      if (bodies.length === 1) return reply(1, first) as never;
       return reply(bodies.length, [], '{"options":[]}') as never;
     },
   };
@@ -46,6 +48,25 @@ describe("research searches the web when the hosted search is on", () => {
     expect(JSON.stringify(bodies[1]!.input)).not.toContain("superclone");
     expect(steps.some((s) => s.type === "search" && s.query === "Rolex Daytona 116515LN price")).toBe(true);
     expect(String(bodies[0]!.instructions)).toMatch(/search_web/);
+  });
+
+  it("runs two searches asked in one turn one after the other, so the second fits the day's search allowance", async () => {
+    // Production 2026-12-09: both Rolex searches started in the same millisecond; the second found its $1.26 reservation
+    // no longer fit research's share of the day and returned nothing.
+    let open = 0, most = 0;
+    const asked: string[] = [];
+    const { done } = run(async (q) => {
+      open++; most = Math.max(most, open); asked.push(q);
+      await new Promise((r) => setTimeout(r, 20));
+      open--;
+      return [{ name: q, url: `https://www.bobswatches.com/${asked.length}` }];
+    }, [
+      { name: "search_web", args: { thought: "New price.", query: "Daytona 116505 price" } },
+      { name: "search_web", args: { thought: "Dealer price.", query: "116505 dealer price" } },
+    ]);
+    await done;
+    expect(asked).toEqual(["Daytona 116505 price", "116505 dealer price"]);
+    expect(most).toBe(1);
   });
 
   it("keeps the old tools when there is no hosted search", async () => {

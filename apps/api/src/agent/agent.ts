@@ -931,6 +931,9 @@ export async function research(meta: Meta, ctx: ResearchContext): Promise<Resear
   const models = new Map<string, ModelCandidate>();
   const tools = [ctx.webSearch ? SEARCH_WEB : { type: "web_search" }, GET_PAGE, FX_RATE, ...(ctx.shopping ? [SHOPPING_SEARCH] : [])];
   let searches = 0;
+  // One search at a time: each reserves its worst case from a shared daily allowance, and two at once did not both
+  // fit (2026-12-09), so the second waits for the first to settle.
+  let searching: Promise<unknown> = Promise.resolve();
   const effort = ctx.effort ?? RESEARCH_EFFORT;
   const reasoning = effort ? { reasoning: { effort } } : {};
   const logSearches = async (r: ResponsesResult) => {
@@ -1004,7 +1007,9 @@ export async function research(meta: Meta, ctx: ResearchContext): Promise<Resear
       searches++;
       await onStep({ type: "search", query, at: at() });
       try {
-        const found = await ctx.webSearch(query);
+        const turn = searching.then(() => ctx.webSearch!(query));
+        searching = turn.catch(() => undefined);
+        const found = await turn;
         // Replica sellers rank for exact references ("Daytona 116505 Super Clone", 2026-12-09): never offered as a page.
         const real = found.filter(({ name: n, url }) => !/super[\s_-]?clone|replica|knock[\s_-]?off|\bfake\b/i.test(`${n} ${url}`));
         return JSON.stringify({ searched_on: at().slice(0, 10), results: real.slice(0, 4).map(({ name: n, url }) => ({ name: n, url })) });
