@@ -23,7 +23,7 @@ it.each(["038","040"])("migrations from %s upgrade additively without rewriting 
     expect(await migrate(db)).toEqual([
       ...(first==="038"?["038_web_billing.sql", "039_web_refund_state.sql"]:[]),
       "040_pick_day.sql","041_upsell_events.sql","042_apple_refresh_token.sql","043_native_purchase_recovery.sql",
-      "044_agent_run_claim.sql","045_research_accounting.sql","046_hosted_hunt_spend.sql","047_shopping_thumbnails.sql","048_hosted_hunt_listing_purpose.sql",
+      "044_agent_run_claim.sql","045_research_accounting.sql","046_hosted_hunt_spend.sql","047_shopping_thumbnails.sql","048_hosted_hunt_listing_purpose.sql","049_no_reuse_of_unpriced_research.sql",
     ]);
     const after = await Promise.all(tables.map(async table => (await db.query(`select * from ${table} order by 1`)).rows.map(row => {
       const {pick_day,upsell_renewals,upsell_paid,apple_refresh_token_encrypted,...old}=row;
@@ -71,7 +71,7 @@ it("replays migration 044 after a crash before recording it and keeps old resear
     const row = (await db.query<{ id: string }>(`insert into agent_runs(user_id, cache_key, draft, answers, created_at, updated_at)
       select $1, $2, $3::jsonb, '[]'::jsonb, $4, $4 where (select count(*) from agent_runs where user_id=$1 and created_at > $5) < 40
       returning id`, [user, "legacy-cache", JSON.stringify({ kind: "do" }), "2026-11-30T01:00Z", "2026-11-29T01:00Z"])).rows[0]!;
-    await db.query("update agent_runs set status='done', result=$1::jsonb, updated_at=$2 where id=$3", [JSON.stringify({ options: [] }), "2026-11-30T01:01Z", row.id]);
+    await db.query("update agent_runs set status='done', result=$1::jsonb, updated_at=$2 where id=$3", [JSON.stringify({ options: [{ label: "Fixture option" }] }), "2026-11-30T01:01Z", row.id]);
     expect((await db.query("select id, status, intent_key from agent_runs where id=$1 and user_id=$2", [row.id, user])).rows)
       .toEqual([{ id: row.id, status: "done", intent_key: null }]);
     expect((await db.query("select id from agent_reusable_run($1,$2,$3,$4,$5,$6,$7)",
