@@ -10,6 +10,7 @@ import { createHostedHunt } from "./hosted-hunt";
 import { santaCatalogPhoto } from "./structured-shopping";
 import { consoleMailer, resendMailer } from "./mailer";
 import { s3MediaStore } from "./media-store";
+import { containerRoleCredentials } from "./nova-search";
 import { EntitlementService } from "./entitlements";
 import { AppleVerifier, Environment } from "./billing/apple";
 import { configureBilling } from "./billing/configure";
@@ -53,6 +54,9 @@ const hostedHunt = createHostedHunt({
     creditOnlyVerified: env.HOSTED_HUNT_APIFY_FREE_VERIFIED,
     shoppingEnabled: env.HOSTED_HUNT_APIFY_SHOPPING_ENABLED,
   } : undefined,
+  // The API's own App Runner role may call Nova 2 Lite with Web Grounding (IAM policy DandelistNovaWebSearch, 2026-12-09).
+  nova: !env.NOVA_SEARCH_OFF && (process.env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI || process.env.AWS_CONTAINER_CREDENTIALS_FULL_URI)
+    ? { credentials: containerRoleCredentials() } : undefined,
 });
 const deps: Parameters<typeof createApp>[0] = {
   db,

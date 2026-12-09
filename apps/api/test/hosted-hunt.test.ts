@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { HAIKU_MODEL } from "@dandelist/meta";
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { migrate, type Db } from "../src/db";
 import { createHostedHunt } from "../src/hosted-hunt";
@@ -362,4 +362,66 @@ it("gives research the search's own result pages when the model answers in prose
   fetcher.mockClear();
   expect(await hunt.find(wish, "research", requestSignal(), SANTA_USER_ID)).toEqual([]);
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+describe("Amazon Nova web search backs up the Claude search (owner, 2026-12-09)", () => {
+  const novaCredentials = async () => ({ accessKeyId: "AKIDFIXTURE", secretAccessKey: "fixture-secret" });
+  const novaPage = "https://watches.example/daytona-116505";
+  const novaReply = () => Response.json({
+    output: { message: { content: [
+      { toolUse: { name: "nova_grounding", toolUseId: "t1", type: "server_tool_use", input: { query: wish } } },
+      { text: "- One retailer lists it at $5,995." },
+      { citationsContent: { citations: [{ location: { web: { domain: "watches.example", url: novaPage } } }] } },
+    ] } },
+    usage: { inputTokens: 200, outputTokens: 100 },
+  });
+  const emptyClaude = async () => {
+    const reply = await claudeReply().json() as { content: { type: string; text?: string; content?: unknown[] }[] };
+    for (const block of reply.content) {
+      if (block.type === "web_search_tool_result") block.content = [];
+      if (block.type === "text") block.text = "I could not find a seller for that.";
+    }
+    return Response.json(reply);
+  };
+  const routed = (claude: () => Promise<Response> | Response) => vi.fn(async (input: string | URL | Request) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    return url.hostname === "bedrock-runtime.us-east-1.amazonaws.com" ? novaReply() : claude();
+  });
+  const bedrockCalls = (fetcher: ReturnType<typeof routed>) =>
+    fetcher.mock.calls.filter(([input]) => String(input instanceof Request ? input.url : input).includes("bedrock-runtime")).length;
+
+  it("asks Nova when Claude's search finds nothing, returns Nova's cited pages and books Nova's real cost", async () => {
+    const fetcher = routed(emptyClaude);
+    const hunt = createHostedHunt({ db, now: () => clock, fetcher: fetcher as typeof fetch,
+      claude: { apiKey: "fixture-claude-key", policy: policy(), workspaceVerified: true }, nova: { credentials: novaCredentials } })!;
+    const found = await hunt.find(wish, "research", requestSignal(), SANTA_USER_ID);
+    expect(found).toEqual([{ name: "watches.example: One retailer lists it at $5,995.", url: novaPage }]);
+    const { rows } = await db.query<{ provider: string; purpose: string; usd: string }>("select provider, purpose, usd::text from hosted_hunt_spend order by provider");
+    expect(rows.map(r => [r.provider, r.purpose])).toEqual([["claude", "santa"], ["nova", "santa"]]);
+    expect(Number(rows[1]!.usd)).toBeCloseTo(0.03 + 200 * 0.33e-6 + 100 * 2.75e-6, 9);
+  });
+
+  it("leaves Nova alone when Claude found pages, and for photo and home searches", async () => {
+    const fetcher = routed(claudeReply);
+    const hunt = createHostedHunt({ db, now: () => clock, fetcher: fetcher as typeof fetch,
+      claude: { apiKey: "fixture-claude-key", policy: policy(), workspaceVerified: true }, nova: { credentials: novaCredentials } })!;
+    expect((await hunt.find(wish, "research", requestSignal(), SANTA_USER_ID)).map(r => r.url)).toContain(href);
+    const empty = routed(emptyClaude);
+    const quiet = createHostedHunt({ db, now: () => clock, fetcher: empty as typeof fetch,
+      claude: { apiKey: "fixture-claude-key", policy: policy(), workspaceVerified: true }, nova: { credentials: novaCredentials } })!;
+    await quiet.find(wish, "photo", requestSignal(), SANTA_USER_ID);
+    await quiet.find("3 bedroom house for sale in Austin, Texas", "homes", requestSignal(), SANTA_USER_ID);
+    expect(bedrockCalls(fetcher) + bedrockCalls(empty)).toBe(0);
+  });
+
+  it("searches with Nova alone when there is no Claude search, and stops at Nova's own daily cap", async () => {
+    const fetcher = routed(() => { throw new Error("Claude is not configured"); });
+    const hunt = createHostedHunt({ db, now: () => clock, fetcher: fetcher as typeof fetch, nova: { credentials: novaCredentials } })!;
+    expect((await hunt.find(wish, "santa", requestSignal(), SANTA_USER_ID)).map(r => r.url)).toEqual([novaPage]);
+    await db.query("insert into hosted_hunt_spend(id, provider, purpose, started_at, cycle_start, usd, settled_at) values ($1, 'nova', 'santa', $2, $3, 1.5, $2)",
+      [randomUUID(), clock.toISOString(), cycleStart]);
+    fetcher.mockClear();
+    expect(await hunt.find(wish, "santa", requestSignal(), SANTA_USER_ID)).toEqual([]);
+    expect(bedrockCalls(fetcher)).toBe(0);
+  });
 });

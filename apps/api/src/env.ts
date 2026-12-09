@@ -71,6 +71,8 @@ const schema = z.object({
   // Agent-made pictures are stored in the media bucket and served at PUBLIC_API_URL/media/<key>.
   MEDIA_BUCKET: z.string().optional(),
   AWS_REGION: z.string().default("us-east-1"),
+  /** Turns off the Amazon Nova backup search, which otherwise runs wherever the App Runner role is available. */
+  NOVA_SEARCH_OFF: flag,
   MEDIA_CUTOUTS: flag,
   MEDIA_GENERATE: flag,
   MEDIA_UPSCALE: flag,
