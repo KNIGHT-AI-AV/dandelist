@@ -1005,7 +1005,9 @@ export async function research(meta: Meta, ctx: ResearchContext): Promise<Resear
       await onStep({ type: "search", query, at: at() });
       try {
         const found = await ctx.webSearch(query);
-        return JSON.stringify({ searched_on: at().slice(0, 10), results: found.slice(0, 4).map(({ name: n, url }) => ({ name: n, url })) });
+        // Replica sellers rank for exact references ("Daytona 116505 Super Clone", 2026-12-09): never offered as a page.
+        const real = found.filter(({ name: n, url }) => !/super[\s_-]?clone|replica|knock[\s_-]?off|\bfake\b/i.test(`${n} ${url}`));
+        return JSON.stringify({ searched_on: at().slice(0, 10), results: real.slice(0, 4).map(({ name: n, url }) => ({ name: n, url })) });
       } catch (e) {
         return JSON.stringify({ error: (e as Error).message });
       }

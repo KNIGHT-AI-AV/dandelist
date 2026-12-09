@@ -401,7 +401,7 @@ export function agentRoutes(deps: AgentDeps) {
     })();
     const webSearch = hosted && !modelSearches
       // Tied to this research's own admission, as Retake's searches are: a search outside an admitted request is refused.
-      ? async (query: string) => (await hosted.find(query, "santa", AbortSignal.any([stop.signal, deadline]), userId, !!deps.entitlementsEnabled)).map(({ name, url }) => ({ name, url }))
+      ? async (query: string) => (await hosted.find(query, "research", AbortSignal.any([stop.signal, deadline]), userId, !!deps.entitlementsEnabled)).map(({ name, url }) => ({ name, url }))
       : undefined;
     const fast: { result: ReturnType<typeof resultOf> | null } = { result: null };
     const hunt = huntWish(withNotes(researchFor("hunt", AbortSignal.any([stop.signal, deadline])), notes), {

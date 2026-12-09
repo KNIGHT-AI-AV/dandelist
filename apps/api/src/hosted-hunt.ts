@@ -12,7 +12,8 @@ import { membershipReservation } from "./membership-lifecycle";
 import { directSellerUrl, type SellerCandidate } from "./seller-candidates";
 import { readShoppingListings, SHOPPING_RUN_CAP, type StructuredShopping } from "./structured-shopping";
 
-type Purpose = "photo" | "santa" | "listing" | "homes";
+/** "research" is a wish search for the price research (agent.ts search_web): Santa's exact-wish search, booked as Santa. */
+type Purpose = "photo" | "santa" | "listing" | "homes" | "research";
 /** A search result, or for a home search a home Claude named and cited from one. */
 export type HuntRow = SellerCandidate & { home?: SearchHome };
 type Discovery = (query: string, purpose: Purpose, signal: AbortSignal, userId: string, requireAdmission?: boolean) => Promise<HuntRow[]>;
@@ -171,10 +172,11 @@ export function createHostedHunt(opts: HuntOptions): HostedHunt | undefined {
       const cycleStart = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString();
       const cycleEnd = Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1);
       // Dream's listing searches stop at a share of the shared caps, so Santa and Retake always keep the rest (DL-7 review).
-      const share = purpose === "listing" || purpose === "homes" ? LISTING_CAP_SHARE : 1;
+      const share = purpose === "listing" || purpose === "homes" || purpose === "research" ? LISTING_CAP_SHARE : 1;
       const cycleCap = Math.min(limits.monthlyUsd!, limits.totalUsd) * share;
-      // A home search is a listing search in the ledger (sql/048 allows photo, santa and listing only).
-      return useBudget("claude", purpose === "homes" ? "listing" : purpose, { max: reserveUsd, dayCap: limits.dailyUsd * share, cycleCap, cycleStart, cycleEnd, providerUsage: 0 },
+      // A home search is a listing search and a research search a Santa one in the ledger (sql/048 allows photo, santa and
+      // listing only).
+      return useBudget("claude", purpose === "homes" ? "listing" : purpose === "research" ? "santa" : purpose, { max: reserveUsd, dayCap: limits.dailyUsd * share, cycleCap, cycleStart, cycleEnd, providerUsage: 0 },
         signal, userId, requireAdmission, async (markSent) => {
           const result = await new ClaudeClient({ apiKey: claude.apiKey, model: HAIKU_MODEL, fast: false,
             maxTokens: body.max_output_tokens, maxRetries: 0, maxResumes: 0, maxSearchUses: 1,
@@ -195,7 +197,10 @@ export function createHostedHunt(opts: HuntOptions): HostedHunt | undefined {
             // The search's own result pages come too: a broker's page among them can still be read for its listings.
             : purpose === "homes" ? [...homesFromAnswer(result.raw, (u) => { const d = directSellerUrl(u); return d ? returned.get(d) : undefined; }),
               ...claudeCandidates(result.text, sourceRows, undefined, true)]
-            : claudeCandidates(result.text, sourceRows, purpose === "photo" ? query : undefined, purpose === "listing");
+            // Research keeps the search's own result pages too, as a listing search does: Haiku often answers in prose,
+            // which left a Rolex research with nothing to open (2026-12-09). Research reads each page and keeps only a
+            // price the seller's own page states.
+            : claudeCandidates(result.text, sourceRows, purpose === "photo" ? query : undefined, purpose === "listing" || purpose === "research");
           return { result: resultCandidates, usd: result.costUsd };
         });
     }, async (_dispatch, run) => run(), () => opts.now().getTime());

@@ -338,3 +338,28 @@ it("serves the normalized public shopping thumbnail by a stable signed reference
   expect(await readStoredShoppingPhoto(token, db, "different-secret", clock)).toBeUndefined();
   expect(await readStoredShoppingPhoto(token, db, secret, new Date("2027-02-01T00:00:00Z"))).toBeUndefined();
 });
+
+it("gives research the search's own result pages when the model answers in prose, books it as a wish search, and keeps it to its share (2026-12-09)", async () => {
+  // Production 2026-12-09: research's exact-wish searches for a Rolex Daytona came back with 0 rows twice, since Haiku
+  // answered in prose and only model-picked links were kept, so research opened nothing and found no price.
+  let sent = "";
+  const fetcher = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+    sent = String(init?.body);
+    const reply = await claudeReply().json() as { content: { type: string; text?: string }[] };
+    for (const block of reply.content) if (block.type === "text") block.text = "Authorized dealers list it near list price; the grey market asks more.";
+    return Response.json(reply);
+  });
+  const hunt = createHostedHunt({ db, now: () => clock, fetcher: fetcher as typeof fetch,
+    claude: { apiKey: "fixture-claude-key", policy: policy(), workspaceVerified: true } })!;
+  const found = await hunt.find(wish, "research", requestSignal(), SANTA_USER_ID);
+  expect(found.map((row) => row.url)).toEqual(expect.arrayContaining([href, "https://shop.example/alternative/1"]));
+  expect(sent).toMatch(/this exact wish/);
+  expect((await db.query<{ purpose: string }>("select purpose from hosted_hunt_spend")).rows.map((row) => row.purpose)).toEqual(["santa"]);
+  // Its share of the day matches a listing search's, so Santa and Retake keep theirs.
+  await db.query("delete from hosted_hunt_spend");
+  await db.query("insert into hosted_hunt_spend(id, provider, purpose, started_at, cycle_start, usd, settled_at) values ($1, 'claude', 'photo', $2, $3, 1, $2)",
+    [randomUUID(), clock.toISOString(), new Date(Date.UTC(clock.getUTCFullYear(), clock.getUTCMonth(), 1)).toISOString()]);
+  fetcher.mockClear();
+  expect(await hunt.find(wish, "research", requestSignal(), SANTA_USER_ID)).toEqual([]);
+  expect(fetcher).not.toHaveBeenCalled();
+});

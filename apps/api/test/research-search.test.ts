@@ -36,12 +36,14 @@ describe("research searches the web when the hosted search is on", () => {
     const asked: string[] = [];
     const { bodies, steps, done } = run(async (q) => {
       asked.push(q);
-      return [{ name: "Bob's Watches", url: "https://www.bobswatches.com/rolex-daytona-116515ln.html" }];
+      return [{ name: "Bob's Watches", url: "https://www.bobswatches.com/rolex-daytona-116515ln.html" },
+        { name: "Buy Rolex Daytona 116505 Super Clone", url: "https://superclonewatches.com/product/rolex-daytona-116505-super-clone/" }];
     });
     await done;
     expect(bodies[0]!.tools.map((t: { name?: string; type: string }) => t.name ?? t.type)).toEqual(["search_web", "get_page", "fx_rate"]);
     expect(asked).toEqual(["Rolex Daytona 116515LN price"]);
     expect(JSON.stringify(bodies[1]!.input)).toContain("bobswatches.com/rolex-daytona-116515ln.html");
+    expect(JSON.stringify(bodies[1]!.input)).not.toContain("superclone");
     expect(steps.some((s) => s.type === "search" && s.query === "Rolex Daytona 116515LN price")).toBe(true);
     expect(String(bodies[0]!.instructions)).toMatch(/search_web/);
   });
