@@ -247,7 +247,8 @@ export function dreamRoutes(deps: DreamDeps) {
     const modelSearches = (() => {
       try { return admittedInferencePolicy(deps.inference, deps.now().getTime()).funding.capabilities.includes("web-search"); } catch { return false; }
     })();
-    const listingHunt = hosted && !modelSearches ? (query: string, signal: AbortSignal) => hosted.find(query, "listing", signal, userId) : undefined;
+    const listingHunt = hosted && !modelSearches
+      ? (query: string, signal: AbortSignal, homes?: boolean) => hosted.find(query, homes ? "homes" : "listing", signal, userId) : undefined;
     const ctxFor = (emit: DreamCtx["emit"], budget: TurnBudget, signal: AbortSignal): DreamCtx => {
       const { responses } = inferenceFor(deps, userId, "dream", { personUsd: USER_DAILY_USD, signal, sessionId });
       const meta: Meta = {

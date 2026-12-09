@@ -6,6 +6,7 @@ import { pageShowsPrice } from "../agent/tools";
 import { areaFact, carActor, homeActor, runActor } from "./apify";
 import { SEARCH_INCLUDE, TurnLimitError, count, json, searchResults, strictObject, type DreamCtx } from "./context";
 import { FEATURE_PATTERNS, NOT_A_SOURCE, featurePattern, readListing, statedFee, type ListingPage } from "./pages";
+import { NO_READ_HOSTS, type SearchHome } from "./search-homes";
 import type { CarCriteria, Criteria, HomeCriteria } from "./types";
 
 /**
@@ -137,6 +138,41 @@ const hostOf = (u: string) => {
   }
 };
 const idOf = (url: string) => createHash("sha256").update(url).digest("hex").slice(0, 16);
+
+/** The hosted search's second wording for a home: a different phrasing surfaces different results pages. */
+function homeQueries(c: HomeCriteria): string[] {
+  const what = /villa|house|mansion|apartment|penthouse|estate|farmhouse|loft|condo|townhouse/i.exec(c.notes)?.[0]?.toLowerCase() ?? "home";
+  const second = [c.bedrooms ? `${c.bedrooms} bedroom` : "", `${what} listings for sale in ${c.place?.label ?? "the place named"}`, "price beds baths",
+    c.maxPrice ? `under ${Math.round(c.maxPrice)} ${c.currency}` : ""].filter(Boolean).join(" ");
+  return [listingQuery(c), second];
+}
+
+/**
+ * A home Claude named from a search result (search-homes.ts). Its card links to the cited page, with the address after
+ * the # so two homes from one results page stay two cards; no page is read, so it is an estimate with no photo.
+ */
+function fromSearchHome(c: HomeCriteria, row: { name: string; url: string; home: SearchHome }, checkedAt: string): Found | null {
+  const { home } = row;
+  const dollars = c.currency.toUpperCase() === "USD";
+  if (dollars && c.maxPrice && home.price > c.maxPrice * 1.15) return null;
+  if (c.bedrooms && home.beds && home.beds < c.bedrooms) return null;
+  if (rentLike(home.price, "USD", row.name)) return null;
+  const url = `${cleanUrl(row.url).split("#")[0]}#${encodeURIComponent(home.address)}`;
+  const facts = [
+    home.beds ? `${home.beds} ${home.beds === 1 ? "bedroom" : "bedrooms"}` : "",
+    home.baths ? `${home.baths} ${home.baths === 1 ? "bathroom" : "bathrooms"}` : "",
+    home.sqft ? `${home.sqft.toLocaleString("en-US")} sq ft` : "",
+    "Price from search results",
+  ].filter(Boolean);
+  return {
+    listing: {
+      id: idOf(url), title: home.address, priceCents: Math.round(home.price * 100), currency: "USD", url, source: hostOf(row.url),
+      images: [], facts, ...(c.place ? { region: c.place.label } : {}), status: "estimate", checkedAt,
+    },
+    extra: { ...(home.beds ? { bedrooms: home.beds } : {}), ...(home.sqft ? { floorM2: Math.round(home.sqft * 0.092903) } : {}) },
+    score: 2 + (c.bedrooms && home.beds && home.beds >= c.bedrooms ? 1 : 0),
+  };
+}
 
 /** Feature facts a page states, the person's own wishes first. */
 function featureFacts(text: string, wanted: string[]): { facts: string[]; matched: number } {
@@ -288,6 +324,8 @@ type CacheRow = { listings: unknown; created_at: string | Date };
 /** Finds listings for the criteria, leaving out any already shown. */
 /** How long one hosted listing search may take before the hunt reads what it has. */
 const HOSTED_SEARCH_MS = 45_000;
+/** A first home search that names this many homes fills a deck with the pages it can read; no second search. */
+const ENOUGH_HOMES = 6;
 
 export async function searchListings(ctx: DreamCtx, c: Criteria, exclude: string[]): Promise<Found[]> {
   const key = criteriaKey(c);
@@ -321,10 +359,34 @@ export async function searchListings(ctx: DreamCtx, c: Criteria, exclude: string
   let cands: z.infer<typeof candidate>[] = [];
   const cited = new Set<string>();
   let results: { url: string; title: string }[] = [];
+  const fromSearch: Found[] = [];
   if (ctx.hunt) {
     // The main model route has no web search here: the hosted, credit-only search finds the listing pages (DL-7).
     try {
-      const rows = await ctx.hunt(listingQuery(c), AbortSignal.timeout(HOSTED_SEARCH_MS));
+      const hunt = ctx.hunt;
+      // A US home search asks twice in two wordings; Claude names the homes each results page shows (search-homes.ts
+      // reads US addresses and dollar prices only, so elsewhere the hunt keeps reading listing pages as before).
+      const usHomes = c.kind === "home" && c.place?.country.toUpperCase() === "US";
+      const all: Awaited<ReturnType<typeof hunt>> = [];
+      if (usHomes) {
+        const [first, second] = homeQueries(c);
+        all.push(...await hunt(first!, AbortSignal.timeout(HOSTED_SEARCH_MS), true).catch(() => []));
+        // Each search reserves its worst-case charge from the day's listing share, so the second waits for the first to
+        // settle, and runs only when the first named too few homes and the turn has time for it.
+        if (all.filter((r) => r.home).length < ENOUGH_HOMES && Date.now() + HOSTED_SEARCH_MS < ctx.budget.wrapAt) {
+          all.push(...await hunt(second!, AbortSignal.timeout(HOSTED_SEARCH_MS), true).catch(() => []));
+        }
+      } else all.push(...await hunt(listingQuery(c), AbortSignal.timeout(HOSTED_SEARCH_MS)));
+      if (usHomes) {
+        const named = new Set<string>();
+        for (const r of all) {
+          if (!r.home || named.has(r.home.address.toLowerCase())) continue;
+          named.add(r.home.address.toLowerCase());
+          const f = fromSearchHome(c, { name: r.name, url: r.url, home: r.home }, checkedAt);
+          if (f && !seen.has(f.listing.url)) fromSearch.push(f);
+        }
+      }
+      const rows = all.filter((r) => !r.home);
       results = rows.map((r) => ({ url: r.url, title: r.name }));
       // The hosted search already picked these as listing pages; a results page among them still only lends its links.
       cands = rows.filter((r) => /^https?:\/\//i.test(r.url) && !seen.has(cleanUrl(r.url))).map((r) => ({ url: r.url, title: r.name.slice(0, 300), ...(priceIn(r.name) ?? { price: 0, currency: c.currency }) }));
@@ -358,6 +420,8 @@ export async function searchListings(ctx: DreamCtx, c: Criteria, exclude: string
   const returned = new Map(results.map((r) => [cleanUrl(r.url), r]));
   const shown = (u: string) => (returned.size ? returned.has(cleanUrl(u)) : !cited.size || cited.has(cleanUrl(u)));
   const usable = (u: string) => !seen.has(cleanUrl(u)) && !NOT_A_SOURCE.test(hostOf(u)) && !/\bpdf\b|\.pdf$/i.test(u);
+  // Zillow, Redfin, realtor.com and the rest forbid automated reads: their pages are never fetched (search-homes.ts).
+  const noRead = (u: string) => NO_READ_HOSTS.test(hostOf(u));
   const picked = cands.filter((x) => shown(x.url) && usable(x.url));
   const isPicked = (u: string) => picked.some((p) => cleanUrl(p.url) === cleanUrl(u));
   const asCand = (r: { url: string; title: string }) => ({ url: r.url, title: r.title, ...(priceIn(r.title) ?? { price: 0, currency: c.currency }) });
@@ -366,7 +430,9 @@ export async function searchListings(ctx: DreamCtx, c: Criteria, exclude: string
   const indexes = [...returned.values()].filter((r) => usable(r.url) && !isPicked(r.url) && !looksLikeListing(r)).map(asCand);
   const indexUrls = new Set(indexes.map((x) => cleanUrl(x.url)));
   const unique = [...new Map([...picked, ...listingsFound, ...indexes].map((x) => [cleanUrl(x.url), x])).values()].slice(0, MAX_CANDIDATES);
-  await ctx.step("search", "done", unique.length ? `Found ${count(unique.length, "page")} to check` : "The web search found no listings");
+  const toCheck = unique.filter((x) => !noRead(x.url)).length;
+  await ctx.step("search", "done", fromSearch.length ? `Found ${count(fromSearch.length, "home")} in search results${toCheck ? ` and ${count(toCheck, "page")} to check` : ""}`
+    : unique.length ? `Found ${count(unique.length, "page")} to check` : "The web search found no listings");
 
   let done = 0;
   let planned = 0;
@@ -380,9 +446,13 @@ export async function searchListings(ctx: DreamCtx, c: Criteria, exclude: string
       if (!f && page.ok) links.push(...page.links.filter((l) => usable(l)));
       done++;
       if (done < planned) await ctx.step("read", "running", `Read ${done} of ${count(planned, "page")}`);
-      if (!f && !page.ok && REFUSED.has(page.status) && !/Not a web page|private/.test(page.error ?? "") && cand.price > 0 && shown(cand.url)) {
-        // A portal that refused our read, but whose listing the search itself showed: kept as an estimate, last. A rental
-        // in a home search is dropped here too, read from the search result's own title.
+      // A portal that refused our read, but whose listing the search itself showed: kept as an estimate, last.
+      if (!f && !page.ok && REFUSED.has(page.status) && !/Not a web page|private/.test(page.error ?? "")) return fromResult(cand);
+      return f;
+  };
+  /** A listing as the search result showed it, its price from the result's own title; a rental in a home search is dropped. */
+  function fromResult(cand: z.infer<typeof candidate>): Found | null {
+        if (!(cand.price > 0) || !shown(cand.url)) return null;
         if (c.kind === "home" && rentLike(cand.price, /^[A-Za-z]{3}$/.test(cand.currency) ? cand.currency : c.currency, cand.title)) return null;
         const url = cleanUrl(cand.url);
         return {
@@ -402,16 +472,20 @@ export async function searchListings(ctx: DreamCtx, c: Criteria, exclude: string
           extra: {},
           score: -5,
         } satisfies Found;
-      }
-      return f;
-  };
+  }
 
-  const toRead = unique.slice(0, ctx.budget.pages(Math.min(MAX_READS, unique.length)));
+  const readable = unique.filter((x) => !noRead(x.url));
+  const toRead = readable.slice(0, ctx.budget.pages(Math.min(MAX_READS, readable.length)));
   planned = toRead.length;
   if (toRead.length) await ctx.step("read", "running", `Reading ${count(toRead.length, "page")}`);
   const found = (await pool(toRead, READ_CONCURRENCY, readOne)).filter((f): f is Found => !!f);
+  // A portal's result is kept only as the search showed it, its price from the result's own title: never a read.
+  for (const cand of unique.filter((x) => noRead(x.url) && !indexUrls.has(cleanUrl(x.url)))) {
+    const f = fromResult(cand);
+    if (f) found.push(f);
+  }
   const short = DECK_SIZE - found.filter((f) => f.listing.status === "verified").length;
-  const follow = [...new Set(links.map(cleanUrl))].filter((u) => !toRead.some((t) => cleanUrl(t.url) === u) && !found.some((f) => f.listing.url === u));
+  const follow = [...new Set(links.map(cleanUrl))].filter((u) => !noRead(u) && !toRead.some((t) => cleanUrl(t.url) === u) && !found.some((f) => f.listing.url === u));
   if (short > 0 && follow.length) {
     const next = follow.slice(0, ctx.budget.pages(Math.min(FOLLOW_READS, short + 2, follow.length)));
     planned += next.length;
@@ -420,11 +494,12 @@ export async function searchListings(ctx: DreamCtx, c: Criteria, exclude: string
   }
   const fromPortal = (await portal).map((l) => ({ listing: l, extra: {}, score: 5 + (l.images.length ? 2 : 0) }) satisfies Found);
   const byUrl = new Map<string, Found>();
-  for (const f of [...fromPortal, ...found]) if (!byUrl.has(f.listing.url) && !seen.has(f.listing.url)) byUrl.set(f.listing.url, f);
+  for (const f of [...fromPortal, ...fromSearch, ...found]) if (!byUrl.has(f.listing.url) && !seen.has(f.listing.url)) byUrl.set(f.listing.url, f);
   const all = [...byUrl.values()].sort((a, b) => b.score - a.score);
   // The count is of the priced listings this search shows, the portal's included: counting only the pages read said
   // "0 listings show their price" above cards that all showed one (production 2026-12-09).
-  const shownPriced = all.slice(0, DECK_SIZE).filter((f) => f.listing.status === "verified").length;
+  // A home priced from the search results shows its price on its card too (search-homes.ts).
+  const shownPriced = all.slice(0, DECK_SIZE).filter((f) => f.listing.status === "verified" || (f.listing.status === "estimate" && f.listing.priceCents > 0)).length;
   if (planned) await ctx.step("read", "done", `Read ${count(planned, "page")}; ${shownPriced} ${shownPriced === 1 ? "listing shows its" : "listings show their"} price`);
   if (all.length) {
     await ctx.db.query(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaFact, homeActor, runActor } from "../src/dream/apify";
+import { areaFact, homeActor, realtor, runActor } from "../src/dream/apify";
 import type { HomeCriteria } from "../src/dream/types";
 
 // The item shape epctex/realtor-scraper returned on 2026-12-08 for the owner's Manhattan brief (DL-7): the price is a
@@ -29,10 +29,17 @@ function ctxCapturing(items: unknown[]) {
   return { ctx, sent };
 }
 
+describe("no realtor.com in the hunt (owner's pick, 2026-12-09)", () => {
+  it("runs no portal actor for a US home: realtor.com's terms forbid scraping and the Free plan sent demo rows", () => {
+    expect(homeActor(manhattan)).toBeUndefined();
+    expect(homeActor({ ...manhattan, place: { country: "ES", label: "Madrid" } } as never)?.id).toMatch(/idealista/);
+  });
+});
+
 describe("realtor.com listings (DL-7)", () => {
   it("reads the price, photos and place from the actor's own fields", async () => {
     const { ctx } = ctxCapturing([ITEM]);
-    const { listings } = await runActor(ctx, homeActor(manhattan)!, manhattan);
+    const { listings } = await runActor(ctx, realtor, manhattan);
     expect(listings).toHaveLength(1);
     const l = listings[0]!;
     expect(l.priceCents).toBe(1_000_000_000);
@@ -46,7 +53,7 @@ describe("realtor.com listings (DL-7)", () => {
 
   it("searches the named place and asks for apartments when the brief is a loft or penthouse", async () => {
     const { ctx, sent } = ctxCapturing([]);
-    await runActor(ctx, homeActor(manhattan)!, manhattan);
+    await runActor(ctx, realtor, manhattan);
     expect(sent[0]!.search).toBe("Manhattan, New York");
     expect(sent[0]!.type).toEqual(expect.arrayContaining(["condo", "coop"]));
     expect(sent[0]!.type).not.toContain("single-family-home");
@@ -55,7 +62,7 @@ describe("realtor.com listings (DL-7)", () => {
   it("still asks for houses when the brief is a house", async () => {
     const { ctx, sent } = ctxCapturing([]);
     const house = { ...manhattan, place: { country: "US", label: "Austin, Texas", region: "TX", city: "Austin" }, styles: ["modern"], notes: "modern house with a pool" } as HomeCriteria;
-    await runActor(ctx, homeActor(house)!, house);
+    await runActor(ctx, realtor, house);
     expect(sent[0]!.type).toContain("single-family-home");
   });
 });
@@ -75,14 +82,14 @@ describe("portal runs on the Free-plan account (DL-7 review)", () => {
 
   it("runs while the month's included credit leaves Santa and Retake their reserve", async () => {
     const { ctx, calls } = ctxWithLimits(1);
-    const r = await runActor(ctx, homeActor(manhattan)!, manhattan);
+    const r = await runActor(ctx, realtor, manhattan);
     expect(r.listings).toHaveLength(1);
     expect(calls.filter((u) => u.includes("/acts/"))).toHaveLength(1);
   });
 
   it("skips the portal once running it would eat into that reserve", async () => {
     const { ctx, calls } = ctxWithLimits(2.99);
-    const r = await runActor(ctx, homeActor(manhattan)!, manhattan);
+    const r = await runActor(ctx, realtor, manhattan);
     expect(r).toMatchObject({ listings: [], skipped: "cap" });
     expect(calls.filter((u) => u.includes("/acts/"))).toHaveLength(0);
   });
@@ -94,7 +101,7 @@ describe("portal runs on the Free-plan account (DL-7 review)", () => {
       now: () => new Date("2026-12-08T05:00:00Z"),
       db: { query: async () => ({ rows: [{ spent: "0" }] }) }, userId: "u1",
     } as never;
-    expect(await runActor(ctx, homeActor(manhattan)!, manhattan)).toMatchObject({ listings: [], skipped: "cap" });
+    expect(await runActor(ctx, realtor, manhattan)).toMatchObject({ listings: [], skipped: "cap" });
     expect(calls.filter((u) => u.includes("/acts/"))).toHaveLength(0);
   });
 });
@@ -102,7 +109,7 @@ describe("portal runs on the Free-plan account (DL-7 review)", () => {
 describe("home size in the buyer's units (production 2026-12-09: a US buyer saw 235 m²)", () => {
   it("shows realtor.com sizes in square feet, as the listing gives them", async () => {
     const { ctx } = ctxCapturing([ITEM]);
-    const { listings } = await runActor(ctx, homeActor(manhattan)!, manhattan);
+    const { listings } = await runActor(ctx, realtor, manhattan);
     expect(listings[0]!.facts).toContain("4,000 sq ft");
     expect(listings[0]!.facts.some((f) => f.includes("m²"))).toBe(false);
   });

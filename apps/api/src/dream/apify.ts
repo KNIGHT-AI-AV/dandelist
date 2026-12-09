@@ -93,7 +93,8 @@ const idealista: Actor<HomeCriteria> = {
 };
 
 /** Realtor.com: the United States (epctex/realtor-scraper, about 1,900 users, updated 2026-10-27). */
-const realtor: Actor<HomeCriteria> = {
+/** Retired from the hunt on 2026-12-09 (terms; demo rows on the Free plan). Kept for its readers' tests. */
+export const realtor: Actor<HomeCriteria> = {
   id: "epctex~realtor-scraper",
   market: "realtor.com",
   worstUsd: 0.03,
@@ -245,7 +246,8 @@ export const areaFact = (m2: number, country?: string): string =>
 export function homeActor(c: HomeCriteria): Actor<HomeCriteria> | undefined {
   const country = c.place?.country.toUpperCase();
   if (country && ["ES", "PT", "IT", "FR"].includes(country)) return idealista;
-  if (country === "US") return realtor;
+  // No realtor.com: its terms forbid scraping, and on the Free plan the actor returned only demo rows from 08:51Z on
+  // 2026-12-09. US homes come from Claude's cited web search instead (search-homes.ts, owner's pick).
   return undefined;
 }
 /** The car portal for the buyer's market: cars.com in the United States, mobile.de elsewhere. */

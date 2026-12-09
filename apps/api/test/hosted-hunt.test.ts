@@ -92,6 +92,38 @@ it("keeps the search's own result pages for a listing search when the model answ
   expect(santa).toEqual([]);
 });
 
+it("reads each home Claude names and cites from a result, books it as a listing search, and drops uncited homes (2026-12-09)", async () => {
+  const page = "https://www.homes.com/austin-tx/3-bedroom/";
+  let sent: { max_tokens?: number; system?: unknown } = {};
+  const fetcher = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+    sent = JSON.parse(String(init?.body));
+    const use = "srvtoolu_homes";
+    const cite = { type: "web_search_result_location", url: page, title: "3-Bedroom Homes for Sale in Austin, TX", encrypted_index: "x", cited_text: "7200 Cordoba Dr" };
+    return Response.json({
+      id: "msg_homes", type: "message", role: "assistant", model: HAIKU_MODEL, stop_reason: "end_turn",
+      content: [
+        { type: "server_tool_use", id: use, name: "web_search", input: { query: "3+ bedroom house for sale in Austin" } },
+        { type: "web_search_tool_result", tool_use_id: use, content: [{ type: "web_search_result", url: page, title: "3-Bedroom Homes for Sale in Austin, TX" }] },
+        { type: "text", text: "Here are the homes:\n- " },
+        { type: "text", text: "7200 Cordoba Dr, Austin, TX 78724", citations: [cite] },
+        { type: "text", text: " is listed at $699,999 (3 beds).\n- 1 Uncited St, Austin, TX 78701 is listed at $500,000.\n" },
+      ],
+      usage: { input_tokens: 1000, output_tokens: 100, server_tool_use: { web_search_requests: 1 } },
+    });
+  });
+  const hunt = createHostedHunt({ db, now: () => clock, fetcher: fetcher as typeof fetch,
+    claude: { apiKey: "fixture-claude-key", policy: policy(), workspaceVerified: true } })!;
+  const found = await hunt.find("3+ bedroom house for sale in Austin, Texas", "homes", requestSignal(), SANTA_USER_ID);
+  expect(found).toEqual([
+    { name: "7200 Cordoba Dr, Austin, TX 78724", url: page, home: { address: "7200 Cordoba Dr, Austin, TX 78724", price: 699_999, beds: 3 } },
+    { name: "3-Bedroom Homes for Sale in Austin, TX", url: page },
+  ]);
+  expect(JSON.stringify(sent.system)).toMatch(/each individual home for sale/);
+  // The funding policy's output cap still binds: 512 here, 1,536 once the policy allows it.
+  expect(sent.max_tokens).toBe(512);
+  expect((await db.query<{ purpose: string }>("select purpose from hosted_hunt_spend")).rows.map((row) => row.purpose)).toEqual(["listing"]);
+});
+
 it("stops Dream listing searches early so Santa and Retake keep their share of the day (DL-7 review)", async () => {
   // $1 already spent today of the shared $3: a listing search would leave Santa and Retake too little, a wish search still runs.
   await db.query("insert into hosted_hunt_spend(id, provider, purpose, started_at, cycle_start, usd, settled_at) values ($1, 'claude', 'photo', $2, $3, 1, $2)",

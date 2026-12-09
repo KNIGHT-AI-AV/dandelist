@@ -4,6 +4,7 @@ import type { Fetcher } from "../agent/tools";
 import type { Arrangeable } from "../arrange";
 import type { Db } from "../db";
 import type { JobView } from "./jobs";
+import type { SearchHome } from "./search-homes";
 import type { DreamState, TranscriptEntry } from "./types";
 
 /** Per-turn ceilings, so one message can't run up an unbounded bill or keep a phone waiting for minutes. */
@@ -77,7 +78,8 @@ export interface DreamCtx {
    * Listing discovery through the hosted, credit-only search (hosted-hunt.ts) when the main model route has no web
    * search: the listing hunt asks it for listing pages instead of asking the model to search (DL-7).
    */
-  hunt?: (query: string, signal: AbortSignal) => Promise<{ name: string; url: string }[]>;
+  /** The hosted search. With `homes`, rows may carry a home Claude named and cited from a result (search-homes.ts). */
+  hunt?: (query: string, signal: AbortSignal, homes?: boolean) => Promise<{ name: string; url: string; home?: SearchHome }[]>;
   userId: string;
   sessionId: string;
   life: LifeContext;

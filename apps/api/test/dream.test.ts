@@ -335,41 +335,96 @@ describe("listing search without the model's own web search (DL-7)", () => {
       life: { home: { country: "US", label: "San Francisco" }, currency: "EUR" },
       meta: { responses: async (b: Record<string, any>) => { modelCalls.push(b); return { id: "r", text: "", citations: [], functionCalls: [], searchQueries: [], raw: {} }; } },
       budget: new TurnBudget(Date.now() + 60_000), emit: async () => undefined, step: async () => undefined,
-      hunt: async (query: string) => { asked.push(query); return ROUND_1.slice(0, 3).map(({ url, title }) => ({ name: title, url })); },
+      hunt: async (query: string, _s: AbortSignal, homes?: boolean) => { asked.push(`${homes ? "homes" : "listing"}:${query}`); return ROUND_1.slice(0, 3).map(({ url, title }) => ({ name: title, url })); },
     } as unknown as DreamCtx;
     const criteria = { kind: "home", place: { country: "MT", label: "Malta" }, away: true, styles: ["modern"], features: ["pool", "sea view"], avoid: [], bedrooms: 4, maxPrice: null, currency: "EUR", notes: "villa" } as never;
     const found = await searchListings(ctx, criteria, []);
     // The reader keeps pages that show their own price (Sliema's structured offer); before DL-7 the hunt found nothing.
     expect(found.map((f) => [f.listing.url, f.listing.status])).toEqual([[`${IP}.21/villa-sliema`, "verified"]]);
-    expect(asked[0]).toMatch(/4\+ bedroom modern villa for sale in Malta with pool, sea view/i);
+    // Outside the US the hunt reads listing pages: the cited-homes reader knows US addresses only (2026-12-09).
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(/^listing:4\+ bedroom modern villa for sale in Malta with pool, sea view/i);
     expect(modelCalls.some((b) => (b.tools ?? []).some((t: { type: string }) => t.type === "web_search"))).toBe(false);
   });
 });
 
 describe("the read step's price count (production 2026-12-09)", () => {
-  it("counts the priced listings it shows, portal listings included, not only the pages it read", async () => {
+  it("counts the priced listings it shows, search-priced homes included, not only the pages it read", async () => {
     const steps: string[] = [];
-    await signIn("pricecount@example.invalid");
-    const userId = (await db.query<{ id: string }>("select id from users where email = 'pricecount@example.invalid'")).rows[0]!.id;
-    const item = (n: number) => ({
-      price: String(500_000 + n), url: `https://www.realtor.com/realestateandhomes-detail/Miami_FL_3313${n}_M1-${n}`, status: "for_sale", beds: 2, baths: 2, sqft: 1000, type: "condos",
-      photos: [{ href: `https://ap.rdcpix.com/${n}.jpg` }], location: { city: "Miami", state: "FL", postalCode: `3313${n}`, address: { line: `${n} Biscayne Blvd` } },
-    });
     const ctx = {
-      db, web: fakeWeb, api: fakeWeb, userId, sessionId: "s1", now: () => clock,
+      db, web: fakeWeb, api: fakeWeb, userId: "u1", sessionId: "s1", now: () => clock,
       life: { home: null, currency: "USD" },
-      apify: { token: "t", dailyUsd: 1, fetch: async () => Response.json([item(1), item(2)]) },
       meta: { responses: async () => ({ id: "r", text: "", citations: [], functionCalls: [], searchQueries: [], raw: {} }) },
       budget: new TurnBudget(Date.now() + 60_000), emit: async () => undefined,
       step: async (id: string, state: string, text: string) => void steps.push(`${id}:${state}:${text}`),
-      hunt: async () => ROUND_1.slice(0, 3).map(({ url, title }) => ({ name: title, url })),
+      hunt: async (_q: string, _s: AbortSignal, homes?: boolean) => [
+        ...ROUND_1.slice(0, 3).map(({ url, title }) => ({ name: title, url })),
+        ...(homes ? [1, 2].map((n) => ({ name: `${n} Biscayne Blvd, Miami, FL 3313${n}`, url: "https://www.homes.com/miami-fl/2-bedroom/",
+          home: { address: `${n} Biscayne Blvd, Miami, FL 3313${n}`, price: 500_000 + n, beds: 2, baths: 2, sqft: 1000 } })) : []),
+      ],
     } as unknown as DreamCtx;
     const criteria = { kind: "home", place: { country: "US", label: "Miami, Florida", region: "FL", city: "Miami" }, away: false, styles: [], features: [], avoid: [], bedrooms: 2, maxPrice: null, currency: "USD", notes: "condo" } as never;
     const found = await searchListings(ctx, criteria, []);
-    const priced = found.filter((f) => f.listing.status === "verified").length;
+    const priced = found.filter((f) => f.listing.status === "verified" || f.listing.priceCents > 0).length;
     expect(priced).toBeGreaterThanOrEqual(2);
     const read = steps.find((x) => x.startsWith("read:done:"))!;
     expect(read).toMatch(new RegExp(`; ${priced} listings show their price$`));
+  });
+});
+
+describe("US homes from Claude's cited search, never from the portals' pages (owner's pick, 2026-12-09)", () => {
+  it("makes a card per named home linking to the cited page, asks twice, and never fetches Zillow or Homes.com", async () => {
+    const steps: string[] = [];
+    const fetched: string[] = [];
+    const asked: string[] = [];
+    const web = (async (input: string | URL, init?: RequestInit) => { fetched.push(String(input)); return fakeWeb(input, init); }) as typeof fetch;
+    const results = "https://www.homes.com/austin-tx/3-bedroom/";
+    const ctx = {
+      db, web, api: web, userId: "u1", sessionId: "s1", now: () => clock,
+      life: { home: { country: "US", label: "Austin" }, currency: "USD" },
+      meta: { responses: async () => ({ id: "r", text: "", citations: [], functionCalls: [], searchQueries: [], raw: {} }) },
+      budget: new TurnBudget(Date.now() + 120_000), emit: async () => undefined,
+      step: async (id: string, state: string, text: string) => void steps.push(`${id}:${state}:${text}`),
+      hunt: async (q: string, _s: AbortSignal, homes?: boolean) => {
+        asked.push(`${homes ? "homes" : "listing"}:${q}`);
+        return [
+          { name: "3 Bedroom Homes for Sale in Austin TX", url: "https://www.zillow.com/austin-tx/3-bedrooms/" },
+          { name: "7200 Cordoba Dr, Austin, TX 78724", url: results, home: { address: "7200 Cordoba Dr, Austin, TX 78724", price: 699_999, beds: 3 } },
+          { name: "11808 Arnold Ln, Austin, TX 78748", url: results, home: { address: "11808 Arnold Ln, Austin, TX 78748", price: 649_000, beds: 3, baths: 3, sqft: 2469 } },
+          { name: "9 Small Rd, Austin, TX 78701", url: results, home: { address: "9 Small Rd, Austin, TX 78701", price: 300_000, beds: 2 } },
+        ];
+      },
+    } as unknown as DreamCtx;
+    const criteria = { kind: "home", place: { country: "US", label: "Austin, Texas", city: "Austin" }, away: true, styles: [], features: [], avoid: [], bedrooms: 3, maxPrice: null, currency: "USD", notes: "house" } as never;
+    const found = await searchListings(ctx, criteria, []);
+    expect(asked).toHaveLength(2);
+    expect(asked.every((a) => a.startsWith("homes:"))).toBe(true);
+    // The 2-bedroom is below the brief; each home keeps its own card on the shared results page.
+    expect(found.map((f) => [f.listing.title, f.listing.priceCents, f.listing.status, f.listing.url])).toEqual([
+      ["7200 Cordoba Dr, Austin, TX 78724", 69_999_900, "estimate", `${results}#7200%20Cordoba%20Dr%2C%20Austin%2C%20TX%2078724`],
+      ["11808 Arnold Ln, Austin, TX 78748", 64_900_000, "estimate", `${results}#11808%20Arnold%20Ln%2C%20Austin%2C%20TX%2078748`],
+    ]);
+    expect(found[1]!.listing.facts).toEqual(["3 bedrooms", "3 bathrooms", "2,469 sq ft", "Price from search results"]);
+    expect(fetched.filter((u) => /zillow\.com|homes\.com|realtor\.com|apify/.test(u))).toEqual([]);
+    expect(steps).toContain("search:done:Found 2 homes in search results");
+  });
+
+  it("asks once when the first search already names enough homes", async () => {
+    const asked: string[] = [];
+    const results = "https://www.homes.com/austin-tx/";
+    const ctx = {
+      db, web: fakeWeb, api: fakeWeb, userId: "u1", sessionId: "s1", now: () => clock,
+      life: { home: null, currency: "USD" },
+      meta: { responses: async () => ({ id: "r", text: "", citations: [], functionCalls: [], searchQueries: [], raw: {} }) },
+      budget: new TurnBudget(Date.now() + 120_000), emit: async () => undefined, step: async () => undefined,
+      hunt: async (q: string) => {
+        asked.push(q);
+        return [1, 2, 3, 4, 5, 6].map((n) => ({ name: `${n} Oak St, Austin, TX 7870${n}`, url: results, home: { address: `${n} Oak St, Austin, TX 7870${n}`, price: 400_000 + n } }));
+      },
+    } as unknown as DreamCtx;
+    const criteria = { kind: "home", place: { country: "US", label: "Austin, Texas", city: "Austin" }, away: true, styles: [], features: [], avoid: [], bedrooms: 0, maxPrice: null, currency: "USD", notes: "house" } as never;
+    expect(await searchListings(ctx, criteria, [])).toHaveLength(6);
+    expect(asked).toHaveLength(1);
   });
 });
 
