@@ -59,3 +59,42 @@ describe("realtor.com listings (DL-7)", () => {
     expect(sent[0]!.type).toContain("single-family-home");
   });
 });
+
+describe("portal runs on the Free-plan account (DL-7 review)", () => {
+  const limits = (used: number) => Response.json({ data: { limits: { maxMonthlyUsageUsd: 5 }, current: { monthlyUsageUsd: used } } });
+  function ctxWithLimits(used: number) {
+    const calls: string[] = [];
+    const ctx = {
+      apify: { token: "apify-secret-token", dailyUsd: 1, keepMonthlyUsd: 2, fetch: async (url: string) => { calls.push(url); return url.endsWith("/users/me/limits") ? limits(used) : Response.json([ITEM]); } },
+      now: () => new Date("2026-12-08T05:00:00Z"),
+      db: { query: async (sql: string) => (sql.startsWith("select") ? { rows: [{ spent: "0" }] } : { rows: [] }) },
+      userId: "u1",
+    } as never;
+    return { ctx, calls };
+  }
+
+  it("runs while the month's included credit leaves Santa and Retake their reserve", async () => {
+    const { ctx, calls } = ctxWithLimits(1);
+    const r = await runActor(ctx, homeActor(manhattan)!, manhattan);
+    expect(r.listings).toHaveLength(1);
+    expect(calls.filter((u) => u.includes("/acts/"))).toHaveLength(1);
+  });
+
+  it("skips the portal once running it would eat into that reserve", async () => {
+    const { ctx, calls } = ctxWithLimits(2.99);
+    const r = await runActor(ctx, homeActor(manhattan)!, manhattan);
+    expect(r).toMatchObject({ listings: [], skipped: "cap" });
+    expect(calls.filter((u) => u.includes("/acts/"))).toHaveLength(0);
+  });
+
+  it("skips the portal when the account's usage can't be read", async () => {
+    const calls: string[] = [];
+    const ctx = {
+      apify: { token: "t", dailyUsd: 1, keepMonthlyUsd: 2, fetch: async (url: string) => { calls.push(url); return new Response("no", { status: 500 }); } },
+      now: () => new Date("2026-12-08T05:00:00Z"),
+      db: { query: async () => ({ rows: [{ spent: "0" }] }) }, userId: "u1",
+    } as never;
+    expect(await runActor(ctx, homeActor(manhattan)!, manhattan)).toMatchObject({ listings: [], skipped: "cap" });
+    expect(calls.filter((u) => u.includes("/acts/"))).toHaveLength(0);
+  });
+});

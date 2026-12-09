@@ -92,6 +92,18 @@ it("keeps the search's own result pages for a listing search when the model answ
   expect(santa).toEqual([]);
 });
 
+it("stops Dream listing searches early so Santa and Retake keep their share of the day (DL-7 review)", async () => {
+  // $1 already spent today of the shared $3: a listing search would leave Santa and Retake too little, a wish search still runs.
+  await db.query("insert into hosted_hunt_spend(id, provider, purpose, started_at, cycle_start, usd, settled_at) values ($1, 'claude', 'photo', $2, $3, 1, $2)",
+    [randomUUID(), clock.toISOString(), new Date(Date.UTC(clock.getUTCFullYear(), clock.getUTCMonth(), 1)).toISOString()]);
+  const fetcher = vi.fn(async () => claudeReply());
+  const hunt = createHostedHunt({ db, now: () => clock, fetcher: fetcher as typeof fetch,
+    claude: { apiKey: "fixture-claude-key", policy: policy(), workspaceVerified: true } })!;
+  expect(await hunt.find("4+ bedroom loft for sale in Manhattan, New York", "listing", requestSignal(), SANTA_USER_ID)).toEqual([]);
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(await hunt.find(wish, "santa", requestSignal(), SANTA_USER_ID)).toEqual([{ name: wish, url: href }]);
+});
+
 it("shares daily reservations between both purposes and releases the difference at settlement", async () => {
   const first = randomUUID();
   expect(await reserve("photo", first)).toBe(true);

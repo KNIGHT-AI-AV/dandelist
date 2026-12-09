@@ -39,6 +39,8 @@ const readPolicy = (value?: string): unknown => {
 const now = () => new Date();
 // About eight capped portal runs a day, well inside the Free plan's monthly credit that Santa and Retake share.
 const DREAM_PORTAL_DAILY_USD = 0.25;
+// Portal runs stop while this much of the month's included Apify credit is left, for Santa and Retake (DL-7 review).
+const DREAM_PORTAL_KEEPS_USD = 2;
 const hostedKey = env.HOSTED_HUNT_ANTHROPIC_API_KEY;
 const hostedHunt = createHostedHunt({
   db, now,
@@ -73,10 +75,12 @@ const deps: Parameters<typeof createApp>[0] = {
   shopping: hostedHunt?.shopping,
   shoppingPhoto: hostedHunt?.shopping ? santaCatalogPhoto : undefined,
   spendCaps: { dailyUsd: env.SPEND_DAILY_USD, totalUsd: env.SPEND_TOTAL_USD },
-  // Listing portals (realtor.com, idealista, mobile.de) run only on the verified Free-plan Apify account: it has no card,
-  // so a run spends included credit and never cash. Without them every home search found nothing (DL-7).
-  apify: env.HOSTED_HUNT_APIFY_API_TOKEN && env.HOSTED_HUNT_APIFY_FREE_VERIFIED
-    ? { token: env.HOSTED_HUNT_APIFY_API_TOKEN, dailyUsd: DREAM_PORTAL_DAILY_USD }
+  // This cutover admits only the verified direct-Claude funding route; no unverified paid scraper route.
+  apify: undefined,
+  // Dream's listing portals (realtor.com, idealista, mobile.de) run only on the verified Free-plan Apify account: it has
+  // no card, so a run spends included credit and never cash. Without them every home search found nothing (DL-7).
+  dreamPortals: env.HOSTED_HUNT_APIFY_API_TOKEN && env.HOSTED_HUNT_APIFY_FREE_VERIFIED
+    ? { token: env.HOSTED_HUNT_APIFY_API_TOKEN, dailyUsd: DREAM_PORTAL_DAILY_USD, keepMonthlyUsd: DREAM_PORTAL_KEEPS_USD }
     : undefined,
   media: {
     store: env.MEDIA_BUCKET && env.PUBLIC_API_URL ? await s3MediaStore(env.MEDIA_BUCKET, env.AWS_REGION, env.PUBLIC_API_URL) : undefined,

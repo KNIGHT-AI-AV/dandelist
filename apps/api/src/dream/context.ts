@@ -56,6 +56,11 @@ export interface ApifyConfig {
   token: string;
   /** Hard cap on Apify spend a day (UTC), shared with the price agent's shopping search; the free credit is $5 a month. */
   dailyUsd: number;
+  /**
+   * On the Free-plan account: included credit each run must leave for Santa and Retake, read live from the account
+   * before the run (DL-7 review). A run is skipped when that can't be read.
+   */
+  keepMonthlyUsd?: number;
   actor?: string;
   fetch?: Fetcher;
 }

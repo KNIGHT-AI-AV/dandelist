@@ -59,6 +59,11 @@ export interface DreamDeps extends AgentDeps {
   jobStopMs?: number;
   /** Listing portals through Apify. Missing turns them off; the web search still runs. */
   apify?: ApifyConfig;
+  /**
+   * Listing portals on the Free-plan Apify account, for Dream only (the price agent's shopping search stays off with
+   * `apify` unset). Wins over `apify` when both are set.
+   */
+  dreamPortals?: ApifyConfig;
 }
 
 const actionSchema = z.discriminatedUnion("type", [
@@ -236,7 +241,7 @@ export function dreamRoutes(deps: DreamDeps) {
         meta,
         web: deps.webFetch ?? publicFetch,
         api: deps.webFetch ?? fetch,
-        apify: deps.apify,
+        apify: deps.dreamPortals ?? deps.apify,
         hunt: listingHunt,
         userId,
         sessionId,

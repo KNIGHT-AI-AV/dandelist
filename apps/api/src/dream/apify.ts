@@ -200,6 +200,19 @@ export const carActor = (): Actor<CarCriteria> => mobileDe;
 
 const dayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 
+/** Whether a run still leaves the reserve of the month's included credit; false when the account can't be read. */
+async function leavesReserve(apify: NonNullable<DreamCtx["apify"]>, api: DreamCtx["api"], worstUsd: number): Promise<boolean> {
+  try {
+    const res = await (apify.fetch ?? api)(`${APIFY}/users/me/limits`, { headers: { Authorization: `Bearer ${apify.token}` }, signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return false;
+    const { data } = (await res.json()) as { data?: { limits?: { maxMonthlyUsageUsd?: unknown }; current?: { monthlyUsageUsd?: unknown } } };
+    const max = Number(data?.limits?.maxMonthlyUsageUsd), used = Number(data?.current?.monthlyUsageUsd);
+    return Number.isFinite(max) && Number.isFinite(used) && used + worstUsd + apify.keepMonthlyUsd! <= max;
+  } catch {
+    return false;
+  }
+}
+
 /** Runs one actor synchronously and returns its listings; refuses quietly (empty list) when the daily cap is near. */
 export async function runActor<C>(ctx: DreamCtx, actor: Actor<C>, criteria: C): Promise<{ listings: Listing[]; costUsd: number; skipped?: string }> {
   const apify = ctx.apify;
@@ -210,6 +223,7 @@ export async function runActor<C>(ctx: DreamCtx, actor: Actor<C>, criteria: C): 
     dayStart(now).toISOString(),
   ]);
   if (Number(rows[0]?.spent ?? 0) + actor.worstUsd > apify.dailyUsd) return { listings: [], costUsd: 0, skipped: "cap" };
+  if (apify.keepMonthlyUsd !== undefined && !(await leavesReserve(apify, ctx.api, actor.worstUsd))) return { listings: [], costUsd: 0, skipped: "cap" };
   const url = `${APIFY}/acts/${actor.id}/run-sync-get-dataset-items?timeout=${RUN_TIMEOUT_SECS}&memory=1024&maxItems=${MAX_ITEMS}&maxTotalChargeUsd=${actor.worstUsd.toFixed(4)}&clean=true&format=json`;
   const fetcher = apify.fetch ?? ctx.api;
   let items: unknown = [];

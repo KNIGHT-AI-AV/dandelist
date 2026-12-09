@@ -20,6 +20,7 @@ const MONTH_CAP = 20;
 const RESERVATION_CAP = 1.5;
 const CLAUDE_PARALLEL_SEARCHES = 2;
 const APIFY_RUN_CAP = 0.006;
+const LISTING_CAP_SHARE = 0.75;
 const apifyOrigin = "https://api.apify.com/v2";
 const usage = z.object({ data: z.object({
   monthlyUsageCycle: z.object({ startAt: z.string().datetime(), endAt: z.string().datetime() }),
@@ -165,8 +166,10 @@ export function createHostedHunt(opts: HuntOptions): HostedHunt | undefined {
     const dispatch = createNoMetaDispatcher(policy, async ({ body: request }) => {
       const cycleStart = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString();
       const cycleEnd = Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1);
-      const cycleCap = Math.min(limits.monthlyUsd!, limits.totalUsd);
-      return useBudget("claude", purpose, { max: reserveUsd, dayCap: limits.dailyUsd, cycleCap, cycleStart, cycleEnd, providerUsage: 0 },
+      // Dream's listing searches stop at a share of the shared caps, so Santa and Retake always keep the rest (DL-7 review).
+      const share = purpose === "listing" ? LISTING_CAP_SHARE : 1;
+      const cycleCap = Math.min(limits.monthlyUsd!, limits.totalUsd) * share;
+      return useBudget("claude", purpose, { max: reserveUsd, dayCap: limits.dailyUsd * share, cycleCap, cycleStart, cycleEnd, providerUsage: 0 },
         signal, userId, requireAdmission, async (markSent) => {
           const result = await new ClaudeClient({ apiKey: claude.apiKey, model: HAIKU_MODEL, fast: false,
             maxTokens: body.max_output_tokens, maxRetries: 0, maxResumes: 0, maxSearchUses: 1,

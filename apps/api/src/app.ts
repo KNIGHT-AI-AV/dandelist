@@ -10,7 +10,7 @@ import { Alive } from "./alive";
 import { serverError } from "./analytics";
 import { authRoutes, requireAuth, type AuthVars } from "./auth";
 import { consentRoutes } from "./consent";
-import { dreamRoutes } from "./dream/routes";
+import { dreamRoutes, type DreamDeps } from "./dream/routes";
 import { fxRoutes } from "./fx";
 import { guestRoutes } from "./guest";
 import { santaOrigin, santaRoutes, type SantaDiscovery } from "./santa";
@@ -40,6 +40,8 @@ export const TOO_BIG = "That's too much to send at once.";
 
 export interface AppDeps extends AgentDeps {
   santaDiscovery?: SantaDiscovery;
+  /** Dream's listing portals on the Free-plan Apify account (dream/routes.ts DreamDeps). */
+  dreamPortals?: DreamDeps["dreamPortals"];
   shopping?: StructuredShopping;
   shoppingPhoto?: (productName: string, signal: AbortSignal, sellerUrl?: string) => Promise<string | undefined>;
   webOrigins: string[];
