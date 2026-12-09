@@ -1,5 +1,9 @@
 {
   "ios": { "build": 53, "url": "https://testflight.apple.com/join/tuh4Jxkw" },
-  "android": { "build": 29, "url": "https://github.com/KNIGHT-AI-AV/dandelist/releases/download/android-29/dandelist-android-29.apk" },
+  "android": {
+    "build": 29,
+    "url": "https://github.com/KNIGHT-AI-AV/dandelist/releases/download/android-29/dandelist-android-29.apk",
+    "store": { "build": 46, "version": "1.1.0", "url": "https://play.google.com/store/apps/details?id=com.knightaiav.dandelist" }
+  },
   "web": { "version": "" }
 }
