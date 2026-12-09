@@ -10,7 +10,7 @@ import { Card, Row, RowAction } from "./kit";
 
 /**
  * The sign-in accounts on this account (owner: "link multiple sign-in accounts, Apple plus Google on one account").
- * Each of Apple, Google, Facebook and GitHub shows whether it is linked; Link adds one, Unlink removes it. Unlinking
+ * Each of Apple, Google and GitHub shows whether it is linked; Link adds one, Unlink removes it. Unlinking
  * is always safe: an email code to their address still signs them in.
  */
 export function LinkedAccounts({
@@ -64,7 +64,7 @@ export function LinkedAccounts({
   return (
     <>
       <Card>
-        {PROVIDER_ORDER.filter(id => id !== "facebook" || identities === null || identities.some(x => x.provider === "facebook")).map((id, i) => {
+        {PROVIDER_ORDER.map((id, i) => {
           const linked = (identities ?? []).filter((x) => x.provider === id);
           const option = options?.find((o) => o.id === id) ?? null;
           const who = linked.map((x) => x.email ?? x.name).filter(Boolean)[0];

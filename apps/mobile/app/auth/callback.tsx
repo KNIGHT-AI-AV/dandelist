@@ -7,7 +7,7 @@ import { usePalette } from "../../lib/theme";
 import { Atmosphere } from "../../components/atmosphere";
 
 /**
- * Where a Google, GitHub, Facebook or Apple sign-in comes back with its one-time ticket (the web at /auth/callback, a
+ * Where a Google, GitHub or Apple sign-in comes back with its one-time ticket (the web at /auth/callback, a
  * phone at dandelist://auth). Swaps the ticket for a session, then opens the list. A link from settings comes back
  * here too, marked `intent=link`: it finishes the link and returns to settings, with a reason when it didn't work.
  */

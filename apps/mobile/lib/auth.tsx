@@ -16,7 +16,8 @@ const VERIFIER_KEY = "dandelist.oauth.verifier";
 type User = { id: string; email: string };
 type Status = "loading" | "signedOut" | "signedIn";
 
-export type ProviderId = "apple" | "google" | "github" | "facebook";
+// Facebook Login was retired on 2026-12-08 (no Meta services); the API no longer offers it.
+export type ProviderId = "apple" | "google" | "github";
 /** A sign-in option to offer here. `native` means the system sheet (Apple on iOS); otherwise the API's browser flow. */
 export type SignInOption = { id: ProviderId; native: boolean };
 /** A sign-in account linked to this Dandelist account, as GET /me/identities lists it. */
@@ -28,7 +29,7 @@ interface Auth {
   startEmail(email: string): Promise<void>;
   verifyEmail(email: string, code: string): Promise<void>;
   /**
-   * Signs in with Google, GitHub, Facebook or Apple through the API. On the web the page leaves for the provider and comes back
+   * Signs in with Google, GitHub or Apple through the API. On the web the page leaves for the provider and comes back
    * at /auth/callback. On a phone it opens a browser sheet and resolves true once signed in, false if the person
    * backed out.
    */
@@ -117,8 +118,8 @@ async function post(path: string, body: unknown, token?: string) {
   });
 }
 
-export const PROVIDER_ORDER: ProviderId[] = ["apple", "google", "facebook", "github"];
-const PROVIDER_NAME: Record<ProviderId, string> = { apple: "Apple", google: "Google", github: "GitHub", facebook: "Facebook" };
+export const PROVIDER_ORDER: ProviderId[] = ["apple", "google", "github"];
+const PROVIDER_NAME: Record<ProviderId, string> = { apple: "Apple", google: "Google", github: "GitHub" };
 
 /** What the person sees when a provider sign-in comes back without a ticket; `null` when there is nothing to say. */
 export function signInErrorMessage(code: string | null | undefined): string | null {

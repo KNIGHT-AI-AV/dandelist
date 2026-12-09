@@ -44,7 +44,7 @@ import { TrialBanner } from "../membership/trial-timeline";
 type Api = ReturnType<typeof useAuth>["api"];
 
 /**
- * After any sign-in (code, Apple, Google, GitHub, Facebook), the list someone kept on the welcome screen becomes
+ * After any sign-in (code, Apple, Google, GitHub), the list someone kept on the welcome screen becomes
  * their first wishes (Codex R01). Each one comes off the saved list only once the server has it, so a dropped
  * connection or a closed app loses nothing and the rest is tried again next time; a wish the account already holds
  * is not written twice. A first wish that couldn't be priced before sign-in is priced now, as the welcome promised.

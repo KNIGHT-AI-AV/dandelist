@@ -16,7 +16,7 @@ vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ t
 vi.mock("expo-image", () => ({ Image: "Image" }));
 vi.mock("expo-apple-authentication", () => ({}));
 vi.mock("expo-router", () => ({ Redirect: "Redirect", router: { canGoBack: () => false, replace() {}, push() {} }, useLocalSearchParams: () => ({}) }));
-vi.mock("../lib/auth", () => ({ PROVIDER_ORDER: ["apple", "google", "facebook", "github"], providerName: (id: string) => ({ apple: "Apple", google: "Google", facebook: "Facebook", github: "GitHub" })[id],
+vi.mock("../lib/auth", () => ({ PROVIDER_ORDER: ["apple", "google", "github"], providerName: (id: string) => ({ apple: "Apple", google: "Google", facebook: "Facebook", github: "GitHub" })[id],
   useAuth: () => ({ status: h.status, signInWith: h.signIn, signInWithApple: h.signIn, signOut: vi.fn(), api: h.api }), useSignInOptions: () => options,
   signInErrorMessage: () => null }));
 vi.mock("../lib/account-consent", () => ({ useAccountConsent: () => ({ state: "required", accept: h.accept, saving: false }) }));
@@ -49,26 +49,19 @@ const labels = () => root!.root.findAllByType("Pressable" as any).map(n => n.pro
 beforeEach(() => { h.status = "signedOut"; h.signIn.mockClear(); h.accept.mockClear(); h.api.mockClear(); });
 afterEach(async () => { await act(async () => root?.unmount()); root = undefined; });
 
-it("hides Facebook from onboarding even if a stale or mutated provider list offers it for new users", async () => {
+it("shows no Facebook button even if a stale or altered provider list still offers it (retired 2026-12-08)", async () => {
   await mount(createElement(SignInOptions, { options: options as any, pending: null, disabled: false, onChoose: h.signIn }));
   expect(labels()).toEqual(["Continue with Apple", "Continue with Google", "Continue with GitHub"]);
-  expect(JSON.stringify(root!.toJSON())).not.toContain("linked Facebook"); expect(h.signIn).not.toHaveBeenCalled();
+  expect(JSON.stringify(root!.toJSON())).not.toContain("Facebook"); expect(h.signIn).not.toHaveBeenCalled();
 });
-it("makes returning Facebook discoverable on the actual sign-in page, with an explicit linked-account label", async () => {
+it("offers no Facebook path on the actual sign-in page", async () => {
   await mount(createElement(SignIn));
-  expect(labels()).not.toContain("Sign in with linked Facebook");
-  const returning = root!.root.findAll(n => (n.type as unknown) === "QuietButton" && n.props.label === "Already linked with Facebook?")[0]!;
-  await act(async () => returning.props.onPress()); expect(h.signIn).not.toHaveBeenCalled();
-  const button = root!.root.findAllByType("Pressable" as any).find(n => n.props.accessibilityLabel === "Sign in with linked Facebook")!;
-  await act(async () => { await button.props.onPress(); }); expect(h.signIn).toHaveBeenCalledWith("facebook");
+  expect(JSON.stringify(root!.toJSON())).not.toContain("Facebook");
+  expect(root!.root.findAll(n => (n.type as unknown) === "QuietButton" && /Facebook/.test(String(n.props.label)))).toHaveLength(0);
 });
-it("offers no new Facebook link in Settings and retains a currently linked identity", async () => {
+it("lists no Facebook row in Settings", async () => {
   await mount(createElement(LinkedAccounts, { identities: [], options: options as any, email: "synthetic@example.com", onChange: vi.fn(), notice: null }));
   expect(root!.root.findAll(n => (n.type as unknown) === "Row" && n.props.label === "Facebook")).toHaveLength(0);
-  const fb = { provider: "facebook" as const, email: null, name: null, linkedAt: "2026-11-14T00:00:00Z" };
-  await act(async () => root!.update(createElement(LinkedAccounts, { identities: [fb], options: options as any, email: "synthetic@example.com", onChange: vi.fn(), notice: null })));
-  expect(root!.root.findAll(n => (n.type as unknown) === "Row" && n.props.label === "Facebook")).toHaveLength(1);
-  expect(root!.root.findAll(n => (n.type as unknown) === "RowAction" && n.props.accessibilityLabel === "Link Facebook")).toHaveLength(0);
   expect(h.api).not.toHaveBeenCalled();
 });
 it("renders the actual consent screen with direct Claude/pilot data facts and preserves the 18+ acceptance action", async () => {
