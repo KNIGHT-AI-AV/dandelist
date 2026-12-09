@@ -8,7 +8,8 @@ import { migrate, type Db } from "../src/db";
 import { isJudge, userCapUsd } from "../src/spend";
 import { brief, fallbackReason, honest, keepNote, sameThing, swipeSignal, tidy, unref } from "../src/dream/agent";
 import { MAX_TOOL_CALLS_PER_TURN, TurnBudget, TurnLimitError, searchResults } from "../src/dream/context";
-import { looksLikeListing, namesCar, priceIn } from "../src/dream/hunt";
+import { looksLikeListing, namesCar, priceIn, searchListings } from "../src/dream/hunt";
+import type { DreamCtx } from "../src/dream/context";
 import { carKeep, homeKeep, maintenancePercent, serviceLines, type Fx, type Rate } from "../src/dream/keep";
 import { featurePattern, listingData, listingLinks, statedFee, textFacts } from "../src/dream/pages";
 import { bareRoot, homeRates, nearest, pageStates, sharedRow } from "../src/dream/rates";
@@ -324,6 +325,26 @@ async function liveIn(token: string, country: string, label: string, currency?: 
 const VILLA_ARGS = { country: "", place: "", styles: ["modern"], features: ["sea view", "pool", "wine cellar"], avoid: [], bedrooms: 0, max_price: 0, currency: "", notes: "villa" };
 
 // ---------------------------------------------------------------- tests
+
+describe("listing search without the model's own web search (DL-7)", () => {
+  it("finds listings through the hosted search, reads their pages, and never asks the model to search", async () => {
+    const asked: string[] = [];
+    const modelCalls: Record<string, any>[] = [];
+    const ctx = {
+      db, web: fakeWeb, api: fakeWeb, userId: "u1", sessionId: "s1", now: () => clock,
+      life: { home: { country: "US", label: "San Francisco" }, currency: "EUR" },
+      meta: { responses: async (b: Record<string, any>) => { modelCalls.push(b); return { id: "r", text: "", citations: [], functionCalls: [], searchQueries: [], raw: {} }; } },
+      budget: new TurnBudget(Date.now() + 60_000), emit: async () => undefined, step: async () => undefined,
+      hunt: async (query: string) => { asked.push(query); return ROUND_1.slice(0, 3).map(({ url, title }) => ({ name: title, url })); },
+    } as unknown as DreamCtx;
+    const criteria = { kind: "home", place: { country: "MT", label: "Malta" }, away: true, styles: ["modern"], features: ["pool", "sea view"], avoid: [], bedrooms: 4, maxPrice: null, currency: "EUR", notes: "villa" } as never;
+    const found = await searchListings(ctx, criteria, []);
+    // The reader keeps pages that show their own price (Sliema's structured offer); before DL-7 the hunt found nothing.
+    expect(found.map((f) => [f.listing.url, f.listing.status])).toEqual([[`${IP}.21/villa-sliema`, "verified"]]);
+    expect(asked[0]).toMatch(/4\+ bedroom modern villa for sale in Malta with pool, sea view/i);
+    expect(modelCalls.some((b) => (b.tools ?? []).some((t: { type: string }) => t.type === "web_search"))).toBe(false);
+  });
+});
 
 describe("life context", () => {
   it("starts empty, saves a home and moves the currency with the country", async () => {

@@ -55,4 +55,15 @@ describe("the home builder's style photos (owner, 2026-11-05)", () => {
     const nowhere = await homeBuilder(ctx, "w2", criteria, "Atlantis");
     expect(nowhere.styles.find((s) => s.id === "traditional")!.imageUrl).toBeUndefined();
   });
+
+  it("names the local tradition plainly, without the place, while its photo still comes from there (DL-7)", async () => {
+    const { api, asked } = commons({ "traditional house Manhattan, New York": [page("File:Traditional brownstone, Manhattan, New York.jpg", 1)] });
+    const ctx = { api, step: async () => undefined } as unknown as DreamCtx;
+    const criteria = { styles: ["traditional"], features: [], bedrooms: null, maxPrice: null, currency: "USD" } as never;
+    const built = await homeBuilder(ctx, "w1", criteria, "Manhattan, New York");
+    const traditional = built.styles.find((s) => s.id === "traditional")!;
+    expect(traditional.label).toBe("Traditional");
+    expect(traditional.on).toBe(true);
+    expect(asked.join(" ")).toContain("traditional house Manhattan, New York");
+  });
 });

@@ -69,6 +69,22 @@ export function describe(c: Criteria): string {
   return `${style}${what}s in ${c.place?.label ?? "your area"}`;
 }
 
+/** One line for the hosted listing search (hosted-hunt.ts caps a query at 200 characters): what, where, and the must-haves. */
+export function listingQuery(c: Criteria): string {
+  if (c.kind === "car") {
+    return [describe(c), "for sale", c.condition === "any" ? "" : `(${c.condition})`, c.maxPrice ? `under ${Math.round(c.maxPrice)} ${c.currency}` : ""].filter(Boolean).join(" ");
+  }
+  const what = /villa|house|mansion|apartment|penthouse|estate|farmhouse|loft/i.exec(c.notes)?.[0]?.toLowerCase() ?? "home";
+  return [
+    c.bedrooms ? `${c.bedrooms}+ bedroom` : "",
+    c.styles.filter((s) => s.trim().toLowerCase() !== what).slice(0, 2).join(" ").toLowerCase(),
+    what,
+    `for sale in ${c.place?.label ?? "the place named"}`,
+    c.features.length ? `with ${c.features.slice(0, 4).join(", ")}` : "",
+    c.maxPrice ? `under ${Math.round(c.maxPrice)} ${c.currency}` : "",
+  ].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+}
+
 function brief(c: Criteria, homeLabel: string | undefined): string {
   if (c.kind === "home") {
     return [
@@ -270,6 +286,9 @@ export function namesCar(text: string, make: string, model: string): boolean {
 type CacheRow = { listings: unknown; created_at: string | Date };
 
 /** Finds listings for the criteria, leaving out any already shown. */
+/** How long one hosted listing search may take before the hunt reads what it has. */
+const HOSTED_SEARCH_MS = 45_000;
+
 export async function searchListings(ctx: DreamCtx, c: Criteria, exclude: string[]): Promise<Found[]> {
   const key = criteriaKey(c);
   const now = ctx.now();
@@ -302,7 +321,17 @@ export async function searchListings(ctx: DreamCtx, c: Criteria, exclude: string
   let cands: z.infer<typeof candidate>[] = [];
   const cited = new Set<string>();
   let results: { url: string; title: string }[] = [];
-  try {
+  if (ctx.hunt) {
+    // The main model route has no web search here: the hosted, credit-only search finds the listing pages (DL-7).
+    try {
+      const rows = await ctx.hunt(listingQuery(c), AbortSignal.timeout(HOSTED_SEARCH_MS));
+      results = rows.map((r) => ({ url: r.url, title: r.name }));
+      // The hosted search already picked these as listing pages; a results page among them still only lends its links.
+      cands = rows.filter((r) => /^https?:\/\//i.test(r.url) && !seen.has(cleanUrl(r.url))).map((r) => ({ url: r.url, title: r.name.slice(0, 300), ...(priceIn(r.name) ?? { price: 0, currency: c.currency }) }));
+    } catch (e) {
+      console.warn("hosted listing search failed", (e as Error).name);
+    }
+  } else try {
     const first = await ctx.meta.responses({
       instructions: HUNT,
       input: `${brief(c, ctx.life.home?.label)}${seen.size ? `\nAlready shown, find others: ${[...seen].slice(-20).join(" ")}` : ""}`,

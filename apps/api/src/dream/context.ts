@@ -68,6 +68,11 @@ export interface DreamCtx {
   /** Fetch for fixed, trusted APIs (ECB rates, Wikimedia Commons). */
   api: Fetcher;
   apify?: ApifyConfig;
+  /**
+   * Listing discovery through the hosted, credit-only search (hosted-hunt.ts) when the main model route has no web
+   * search: the listing hunt asks it for listing pages instead of asking the model to search (DL-7).
+   */
+  hunt?: (query: string, signal: AbortSignal) => Promise<{ name: string; url: string }[]>;
   userId: string;
   sessionId: string;
   life: LifeContext;

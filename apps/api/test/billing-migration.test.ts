@@ -23,7 +23,7 @@ it.each(["038","040"])("migrations from %s upgrade additively without rewriting 
     expect(await migrate(db)).toEqual([
       ...(first==="038"?["038_web_billing.sql", "039_web_refund_state.sql"]:[]),
       "040_pick_day.sql","041_upsell_events.sql","042_apple_refresh_token.sql","043_native_purchase_recovery.sql",
-      "044_agent_run_claim.sql","045_research_accounting.sql","046_hosted_hunt_spend.sql","047_shopping_thumbnails.sql",
+      "044_agent_run_claim.sql","045_research_accounting.sql","046_hosted_hunt_spend.sql","047_shopping_thumbnails.sql","048_hosted_hunt_listing_purpose.sql",
     ]);
     const after = await Promise.all(tables.map(async table => (await db.query(`select * from ${table} order by 1`)).rows.map(row => {
       const {pick_day,upsell_renewals,upsell_paid,apple_refresh_token_encrypted,...old}=row;

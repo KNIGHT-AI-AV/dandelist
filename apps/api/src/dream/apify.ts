@@ -98,11 +98,13 @@ const realtor: Actor<HomeCriteria> = {
   market: "realtor.com",
   worstUsd: 0.03,
   input: (c) => ({
-    search: c.place!.city || c.place!.region || c.place!.label,
+    // The label keeps the borough or neighbourhood the city drops ("Manhattan, New York", not "New York").
+    search: c.place!.label || c.place!.city || c.place!.region,
     mode: "BUY",
     maxItems: MAX_ITEMS,
     includeDetails: false,
-    type: ["single-family-home"],
+    // A loft, penthouse or apartment is a condo or co-op on realtor.com; asking only for houses missed them (DL-7).
+    type: /loft|penthouse|apartment|condo|flat|high.?rise/i.test([c.notes, ...c.styles].join(" ")) ? ["condo", "coop", "condop", "townhome"] : ["single-family-home", "townhome"],
     sort: "relevant",
     ...(c.maxPrice ? { maxPrice: Math.round(c.maxPrice) } : {}),
     ...(c.bedrooms ? { minBed: c.bedrooms } : {}),
@@ -110,14 +112,18 @@ const realtor: Actor<HomeCriteria> = {
   }),
   toListing: (it, checkedAt) => {
     const url = https(it.url) ?? (str(it.permalink) ? `https://www.realtor.com/realestateandhomes-detail/${str(it.permalink)}` : undefined);
-    const price = n(it.listPrice);
+    // The actor gives the price as a string under `price` and the place under `location` (2026-12-08); older builds
+    // used `listPrice` and `address`.
+    const price = n(it.listPrice) ?? n(it.price);
     if (!url || !price) return null;
     const photos = ((it.photos ?? []) as { href?: string }[]).map((p) => https(p.href)).filter((u): u is string => !!u).slice(0, 10);
-    const addr = (it.address ?? {}) as Record<string, string>;
+    const loc = (it.location ?? {}) as Record<string, string | null>;
+    const old = (it.address ?? {}) as Record<string, string>;
+    const addr = { street: old.street ?? loc.address ?? "", locality: old.locality ?? loc.city ?? "", region: old.region ?? loc.state ?? "" };
     const facts = [n(it.beds) ? `${n(it.beds)} ${n(it.beds) === 1 ? "bedroom" : "bedrooms"}` : "", n(it.baths) ? `${n(it.baths)} ${n(it.baths) === 1 ? "bathroom" : "bathrooms"}` : "", n(it.sqft) ? `${Math.round(n(it.sqft)! * 0.092903)} m²` : ""].filter(Boolean);
     return {
       id: idOf(url),
-      title: [addr.street, addr.locality].filter(Boolean).join(", ") || "Home for sale",
+      title: addr.street ? [addr.street, addr.locality].filter(Boolean).join(", ") : addr.locality ? `Home for sale in ${addr.locality}` : "Home for sale",
       priceCents: Math.round(price * 100),
       currency: "USD",
       url,

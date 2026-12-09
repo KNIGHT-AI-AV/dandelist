@@ -65,6 +65,33 @@ beforeAll(async () => {
 beforeEach(async () => { await db.query("delete from hosted_hunt_spend"); });
 afterAll(async () => { await pg?.close(); });
 
+it("searches live for-sale listings with listing instructions and books the spend as a listing search (DL-7)", async () => {
+  let sent = "";
+  const fetcher = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => { sent = String(init?.body); return claudeReply(); });
+  const hunt = createHostedHunt({ db, now: () => clock, fetcher: fetcher as typeof fetch,
+    claude: { apiKey: "fixture-claude-key", policy: policy(), workspaceVerified: true } })!;
+  const found = await hunt.find("4+ bedroom loft for sale in Manhattan, New York", "listing", requestSignal(), SANTA_USER_ID);
+  expect(found.map((row) => row.url)).toContain(href);
+  expect(sent).toMatch(/for-sale listings/);
+  expect((await db.query<{ purpose: string }>("select purpose from hosted_hunt_spend")).rows.map((row) => row.purpose)).toEqual(["listing"]);
+});
+
+it("keeps the search's own result pages for a listing search when the model answers in prose (DL-7 real input)", async () => {
+  const fetcher = vi.fn(async () => {
+    const reply = await claudeReply().json() as { content: { type: string; text?: string }[] };
+    for (const block of reply.content) if (block.type === "text") block.text = "Here are live listings that match. I've picked four and kept the wording to my own.";
+    return Response.json(reply);
+  });
+  const hunt = createHostedHunt({ db, now: () => clock, fetcher: fetcher as typeof fetch,
+    claude: { apiKey: "fixture-claude-key", policy: policy(), workspaceVerified: true } })!;
+  const found = await hunt.find("4+ bedroom loft for sale in Manhattan, New York", "listing", requestSignal(), SANTA_USER_ID);
+  expect(found.map((row) => row.url)).toEqual(expect.arrayContaining([href, "https://shop.example/alternative/1"]));
+  expect(found.length).toBeLessThanOrEqual(6);
+  // A Santa search still trusts only what the model picked.
+  const santa = await hunt.find(wish, "santa", requestSignal(), SANTA_USER_ID);
+  expect(santa).toEqual([]);
+});
+
 it("shares daily reservations between both purposes and releases the difference at settlement", async () => {
   const first = randomUUID();
   expect(await reserve("photo", first)).toBe(true);

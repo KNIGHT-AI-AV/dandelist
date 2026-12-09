@@ -98,7 +98,8 @@ export async function homeBuilder(ctx: DreamCtx, id: string, c: HomeCriteria, re
   // A local tradition for the place, e.g. "Traditional Malta" photographed there: a home whose file names the place
   // (Commons gave Brasov's houses for France), or no photo rather than another country's.
   const place = regionLabel.toLowerCase();
-  styles.push({ id: "traditional", label: `Traditional ${regionLabel}`, query: `traditional house ${regionLabel}`, title: (name) => homeTitle(name) && name.toLowerCase().includes(place), on: asked.some((a) => /tradition|farmhouse|vernacular|rustic/i.test(a)) });
+  // The label stays plain ("Traditional Manhatt…" was cut off on the card, DL-7); the photo still comes from the place.
+  styles.push({ id: "traditional", label: "Traditional", query: `traditional house ${regionLabel}`, title: (name) => homeTitle(name) && name.toLowerCase().includes(place), on: asked.some((a) => /tradition|farmhouse|vernacular|rustic/i.test(a)) });
   for (const a of asked) {
     if (!STYLE_PALETTE.some((s) => s.match.test(a)) && !/tradition|farmhouse|vernacular|rustic/i.test(a)) {
       styles.unshift({ id: a.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40), label: a.slice(0, 40), query: `${a} house architecture`, title: homeTitle, on: true });

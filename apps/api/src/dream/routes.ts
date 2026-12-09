@@ -1,4 +1,4 @@
-import { inferenceFor, inferenceReady, inferenceAvailable, ALLOWANCE_LIMIT_MESSAGE, INFERENCE_UNAVAILABLE, VOICE_UNAVAILABLE, type InferenceSetup } from "../inference";
+import { admittedInferencePolicy, inferenceFor, inferenceReady, inferenceAvailable, ALLOWANCE_LIMIT_MESSAGE, INFERENCE_UNAVAILABLE, VOICE_UNAVAILABLE, type InferenceSetup } from "../inference";
 import { reservedFetch } from "../spend";
 import { admitMembership } from "../membership";
 import { retainMembershipWork } from "../membership-lifecycle";
@@ -216,6 +216,13 @@ export function dreamRoutes(deps: DreamDeps) {
     const stop = new AbortController();
     const turnId = randomUUID().slice(0, 8);
 
+    // Without web search on the main model route, Dandy's home and car searches find listing pages through the hosted,
+    // credit-only search instead (DL-7: every home search answered "no listings").
+    const hosted = deps.hostedHunt;
+    const modelSearches = (() => {
+      try { return admittedInferencePolicy(deps.inference, deps.now().getTime()).funding.capabilities.includes("web-search"); } catch { return false; }
+    })();
+    const listingHunt = hosted && !modelSearches ? (query: string, signal: AbortSignal) => hosted.find(query, "listing", signal, userId) : undefined;
     const ctxFor = (emit: DreamCtx["emit"], budget: TurnBudget, signal: AbortSignal): DreamCtx => {
       const { responses } = inferenceFor(deps, userId, "dream", { personUsd: USER_DAILY_USD, signal, sessionId });
       const meta: Meta = {
@@ -230,6 +237,7 @@ export function dreamRoutes(deps: DreamDeps) {
         web: deps.webFetch ?? publicFetch,
         api: deps.webFetch ?? fetch,
         apify: deps.apify,
+        hunt: listingHunt,
         userId,
         sessionId,
         life,
