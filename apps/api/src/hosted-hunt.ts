@@ -8,7 +8,7 @@ import { searchResults } from "./dream/context";
 import { haikuMaximumCharge } from "./inference";
 import { createNoMetaDispatcher, readNoMetaPolicy } from "./inference-policy";
 import { membershipReservation } from "./membership-lifecycle";
-import { directSellerUrl, searchProduct, type SellerCandidate } from "./seller-candidates";
+import { directSellerUrl, type SellerCandidate } from "./seller-candidates";
 import { readShoppingListings, SHOPPING_RUN_CAP, type StructuredShopping } from "./structured-shopping";
 
 type Purpose = "photo" | "santa" | "listing";
@@ -19,17 +19,6 @@ const DAY_CAP = 3;
 const MONTH_CAP = 20;
 const RESERVATION_CAP = 1.5;
 const CLAUDE_PARALLEL_SEARCHES = 2;
-// Apify refuses any google-search-scraper run capped under $0.50 (checked live 2026-12-09), so the run carries that
-// minimum as its cap and admission keeps the whole cap inside the Free plan's 80 percent line. The input asks for one
-// page ($0.0045) with every paid add-on off, and the ledger books that plus one AI-overview event as headroom.
-const APIFY_RUN_CAP = 0.5;
-const APIFY_RUN_USD = 0.0045 + 0.003;
-const APIFY_ADDONS_OFF = {
-  focusOnPaidAds: false, verifyLeadsEnrichmentEmails: false, aiOverview: { scrapeFullAiOverview: false },
-  aiModeSearch: { enableAiMode: false }, geminiSearch: { enableGemini: false },
-  perplexitySearch: { enablePerplexity: false, returnImages: false, returnRelatedQuestions: false },
-  chatGptSearch: { enableChatGpt: false }, copilotSearch: { enableCopilot: false },
-};
 const LISTING_CAP_SHARE = 0.75;
 const apifyOrigin = "https://api.apify.com/v2";
 const usage = z.object({ data: z.object({
@@ -37,8 +26,6 @@ const usage = z.object({ data: z.object({
   limits: z.object({ maxMonthlyUsageUsd: z.number().positive().max(5) }),
   current: z.object({ monthlyUsageUsd: z.number().finite().nonnegative() }),
 }) });
-const organic = z.array(z.object({ organicResults: z.array(z.unknown()).optional() }));
-const organicResult = z.object({ title: z.string(), url: z.string(), productInfo: z.unknown().optional() });
 
 interface HuntOptions {
   db: Db;
@@ -215,33 +202,6 @@ export function createHostedHunt(opts: HuntOptions): HostedHunt | undefined {
     return { max, dayCap: limit, cycleCap: limit, cycleStart, cycleEnd, providerUsage: data.current.monthlyUsageUsd };
   }
 
-  async function fromApify(query: string, purpose: Purpose, signal: AbortSignal, userId: string, requireAdmission?: boolean) {
-    const headers = apifyHeaders;
-    if (!headers) return [];
-    const budget = await freeApifyBudget(APIFY_RUN_CAP, headers, signal);
-    if (!budget) return [];
-    return useBudget("apify", purpose, budget, signal, userId, requireAdmission, async (markSent) => {
-      signal.throwIfAborted();
-      markSent();
-      const output = await sendFetch(`${apifyOrigin}/actors/apify~google-search-scraper/run-sync-get-dataset-items?timeout=15&maxTotalChargeUsd=${APIFY_RUN_CAP}&format=json`, {
-        method: "POST", headers, signal, redirect: "error",
-        body: JSON.stringify({ queries: query, maxPagesPerQuery: 1, countryCode: "us", languageCode: "en", ...APIFY_ADDONS_OFF }),
-      });
-      // A failed reply may still be a run in progress (a 408 keeps running), so it books the one-page estimate too.
-      if (!output.ok) { await output.body?.cancel(); return { result: [], usd: APIFY_RUN_USD }; }
-      const rows = organic.parse(await output.json()).flatMap(({ organicResults }) => (organicResults ?? []).flatMap((raw) => {
-        const entry = organicResult.safeParse(raw);
-        if (!entry.success) return [];
-        const url = directSellerUrl(entry.data.url);
-        if (!url) return [];
-        const proof = searchProduct(entry.data.productInfo, url);
-        return [{ name: entry.data.title, url, ...(proof ? { searchProduct: proof } : {}) }];
-      }));
-      // Dataset contents do not prove the final charge; the next admission reads the account's live usage, which does.
-      return { result: directCandidates(rows), usd: APIFY_RUN_USD };
-    });
-  }
-
   const shopping: StructuredShopping | undefined = apifyHeaders && apify?.shoppingEnabled ? {
     async find(text, signal, userId, retake) {
       const query = huntQuery(text);
@@ -263,9 +223,9 @@ export function createHostedHunt(opts: HuntOptions): HostedHunt | undefined {
     async find(text, purpose, signal, userId, requireAdmission) {
       const query = huntQuery(text);
       if (!query || signal.aborted) return [];
-      const found = await queuedClaude(query, purpose, signal, userId, requireAdmission).catch(() => []);
-      if (found.length || signal.aborted) return found;
-      return fromApify(query, purpose, signal, userId, requireAdmission).catch(() => []);
+      // Claude web search is the only general route. The Free-plan Google search fallback was dropped on 2026-12-09:
+      // Apify refuses runs capped under $0.50 and, at that cap, every live run hung for 60 s without a page.
+      return queuedClaude(query, purpose, signal, userId, requireAdmission).catch(() => []);
     },
   };
 }
