@@ -19,7 +19,17 @@ const DAY_CAP = 3;
 const MONTH_CAP = 20;
 const RESERVATION_CAP = 1.5;
 const CLAUDE_PARALLEL_SEARCHES = 2;
-const APIFY_RUN_CAP = 0.006;
+// Apify refuses any google-search-scraper run capped under $0.50 (checked live 2026-12-09), so the run carries that
+// minimum as its cap and admission keeps the whole cap inside the Free plan's 80 percent line. The input asks for one
+// page ($0.0045) with every paid add-on off, and the ledger books that plus one AI-overview event as headroom.
+const APIFY_RUN_CAP = 0.5;
+const APIFY_RUN_USD = 0.0045 + 0.003;
+const APIFY_ADDONS_OFF = {
+  focusOnPaidAds: false, verifyLeadsEnrichmentEmails: false, aiOverview: { scrapeFullAiOverview: false },
+  aiModeSearch: { enableAiMode: false }, geminiSearch: { enableGemini: false },
+  perplexitySearch: { enablePerplexity: false, returnImages: false, returnRelatedQuestions: false },
+  chatGptSearch: { enableChatGpt: false }, copilotSearch: { enableCopilot: false },
+};
 const LISTING_CAP_SHARE = 0.75;
 const apifyOrigin = "https://api.apify.com/v2";
 const usage = z.object({ data: z.object({
@@ -215,9 +225,10 @@ export function createHostedHunt(opts: HuntOptions): HostedHunt | undefined {
       markSent();
       const output = await sendFetch(`${apifyOrigin}/actors/apify~google-search-scraper/run-sync-get-dataset-items?timeout=15&maxTotalChargeUsd=${APIFY_RUN_CAP}&format=json`, {
         method: "POST", headers, signal, redirect: "error",
-        body: JSON.stringify({ queries: query, maxPagesPerQuery: 1, countryCode: "us", languageCode: "en" }),
+        body: JSON.stringify({ queries: query, maxPagesPerQuery: 1, countryCode: "us", languageCode: "en", ...APIFY_ADDONS_OFF }),
       });
-      if (!output.ok) { await output.body?.cancel(); return { result: [], usd: APIFY_RUN_CAP }; }
+      // A failed reply may still be a run in progress (a 408 keeps running), so it books the one-page estimate too.
+      if (!output.ok) { await output.body?.cancel(); return { result: [], usd: APIFY_RUN_USD }; }
       const rows = organic.parse(await output.json()).flatMap(({ organicResults }) => (organicResults ?? []).flatMap((raw) => {
         const entry = organicResult.safeParse(raw);
         if (!entry.success) return [];
@@ -226,8 +237,8 @@ export function createHostedHunt(opts: HuntOptions): HostedHunt | undefined {
         const proof = searchProduct(entry.data.productInfo, url);
         return [{ name: entry.data.title, url, ...(proof ? { searchProduct: proof } : {}) }];
       }));
-      // Dataset contents do not prove the final charge. Keep the capped estimate until the account settles it.
-      return { result: directCandidates(rows), usd: APIFY_RUN_CAP };
+      // Dataset contents do not prove the final charge; the next admission reads the account's live usage, which does.
+      return { result: directCandidates(rows), usd: APIFY_RUN_USD };
     });
   }
 

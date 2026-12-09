@@ -161,10 +161,12 @@ it("settles short searches in two slots so five simultaneous wishes can use Clau
   expect(Number(rows[0]?.total)).toBeCloseTo(5 * 0.01015, 6);
 });
 
-it("uses only the free Apify route at the Claude monthly cap and refuses the Actor at 80 percent", async () => {
+// Apify refuses any google-search-scraper run capped under $0.50 (400 max-total-charge-usd-below-minimum, checked live
+// 2026-12-09), so the run is capped at that minimum while one page with every paid add-on off costs $0.0045.
+it("uses only the free Apify route at the Claude monthly cap and refuses the Actor once a worst-case run would pass 80 percent", async () => {
   await db.query(`insert into hosted_hunt_spend(id,provider,purpose,started_at,cycle_start,usd)
     values ($1,'claude','photo',$2,$3,19)`, [randomUUID(), cycleStart, cycleStart]);
-  let used = 3.8;
+  let used = 3.5;
   const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     expect(url.origin).toBe("https://api.apify.com");
@@ -173,18 +175,22 @@ it("uses only the free Apify route at the Claude monthly cap and refuses the Act
         limits: { maxMonthlyUsageUsd: 5 }, current: { monthlyUsageUsd: used } } });
     }
     expect(url.pathname).toBe("/v2/actors/apify~google-search-scraper/run-sync-get-dataset-items");
-    expect(Number(url.searchParams.get("maxTotalChargeUsd"))).toBe(0.006);
-    expect(JSON.parse(String(init?.body)).maxPagesPerQuery).toBe(1);
+    expect(Number(url.searchParams.get("maxTotalChargeUsd"))).toBe(0.5);
+    const body = JSON.parse(String(init?.body));
+    expect(body).toMatchObject({ maxPagesPerQuery: 1, focusOnPaidAds: false, aiOverview: { scrapeFullAiOverview: false },
+      aiModeSearch: { enableAiMode: false }, geminiSearch: { enableGemini: false }, perplexitySearch: { enablePerplexity: false },
+      chatGptSearch: { enableChatGpt: false }, copilotSearch: { enableCopilot: false }, verifyLeadsEnrichmentEmails: false });
     return Response.json([{ organicResults: [{ title: wish, url: href }, { title: wish, url: "https://www.google.com/url?q=fixture" }] }]);
   });
   const hunt = createHostedHunt({ db, now: () => clock, fetcher: fetcher as typeof fetch,
     claude: { apiKey: "fixture-claude-key", policy: policy(), workspaceVerified: true },
     apify: { token: "fixture-apify-key", creditOnlyVerified: true } })!;
   expect(await hunt.find(wish, "santa", requestSignal(), SANTA_USER_ID)).toEqual([{ name: wish, url: href }]);
-  used = 4;
+  used = 3.51;
   expect(await hunt.find(wish, "photo", requestSignal(), SANTA_USER_ID)).toEqual([]);
   expect(fetcher).toHaveBeenCalledTimes(3);
-  expect((await db.query("select 1 from hosted_hunt_spend where provider = 'apify'")).rows).toHaveLength(1);
+  const { rows } = await db.query<{ usd: string }>("select usd from hosted_hunt_spend where provider = 'apify'");
+  expect(rows.map((r) => Number(r.usd))).toEqual([0.0075]);
 });
 
 it("holds an uncertain charge and sends nothing for an expired funding receipt or missing Retake admission", async () => {
