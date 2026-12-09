@@ -369,7 +369,6 @@ export async function searchListings(ctx: DreamCtx, c: Criteria, exclude: string
   await ctx.step("search", "done", unique.length ? `Found ${count(unique.length, "page")} to check` : "The web search found no listings");
 
   let done = 0;
-  let priced = 0;
   let planned = 0;
   const links: string[] = [];
   const readOne = async (cand: z.infer<typeof candidate>): Promise<Found | null> => {
@@ -380,7 +379,6 @@ export async function searchListings(ctx: DreamCtx, c: Criteria, exclude: string
       if (process.env.DREAM_DEBUG) console.debug("listing read", cand.url, page.status, page.error ?? "", `prices=${page.prices.length}`, `links=${page.links.length}`, index ? "index" : f ? f.listing.status : "dropped");
       if (!f && page.ok) links.push(...page.links.filter((l) => usable(l)));
       done++;
-      if (f?.listing.status === "verified") priced++;
       if (done < planned) await ctx.step("read", "running", `Read ${done} of ${count(planned, "page")}`);
       if (!f && !page.ok && REFUSED.has(page.status) && !/Not a web page|private/.test(page.error ?? "") && cand.price > 0 && shown(cand.url)) {
         // A portal that refused our read, but whose listing the search itself showed: kept as an estimate, last. A rental
@@ -420,12 +418,14 @@ export async function searchListings(ctx: DreamCtx, c: Criteria, exclude: string
     await ctx.step("read", "running", `Following ${count(next.length, "listing")} from results pages`);
     found.push(...(await pool(next.map((url) => ({ url, title: "", price: 0, currency: c.currency })), READ_CONCURRENCY, readOne)).filter((f): f is Found => !!f));
   }
-  if (planned) await ctx.step("read", "done", `Read ${count(planned, "page")}; ${priced} ${priced === 1 ? "listing shows its" : "listings show their"} price`);
-
   const fromPortal = (await portal).map((l) => ({ listing: l, extra: {}, score: 5 + (l.images.length ? 2 : 0) }) satisfies Found);
   const byUrl = new Map<string, Found>();
   for (const f of [...fromPortal, ...found]) if (!byUrl.has(f.listing.url) && !seen.has(f.listing.url)) byUrl.set(f.listing.url, f);
   const all = [...byUrl.values()].sort((a, b) => b.score - a.score);
+  // The count is of the priced listings this search shows, the portal's included: counting only the pages read said
+  // "0 listings show their price" above cards that all showed one (production 2026-12-09).
+  const shownPriced = all.slice(0, DECK_SIZE).filter((f) => f.listing.status === "verified").length;
+  if (planned) await ctx.step("read", "done", `Read ${count(planned, "page")}; ${shownPriced} ${shownPriced === 1 ? "listing shows its" : "listings show their"} price`);
   if (all.length) {
     await ctx.db.query(
       "insert into listing_searches (key, kind, listings, created_at) values ($1, $2, $3::jsonb, $4) on conflict (key) do update set listings = excluded.listings, created_at = excluded.created_at",

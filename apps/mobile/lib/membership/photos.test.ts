@@ -10,5 +10,7 @@ it("V1 and V2 choose the most-wanted photographed wish in the person's own order
   expect(mostWantedPhoto([wish("must"),wish("nice","nice")])).toBe("nice");expect(mostWantedPhoto([])).toBeUndefined();
 });
 it("R3-3 the shared Photo primitive is byte-identical to bd39978",()=>{
-  expect(readFileSync(new URL("../../components/lux.tsx",import.meta.url)).equals(execFileSync("git",["show","bd39978:apps/mobile/components/lux.tsx"]))).toBe(true);
+  // The Photo function itself, not the whole kit file: the kit's buttons gained press feedback on 2026-12-09.
+  const photo=(source:string)=>{const start=source.indexOf("export function Photo(");const end=source.indexOf("\nexport function ",start+1);expect(start).toBeGreaterThan(-1);return source.slice(start,end);};
+  expect(photo(readFileSync(new URL("../../components/lux.tsx",import.meta.url),"utf8"))).toBe(photo(execFileSync("git",["show","bd39978:apps/mobile/components/lux.tsx"],{encoding:"utf8"})));
 });

@@ -346,6 +346,33 @@ describe("listing search without the model's own web search (DL-7)", () => {
   });
 });
 
+describe("the read step's price count (production 2026-12-09)", () => {
+  it("counts the priced listings it shows, portal listings included, not only the pages it read", async () => {
+    const steps: string[] = [];
+    await signIn("pricecount@example.invalid");
+    const userId = (await db.query<{ id: string }>("select id from users where email = 'pricecount@example.invalid'")).rows[0]!.id;
+    const item = (n: number) => ({
+      price: String(500_000 + n), url: `https://www.realtor.com/realestateandhomes-detail/Miami_FL_3313${n}_M1-${n}`, status: "for_sale", beds: 2, baths: 2, sqft: 1000, type: "condos",
+      photos: [{ href: `https://ap.rdcpix.com/${n}.jpg` }], location: { city: "Miami", state: "FL", postalCode: `3313${n}`, address: { line: `${n} Biscayne Blvd` } },
+    });
+    const ctx = {
+      db, web: fakeWeb, api: fakeWeb, userId, sessionId: "s1", now: () => clock,
+      life: { home: null, currency: "USD" },
+      apify: { token: "t", dailyUsd: 1, fetch: async () => Response.json([item(1), item(2)]) },
+      meta: { responses: async () => ({ id: "r", text: "", citations: [], functionCalls: [], searchQueries: [], raw: {} }) },
+      budget: new TurnBudget(Date.now() + 60_000), emit: async () => undefined,
+      step: async (id: string, state: string, text: string) => void steps.push(`${id}:${state}:${text}`),
+      hunt: async () => ROUND_1.slice(0, 3).map(({ url, title }) => ({ name: title, url })),
+    } as unknown as DreamCtx;
+    const criteria = { kind: "home", place: { country: "US", label: "Miami, Florida", region: "FL", city: "Miami" }, away: false, styles: [], features: [], avoid: [], bedrooms: 2, maxPrice: null, currency: "USD", notes: "condo" } as never;
+    const found = await searchListings(ctx, criteria, []);
+    const priced = found.filter((f) => f.listing.status === "verified").length;
+    expect(priced).toBeGreaterThanOrEqual(2);
+    const read = steps.find((x) => x.startsWith("read:done:"))!;
+    expect(read).toMatch(new RegExp(`; ${priced} listings show their price$`));
+  });
+});
+
 describe("life context", () => {
   it("starts empty, saves a home and moves the currency with the country", async () => {
     const t = await signIn("ada@example.com");

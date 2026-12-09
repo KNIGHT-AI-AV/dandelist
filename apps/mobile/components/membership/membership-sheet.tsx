@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect,useRef,useState } from "react";
 import { BlurView } from "expo-blur";
 import { router } from "expo-router";
 import { Modal,Platform,ScrollView,StyleSheet,Text,View } from "react-native";
 import type { Display } from "../../lib/membership/ui";
 import type { Membership } from "../../lib/membership/state";
 import type { Plan } from "../../lib/membership/checkout";
+import { pressGuard } from "../../lib/feedback";
 import { canSell,copy,words } from "../../lib/membership/words";
 import { fonts,type,usePalette } from "../../lib/theme";
 import { Atmosphere } from "../atmosphere";
@@ -21,6 +22,11 @@ import { YearlyCardView } from "./inline-surfaces";
 export interface SheetProps {membership:Membership;display:Display;busy?:boolean;message?:string|null;photo?:string;celebrate?:boolean;onClose():void;onPurchase(plan:Plan,trial?:boolean):void;onPortal():void;onContinue():void}
 export function MembershipSheet({membership:m,display,busy=false,message,photo,celebrate=false,onClose,onPurchase,onPortal,onContinue}:SheetProps){
   const p=usePalette(),[plan,setPlan]=useState<Plan>("yearly"),web=Platform.OS==="web";
+  // One checkout at a time across both purchase buttons (button patterns, 2026-12-09): a second tap before the first has
+  // finished starts nothing, so a quick double tap can never open two checkouts or two charges.
+  const guard=useRef(pressGuard(1500)).current;
+  useEffect(()=>guard.busy(busy),[busy,guard]);
+  const buy=(chosen:Plan,trial:boolean)=>{if(!busy&&guard.tryPress())onPurchase(chosen,trial);};
   if(!web&&!["S4","S8","S11","S17"].includes(display.surface))return null;
   if(m.tier!=="free"&&!["S4","S8","S11","S15","S16","S17"].includes(display.surface))return null;
   if(display.surface==="S17")return <MemberWelcome membership={m} celebrate={celebrate} onContinue={onContinue} onClose={onClose}/>;
@@ -36,8 +42,8 @@ export function MembershipSheet({membership:m,display,busy=false,message,photo,c
     </>:null}
     {sales?<><Hairline/>{display.surface!=="S4"?<BenefitRows focus={display.focus} weekly={display.surface==="S7"}/>:null}<PlanCards plan={plan} onSelect={setPlan}/>
       {m.trialEligible?<MemberText style={type.footnote}>{copy.trialTerms.replace("{price}",plan==="yearly"?copy.yearPrice:copy.monthPrice)}</MemberText>:null}
-      <PrimaryButton commit accent wrap label={m.trialEligible?copy.trialStart:plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} busyLabel={copy.busy} busy={busy} onPress={()=>onPurchase(plan,m.trialEligible)}/>
-      {m.trialEligible?<QuietButton label={plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} onPress={()=>{if(!busy)onPurchase(plan,false);}}/>:null}
+      <PrimaryButton commit accent wrap label={m.trialEligible?copy.trialStart:plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} busyLabel={copy.busy} busy={busy} onPress={()=>buy(plan,m.trialEligible)}/>
+      {m.trialEligible?<QuietButton label={plan==="yearly"?copy.checkoutYear:copy.checkoutMonth} onPress={()=>buy(plan,false)}/>:null}
       <MemberText muted style={type.footnote}>{copy.fairUse}</MemberText><MemberText muted style={type.footnote}>{copy.renewal}</MemberText>
       <View style={{flexDirection:"row",gap:24,justifyContent:"center"}}><QuietButton label={copy.terms} onPress={()=>router.push("/terms")}/><QuietButton label={copy.privacy} onPress={()=>router.push("/privacy")}/></View>
     </>:<>{display.billedBy?<MemberText>{words(copy.billedBy,{platform:display.billedBy})}</MemberText>:<MemberCardView membership={m} onPortal={onPortal}/ >}{m.available===false?<MemberText>{copy.aiUnavailable}</MemberText>:null}</>}

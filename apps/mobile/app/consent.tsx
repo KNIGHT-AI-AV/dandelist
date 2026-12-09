@@ -16,7 +16,7 @@ export const CONSENT = {
   title: "Dandelist works with Anthropic's Claude",
   lines: [
     "After you agree, Dandelist sends your typed wishes, answers and relevant saved context to Anthropic's Claude API. Photos it checks and page content it reads may also be sent.",
-    "This pilot has no Meta AI fallback. Voice input, image generation and live web search are unavailable.",
+    "Voice input, image generation and live web search are unavailable.",
     "Anthropic's default policy is not to train models on API inputs or outputs.",
   ],
   age: "You need to be 18 or older to use it.",

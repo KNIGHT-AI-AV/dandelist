@@ -245,3 +245,16 @@ it("R3-3 failed teaser image uses atmosphere and a different URL can load",async
   await act(async()=>root.update(node("https://fixture.invalid/another.jpg")));
   expect(root.root.findByType("Image" as never).props.source.uri).toBe("https://fixture.invalid/another.jpg");
 });
+it("one checkout at a time: a second tap on either purchase button before the first has finished starts nothing (button patterns, 2026-12-09)",async()=>{
+  await sheet();
+  const trial=()=>buttons().find(n=>n.props.label===copy.trialStart)!, direct=()=>buttons().find(n=>n.props.label===copy.checkoutYear)!;
+  await act(async()=>{trial().props.onPress();trial().props.onPress();direct().props.onPress();});
+  expect(h.buy).toHaveBeenCalledTimes(1);
+  // The purchase ran and ended (busy came and went, a failure say): it can be tried again.
+  await act(async()=>root.update(createElement(MembershipSheet,{membership:base(),display:{surface:"S8"},busy:true,onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next})));
+  await act(async()=>{direct().props.onPress();});
+  expect(h.buy).toHaveBeenCalledTimes(1);
+  await act(async()=>root.update(createElement(MembershipSheet,{membership:base(),display:{surface:"S8"},busy:false,onClose:h.close,onPurchase:h.buy,onPortal:h.portal,onContinue:h.next})));
+  await act(async()=>{direct().props.onPress();});
+  expect(h.buy).toHaveBeenCalledTimes(2);
+});
