@@ -1,4 +1,4 @@
-import { inferenceFor, inferenceReady, inferenceAvailable, INFERENCE_UNAVAILABLE, VOICE_UNAVAILABLE, type InferenceSetup } from "../inference";
+import { admittedInferencePolicy, inferenceFor, inferenceReady, inferenceAvailable, INFERENCE_UNAVAILABLE, VOICE_UNAVAILABLE, type InferenceSetup } from "../inference";
 import { reservedFetch } from "../spend";
 import { createHash, randomUUID } from "node:crypto";
 import type { Alive } from "../alive";
@@ -393,6 +393,15 @@ export function agentRoutes(deps: AgentDeps) {
     const remaining = HUNT_STOP_MS + PRICELESS_PHOTO_MS - Math.max(0, elapsed);
     const deadline = remaining > 0 ? AbortSignal.timeout(remaining) : AbortSignal.abort();
     const shopping = shoppingFor(userId, draft?.region ?? "US", draft?.currency ?? "USD", addCost);
+    // Without web search on the main model route, research finds real pages through the hosted, credit-only search,
+    // as Dandy's listing hunt does (help report 032f4455: a Rolex research guessed refused addresses and found no price).
+    const hosted = deps.hostedHunt;
+    const modelSearches = (() => {
+      try { return admittedInferencePolicy(deps.inference, deps.now().getTime()).funding.capabilities.includes("web-search"); } catch { return false; }
+    })();
+    const webSearch = hosted && !modelSearches
+      ? async (query: string) => (await hosted.find(query, "santa", AbortSignal.any([stop.signal, deadline]), userId)).map(({ name, url }) => ({ name, url }))
+      : undefined;
     const fast: { result: ReturnType<typeof resultOf> | null } = { result: null };
     const hunt = huntWish(withNotes(researchFor("hunt", AbortSignal.any([stop.signal, deadline])), notes), {
       text,
@@ -404,6 +413,7 @@ export function agentRoutes(deps: AgentDeps) {
       fetcher: deps.webFetch,
       now: deps.now,
       shopping,
+      webSearch,
       media: mediaOptions(),
       archive,
       contributor: userId,

@@ -400,6 +400,17 @@ const FX_RATE = {
   strict: true,
 };
 
+/** Live web searches one research may run through the hosted search (about $0.012 each on the API credit). */
+export const MAX_WEB_SEARCHES = 2;
+
+const SEARCH_WEB = {
+  type: "function",
+  name: "search_web",
+  description: "Search the web live for pages that sell or price this exact wish today. Returns up to 4 results, each with a name and a url to open with get_page.",
+  parameters: strictObject({ thought: THOUGHT, query: { type: "string", description: "What to search for, like 'Rolex Daytona 126505 Everose price' or 'Amanzoe villa nightly rate'." } }),
+  strict: true,
+};
+
 const SHOPPING_SEARCH = {
   type: "function",
   name: "shopping_search",
@@ -775,6 +786,13 @@ export interface ResearchContext {
   homeCurrency?: string;
   /** One Google Shopping search. Missing when no Apify token is set; the caller keeps the budget and the spend. */
   shopping?: (query: string) => Promise<ShoppingOffer[]>;
+  /**
+   * One live web search through the separately funded hosted Claude search (hosted-hunt.ts), returning real pages that
+   * sell or price the wish. The research model's own web search is stripped on this pilot ($0.05 a request can't fit
+   * it), so without this it guessed addresses: a Rolex Daytona hit rolex.com "Access Denied" and found no price
+   * (production 2026-12-09). Missing: the old tools, unchanged.
+   */
+  webSearch?: (query: string) => Promise<{ name: string; url: string }[]>;
   /** Cutouts, upscales and generated pictures, each off unless switched on. Real-photo hunting always runs. */
   media?: MediaOptions;
   /** The shared photo archive, asked before any hunt and offered what the hunt finds. */
@@ -869,7 +887,7 @@ function brief(draft: Draft, answers: Answer[], home: string): string {
 
 const longDate = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
-export function researchInstructions(today: Date, withShopping: boolean, voice = ""): string {
+export function researchInstructions(today: Date, withShopping: boolean, voice = "", withSearch = false): string {
   return [
     `You are Dandelist's price researcher. Today is ${longDate(today)}. Find 2 to 4 real, current ways to get this wish and what each costs.`,
     "- Price what is sold new today. If the wish names a model, price exactly that model. If it names only a product line, price the newest model in that line, never an older generation. Leave out used, refurbished, open-box and discontinued listings unless the person asked for them.",
@@ -877,6 +895,7 @@ export function researchInstructions(today: Date, withShopping: boolean, voice =
     withShopping
       ? "- For anything sold by retailers, call shopping_search first: it lists today's offers, including from stores whose pages can't be opened. Then open the best merchant's own product page with get_page where you can, to read the price there."
       : "",
+    withSearch ? `- Call search_web first (at most ${MAX_WEB_SEARCHES} searches) to find real pages that sell or price this today, then open the best of them with get_page. Never guess a page address when a search can find it.` : "",
     "- Otherwise search the web, then open the most relevant product, booking or pricing pages with get_page to read the actual price. Prefer official stores and large retailers. A price only counts when it is on the seller's own site: a blog, review or news page quoting a price is not the seller.",
     "- For a product or vehicle, also open the maker's own product page with get_page, even when the maker isn't the cheapest seller: its photos are the ones we show.",
     "- Include running costs a page states, such as memberships or subscriptions.",
@@ -910,7 +929,8 @@ export async function research(meta: Meta, ctx: ResearchContext): Promise<Resear
   const offers: ShoppingOffer[] = [];
   // Kept for huntMedia's signature; the agent no longer looks for 3D models (owner, 2026-10-29: real photographs).
   const models = new Map<string, ModelCandidate>();
-  const tools = [{ type: "web_search" }, GET_PAGE, FX_RATE, ...(ctx.shopping ? [SHOPPING_SEARCH] : [])];
+  const tools = [ctx.webSearch ? SEARCH_WEB : { type: "web_search" }, GET_PAGE, FX_RATE, ...(ctx.shopping ? [SHOPPING_SEARCH] : [])];
+  let searches = 0;
   const effort = ctx.effort ?? RESEARCH_EFFORT;
   const reasoning = effort ? { reasoning: { effort } } : {};
   const logSearches = async (r: ResponsesResult) => {
@@ -946,7 +966,7 @@ export async function research(meta: Meta, ctx: ResearchContext): Promise<Resear
   const t0 = Date.now();
   const spent = { first: 0, rounds: [] as { tools: number; model: number | null; calls: number }[], answerAt: 0, answer: null as number | null, budget: Number.isFinite(deadline) ? deadline - t0 : null };
   const logTiming = (outcome: "answered" | "out of time") => console.info("research timing", JSON.stringify({ outcome, ...spent }));
-  let res = await meta.responses({ instructions: researchInstructions(ctx.now(), !!ctx.shopping, ctx.voice), input: brief(ctx.draft, ctx.answers, home), tools, ...reasoning });
+  let res = await meta.responses({ instructions: researchInstructions(ctx.now(), !!ctx.shopping, ctx.voice, !!ctx.webSearch), input: brief(ctx.draft, ctx.answers, home), tools, ...reasoning });
   spent.first = Date.now() - t0;
   await logSearches(res);
   let calls = 0;
@@ -973,6 +993,19 @@ export async function research(meta: Meta, ctx: ResearchContext): Promise<Resear
         const r = await fxRate(String(parsed.from), String(parsed.to), fetcher);
         await onStep({ type: "fx", from: String(parsed.from).toUpperCase(), to: String(parsed.to).toUpperCase(), rate: r.rate, at: at() });
         return JSON.stringify(r);
+      } catch (e) {
+        return JSON.stringify({ error: (e as Error).message });
+      }
+    }
+    if (name === "search_web" && ctx.webSearch) {
+      const query = String(parsed.query ?? "").trim().slice(0, 200);
+      if (!query) return JSON.stringify({ error: "Say what to search for." });
+      if (searches >= MAX_WEB_SEARCHES) return JSON.stringify({ error: "No searches left; open the pages already found." });
+      searches++;
+      await onStep({ type: "search", query, at: at() });
+      try {
+        const found = await ctx.webSearch(query);
+        return JSON.stringify({ searched_on: at().slice(0, 10), results: found.slice(0, 4).map(({ name: n, url }) => ({ name: n, url })) });
       } catch (e) {
         return JSON.stringify({ error: (e as Error).message });
       }
